@@ -37,7 +37,8 @@ internal sealed class FastCapture : IDisposable
                 {
                     dest = graphics.GetHdc();
                     SetStretchBltMode(dest, 3); // COLORONCOLOR: low CPU cost
-                    if (!StretchBlt(dest, 0, 0, w, h, src, desktop.X, desktop.Y, desktop.Width, desktop.Height, 0x40CC0020))
+                    if (!StretchBlt(dest, 0, 0, w, h, src, desktop.X, desktop.Y, desktop.Width, desktop.Height, 0x40CC0020) &&
+                        !StretchBlt(dest, 0, 0, w, h, src, desktop.X, desktop.Y, desktop.Width, desktop.Height, 0x00CC0020))
                         throw new InvalidOperationException("Screen capture failed.");
                 }
                 finally
