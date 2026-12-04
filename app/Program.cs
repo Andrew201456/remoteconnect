@@ -26,14 +26,22 @@ internal sealed class ViewerBox : PictureBox
 internal sealed class RemoteForm : Form
 {
     readonly Identity identity = new();
-    const string ServerUrl = "https://remoteconnect.asmylonas8.workers.dev/";
+    readonly DeviceDirectory directory;
+    string? pinnedKey;
+    bool busy;
+    bool allowWithoutPrompt;
+    readonly Button register = new() { Text = "Register device", AutoSize = true };
+    readonly Button pair = new() { Text = "Save allowed ID", AutoSize = true, Enabled = false };
+    readonly Button revoke = new() { Text = "Revoke access", AutoSize = true, Enabled = false };
+    readonly Button fingerprint = new() { Text = "Copy verification fingerprint", AutoSize = true };
+    readonly CheckBox automatic = new() { Text = "Allow verified peer without confirmation while app stays open", AutoSize = true };
     readonly TextBox ownId = new() { Dock = DockStyle.Fill, ReadOnly = true };
-    readonly TextBox code = new() { Dock = DockStyle.Fill, PlaceholderText = "Temporary connection code" };
+    
     readonly TextBox password = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
-    readonly TextBox allowed = new() { Dock = DockStyle.Fill, PlaceholderText = "Optional: paste the other computer's device ID" };
+    readonly TextBox allowed = new() { Dock = DockStyle.Fill, PlaceholderText = "123 456 789" };
     readonly Button host = new() { Text = "Share my screen", AutoSize = true };
     readonly Button join = new() { Text = "Connect", AutoSize = true };
-    readonly Button copy = new() { Text = "Copy connection code", AutoSize = true, Enabled = false };
+    readonly Button copy = new() { Text = "Copy my ID", AutoSize = true, Enabled = false };
     readonly Button stop = new() { Text = "Disconnect", AutoSize = true, Enabled = false };
     readonly Button approve = new() { Text = "Allow screen & control", AutoSize = true, Visible = false };
     readonly Button reject = new() { Text = "Reject", AutoSize = true, Visible = false };
@@ -50,7 +58,8 @@ internal sealed class RemoteForm : Form
 
     public RemoteForm()
     {
-        Text = "RemoteConnect";
+        directory = new DeviceDirectory(identity);
+        Text = "RemoteConnect v2";
         Size = new Size(920, 740);
         MinimumSize = new Size(680, 480);
         StartPosition = FormStartPosition.CenterScreen;
@@ -61,16 +70,16 @@ internal sealed class RemoteForm : Form
         for (int i = 0; i < 10; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.Controls.Add(new Label { Text = "RemoteConnect", Font = new Font("Segoe UI", 20, FontStyle.Bold), AutoSize = true }, 0, 0);
-        layout.Controls.Add(new Label { Text = "Your permanent device ID • select and copy", AutoSize = true }, 0, 1);
-        ownId.Text = identity.Id;
+        layout.Controls.Add(new Label { Text = "Your unique device ID", AutoSize = true }, 0, 1);
+        ownId.Text = "Not registered";
         layout.Controls.Add(ownId, 0, 2);
-        layout.Controls.Add(new Label { Text = "Allowed remote device ID • leave empty to approve any verified device", AutoSize = true }, 0, 3);
+        layout.Controls.Add(new Label { Text = "Settings • only this remote ID may connect", AutoSize = true }, 0, 3);
         layout.Controls.Add(allowed, 0, 4);
-        layout.Controls.Add(new Label { Text = "Connection password • same on both PCs • at least 8 characters", AutoSize = true }, 0, 5);
+        layout.Controls.Add(new Label { Text = "Connection password • same on both PCs • at least 12 characters", AutoSize = true }, 0, 5);
         layout.Controls.Add(password, 0, 6);
-        layout.Controls.Add(code, 0, 7);
+        layout.Controls.Add(automatic, 0, 7);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        foreach (var b in new[] { host, join, copy, stop, approve, reject })
+        foreach (var b in new[] { register, copy, fingerprint, pair, revoke, host, join, stop, approve, reject })
         {
             b.FlatStyle = FlatStyle.Flat;
             b.BackColor = b == stop || b == reject ? Color.FromArgb(150, 45, 50) : Color.FromArgb(31, 70, 125);
@@ -81,13 +90,21 @@ internal sealed class RemoteForm : Form
         layout.Controls.Add(screen, 0, 10);
         Controls.Add(layout);
         try {
-            allowed.Text = Registry.GetValue(RegistryPath, "AllowedPeer", "") as string ?? "";
+            var saved = Registry.GetValue(RegistryPath, "PinnedPeerV2", "") as string ?? "";
+            var parts = saved.Split('|');
+            if (parts.Length == 2 && DeviceDirectory.ValidId(parts[0])) { allowedId = parts[0]; pinnedKey = parts[1]; allowed.Text = DeviceDirectory.Format(allowedId); }
         } catch {}
+        host.Enabled = join.Enabled = false;
+        Shown += async (_, _) => await RegisterAsync(false);
+        register.Click += async (_, _) => await RegisterAsync(true);
+        pair.Click += async (_, _) => await PairAsync();
+        revoke.Click += (_, _) => Revoke();
+        fingerprint.Click += (_, _) => { try { Clipboard.SetText(identity.Id); status.Text = "Verification fingerprint copied. Share it directly with your trusted peer."; } catch {} };
         host.Click += async (_, _) => await StartAsync(true);
         join.Click += async (_, _) => await StartAsync(false);
         stop.Click += (_, _) => End("Disconnected");
         reject.Click += (_, _) => End("Request rejected");
-        copy.Click += (_, _) => { try { Clipboard.SetText(code.Text); } catch {} };
+        copy.Click += (_, _) => { try { Clipboard.SetText(ownId.Text); } catch {} };
         approve.Click += async (_, _) => await ApproveAsync();
         timer.Tick += async (_, _) => await CaptureAsync();
         screen.MouseMove += async (_, e) => {
@@ -106,56 +123,121 @@ internal sealed class RemoteForm : Form
 
     bool CanControl => session is { Host: false, Authenticated: true } && accepted;
 
+    static string? Prompt(string title, string label, bool secret = false)
+    {
+        using var form = new Form { Text = title, Width = 580, Height = 190, StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 3 };
+        layout.Controls.Add(new Label { Text = label, AutoSize = true, MaximumSize = new Size(530, 0) });
+        var field = new TextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = secret };
+        layout.Controls.Add(field);
+        var ok = new Button { Text = "Confirm", DialogResult = DialogResult.OK, AutoSize = true };
+        layout.Controls.Add(ok); form.Controls.Add(layout); form.AcceptButton = ok;
+        return form.ShowDialog() == DialogResult.OK ? field.Text.Trim() : null;
+    }
+    void UpdateButtons()
+    {
+        bool idle = !busy && session == null;
+        bool registered = directory.Id != null;
+        register.Enabled = idle && !registered;
+        copy.Enabled = registered;
+        pair.Enabled = idle && registered;
+        revoke.Enabled = idle && pinnedKey != null;
+        host.Enabled = join.Enabled = idle && registered && pinnedKey != null;
+        allowed.Enabled = password.Enabled = automatic.Enabled = idle;
+    }
+    async Task RegisterAsync(bool interactive)
+    {
+        if (busy || session != null || directory.Id != null) return;
+        busy = true; UpdateButtons();
+        try {
+            status.Text = "Checking device registration…";
+            bool ok = await directory.RegisterAsync();
+            if (!ok && interactive) {
+                var secret = Prompt("Private enrollment", "Enter the private enrollment key configured in Cloudflare.", true);
+                if (secret != null) ok = await directory.RegisterAsync(secret);
+            }
+            if (!ok) { status.Text = "New device • click Register device to enroll privately."; return; }
+            ownId.Text = DeviceDirectory.Format(directory.Id!);
+            status.Text = pinnedKey == null ? "Registered • set your allowed peer ID" : "Registered • access restricted to saved peer";
+        } catch (Exception ex) { status.Text = ex.Message; }
+        finally { busy = false; UpdateButtons(); }
+    }
+    async Task PairAsync()
+    {
+        if (busy || session != null || directory.Id == null) return;
+        string id = allowed.Text.Replace(" ", "").Replace("-", "").Trim();
+        if (!DeviceDirectory.ValidId(id) || id == directory.Id) { status.Text = "Enter a different valid 9-digit device ID."; return; }
+        busy = true; UpdateButtons();
+        try {
+            var key = await directory.LookupAsync(id);
+            if (id == allowedId && key == pinnedKey) { status.Text = "This peer is already pinned."; return; }
+            var expected = Identity.Fingerprint(Convert.FromBase64String(key));
+            var supplied = Prompt("Verify trusted device",
+                "On the other PC click Copy verification fingerprint. Paste the 64-character fingerprint received directly from that PC. Do not copy it from an untrusted message.");
+            if (supplied == null) return;
+            supplied = supplied.Replace(" ", "").Replace("-", "").ToUpperInvariant();
+            if (supplied != expected) { status.Text = "Fingerprint does not match. Pairing rejected."; return; }
+            if (MessageBox.Show("Only device " + DeviceDirectory.Format(id) + " will be allowed. Replace any previous peer?", "Restrict access", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            Registry.SetValue(RegistryPath, "PinnedPeerV2", id + "|" + key);
+            allowedId = id; pinnedKey = key; allowed.Text = DeviceDirectory.Format(id);
+            status.Text = "Saved • only " + DeviceDirectory.Format(id) + " is allowed.";
+        } catch (Exception ex) { status.Text = ex.Message; }
+        finally { busy = false; UpdateButtons(); }
+    }
+    void Revoke()
+    {
+        if (session != null || busy) return;
+        if (MessageBox.Show("Remove the saved peer? No device will be allowed until a new peer is verified.", "Revoke access", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        try {
+            Registry.SetValue(RegistryPath, "PinnedPeerV2", "");
+            pinnedKey = null; allowedId = ""; allowed.Clear(); automatic.Checked = false;
+            status.Text = "Access revoked. No peer is allowed."; UpdateButtons();
+        } catch (Exception ex) { status.Text = ex.Message; }
+    }
     async Task StartAsync(bool asHost)
     {
-        if (session != null) return;
+        if (session != null || busy) return;
         Session? current = null;
         try
         {
-            if (!Uri.TryCreate(ServerUrl, UriKind.Absolute, out var uri) ||
-                uri.Scheme != "https" || uri.UserInfo.Length != 0 || !uri.IsDefaultPort ||
-                uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0)
-                throw new Exception("Enter your Worker's HTTPS URL without a path.");
-            allowedId = allowed.Text.Trim().Replace(" ", "").Replace("-", "").ToUpperInvariant();
-            if (allowedId.Length != 0 && (allowedId.Length != 64 || !allowedId.All(Uri.IsHexDigit)))
-                throw new Exception("Allowed device ID must be the full 64-character ID.");
-            if (password.Text.Length < 8 || password.Text.Length > 256)
-                throw new Exception("Use a strong password of at least 8 characters.");
-            var token = asHost ? Convert.ToHexString(RandomNumberGenerator.GetBytes(16)) :
-                code.Text.Trim().Replace(" ", "").Replace("-", "");
-            if (token.Length != 32 || !token.All(Uri.IsHexDigit)) throw new Exception("Invalid temporary connection code.");
+            if (directory.Id == null || pinnedKey == null || !DeviceDirectory.ValidId(allowedId))
+                throw new Exception("Register and verify the allowed device first.");
+            if (allowed.Text.Replace(" ", "").Replace("-", "").Trim() != allowedId)
+                throw new Exception("Save and verify the changed allowed ID first.");
+            if (password.Text.Length < 12 || password.Text.Length > 256)
+                throw new Exception("Use a strong password of at least 12 characters.");
+            allowWithoutPrompt = false;
+            if (asHost && automatic.Checked) {
+                if (MessageBox.Show("Allow only the saved device to view and control this PC without another prompt, while this app remains open? Screen sharing is always indicated and Disconnect stops access.", "Explicit remote access", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                allowWithoutPrompt = true;
+            }
             bounds = Screen.PrimaryScreen?.Bounds ?? throw new Exception("No display.");
-            var secret = Convert.FromHexString(token);
-            current = new Session(secret, password.Text, asHost);
-            CryptographicOperations.ZeroMemory(secret);
+            var hostId = asHost ? directory.Id : allowedId;
+            var viewerId = asHost ? allowedId : directory.Id;
+            current = new Session(hostId + "/" + viewerId, asHost);
             session = current;
-            accepted = false; code.Text = token.ToUpperInvariant();
-            allowed.Enabled = password.Enabled = false;
-            code.ReadOnly = true; host.Enabled = join.Enabled = false; stop.Enabled = true; copy.Enabled = asHost;
+            accepted = false; UpdateButtons(); stop.Enabled = true;
             status.Text = "Connecting…";
-            try {
-                Registry.SetValue(RegistryPath, "AllowedPeer", allowedId);
-            } catch {}
-            var target = new UriBuilder(uri) { Scheme = "wss", Port = -1, Path = "/room/" + current.Room + "/" + (asHost ? "host" : "viewer") }.Uri;
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(current.Token))
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(15));
-                await current.Socket.ConnectAsync(target, deadline.Token);
+                await directory.ConnectAsync(current, hostId, viewerId, deadline.Token);
             }
             if (session != current) return;
-            status.Text = asHost ? "Waiting • Send your code and password privately" : "Waiting for device verification…";
-            var expiry = ExpireUnapproved(current);
+            status.Text = asHost ? "Ready for " + DeviceDirectory.Format(allowedId) + " • Disconnect to stop listening" : "Waiting for device verification…";
+            _ = Expire(current, asHost ? TimeSpan.FromHours(8) : TimeSpan.FromMinutes(1), true);
             await ReadLoop(current);
             if (session == current) End("Connection ended");
         }
         catch (Exception ex) { if (session == current) End(ex is CryptographicException ? "Rejected: wrong password or invalid device proof." : ex.Message); }
     }
 
-    async Task ExpireUnapproved(Session s)
+    async Task Expire(Session s, TimeSpan delay, bool onlyUnapproved)
     {
         try {
-            await Task.Delay(TimeSpan.FromMinutes(5), s.Token);
-            if (session == s && !accepted) End("Connection request expired.");
+            await Task.Delay(delay, s.Token);
+            if (session == s && (!onlyUnapproved || !accepted)) End("Connection request expired.");
         } catch (OperationCanceledException) {}
     }
 
@@ -170,28 +252,41 @@ internal sealed class RemoteForm : Form
             {
                 if (helloSent || Encoding.UTF8.GetString(msg.Value.Data) != "paired") throw new InvalidDataException("Unexpected server message.");
                 helloSent = true;
-                await s.SendAsync(new Packet("hello", PublicKey: identity.PublicKey, Challenge: s.Challenge));
+                _ = Expire(s, TimeSpan.FromMinutes(1), true);
+                await s.SendHandshakeAsync(new Packet("hello", PublicKey: identity.PublicKey, Challenge: s.Challenge, EphemeralKey: s.EphemeralKey));
+                continue;
+            }
+            if (!s.KeysReady)
+            {
+                if (!helloSent || msg.Value.Data.Length > 4096) throw new CryptographicException();
+                var handshake = System.Text.Json.JsonSerializer.Deserialize<Packet>(msg.Value.Data) ?? throw new CryptographicException();
+                if (handshake.Type == "hello" && s.PeerKey == null && handshake.PublicKey == pinnedKey &&
+                    handshake.Challenge != null && handshake.EphemeralKey != null)
+                {
+                    if (Convert.FromBase64String(handshake.Challenge).Length != 32 || handshake.EphemeralKey.Length > 256) throw new CryptographicException();
+                    s.PeerKey = handshake.PublicKey; s.PeerChallenge = handshake.Challenge; s.PeerEphemeral = handshake.EphemeralKey;
+                    s.PeerId = allowedId;
+                    await s.SendHandshakeAsync(new Packet("proof", Signature: identity.Sign(s.Transcript(s.Host, identity.PublicKey))));
+                }
+                else if (handshake.Type == "proof" && s.PeerKey != null && handshake.Signature != null &&
+                    Identity.Verify(Convert.FromBase64String(s.PeerKey), s.Transcript(!s.Host, identity.PublicKey), handshake.Signature))
+                {
+                    s.EstablishKeys(password.Text, identity.PublicKey);
+                    await s.SendAsync(new Packet("auth"));
+                }
+                else throw new CryptographicException("Invalid peer identity.");
                 continue;
             }
             var p = s.Open(msg.Value.Data);
             if (!s.Authenticated)
             {
-                if (p.Type == "hello" && helloSent && s.PeerKey == null && p.PublicKey != null && p.Challenge != null)
-                {
-                    if (p.PublicKey.Length > 256 || Convert.FromBase64String(p.Challenge).Length != 32) throw new CryptographicException();
-                    s.PeerKey = p.PublicKey; s.PeerChallenge = p.Challenge;
-                    s.PeerId = Identity.Fingerprint(Convert.FromBase64String(p.PublicKey));
-                    if (allowedId.Length > 0 && s.PeerId != allowedId) { End("Rejected: device ID is not allowed."); return; }
-                    await s.SendAsync(new Packet("proof", Signature: identity.Sign(s.Transcript(s.Host, identity.PublicKey))));
+                if (p.Type != "auth") throw new CryptographicException("Password confirmation failed.");
+                s.Authenticated = true;
+                status.Text = (s.Host ? "Verified connection request from " : "Verified host; awaiting local approval: ") + DeviceDirectory.Format(allowedId);
+                if (s.Host) {
+                    if (allowWithoutPrompt) await ApproveAsync();
+                    else { approve.Visible = reject.Visible = true; Activate(); }
                 }
-                else if (p.Type == "proof" && s.PeerKey != null && p.Signature != null &&
-                    Identity.Verify(Convert.FromBase64String(s.PeerKey), s.Transcript(!s.Host, identity.PublicKey), p.Signature))
-                {
-                    s.Authenticated = true;
-                    status.Text = (s.Host ? "Verified connection request from " : "Verified host; awaiting local approval: ") + s.PeerId;
-                    if (s.Host) { approve.Visible = reject.Visible = true; Activate(); }
-                }
-                else throw new CryptographicException("Invalid device proof.");
                 continue;
             }
             if (s.Host)
@@ -241,13 +336,13 @@ internal sealed class RemoteForm : Form
         capturing = true;
         try {
             var b = bounds;
-            var data = await Task.Run(() => Capture(b));
+            var data = await Task.Run(() => CaptureFrame(b));
             if (session == s && accepted && data != null) await SafeSend(new Packet("frame", Image: data));
         } catch { if (session == s) End("Screen capture failed"); }
         finally { capturing = false; }
     }
 
-    static string? Capture(Rectangle b)
+    static string? CaptureFrame(Rectangle b)
     {
         using var original = new Bitmap(b.Width, b.Height);
         using (var g = Graphics.FromImage(original)) g.CopyFromScreen(b.Location, Point.Empty, b.Size);
@@ -323,11 +418,10 @@ internal sealed class RemoteForm : Form
     {
         var s = session; session = null; accepted = false;
         timer.Stop(); ReleaseInput(); s?.Dispose();
-        Text = "RemoteConnect"; TopMost = false;
-        allowed.Enabled = password.Enabled = host.Enabled = join.Enabled = true;
-        code.ReadOnly = false; stop.Enabled = copy.Enabled = false;
-        approve.Visible = reject.Visible = false;
-        if (s != null) code.Clear();
+        Text = "RemoteConnect v2"; TopMost = false;
+        allowWithoutPrompt = false; automatic.Checked = false;
+        stop.Enabled = false; approve.Visible = reject.Visible = false;
+        password.Clear(); UpdateButtons();
         var im = screen.Image; screen.Image = null; im?.Dispose();
         status.Text = message;
     }
