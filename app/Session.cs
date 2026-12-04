@@ -6,7 +6,7 @@ using System.Text.Json;
 
 internal sealed record Packet(string Type, string? PublicKey = null, string? Challenge = null,
     string? Signature = null, string? EphemeralKey = null, string? Image = null, int X = 0, int Y = 0,
-    int Button = 0, int Key = 0, int Delta = 0);
+    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false);
 
 internal sealed class Identity : IDisposable
 {
@@ -47,12 +47,14 @@ internal sealed class Session : IDisposable
     public string? PeerEphemeral;
     public bool KeysReady => sendKey != null;
     long sent, received;
+    readonly byte[] readBuffer = new byte[65536];
     public CancellationToken Token { get; }
     public string Room { get; }
     public string Challenge { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
     public bool Host { get; }
     public string? PeerKey, PeerChallenge, PeerId;
     public bool Authenticated;
+    public bool BinaryFrames;
     public Session(string room, bool host)
     {
         Host = host;
@@ -93,12 +95,19 @@ internal sealed class Session : IDisposable
         if (bytes.Length > 4096) throw new InvalidDataException();
         await Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Binary, true, Token);
     }
-    public async Task SendAsync(Packet p)
+    public Task SendAsync(Packet p) => SendPayloadAsync(JsonSerializer.SerializeToUtf8Bytes(p));
+    public Task SendFrameAsync(byte[] jpeg)
+    {
+        var payload = new byte[jpeg.Length + 1];
+        payload[0] = 0xF1;
+        jpeg.CopyTo(payload, 1);
+        return SendPayloadAsync(payload);
+    }
+    async Task SendPayloadAsync(byte[] plain)
     {
         await sending.WaitAsync(Token);
         try
         {
-            var plain = JsonSerializer.SerializeToUtf8Bytes(p);
             if (plain.Length > 500_000) throw new InvalidDataException("Packet too large.");
             var b = new byte[36 + plain.Length];
             BinaryPrimitives.WriteInt64BigEndian(b, ++sent);
@@ -111,7 +120,7 @@ internal sealed class Session : IDisposable
     }
     public async Task<(WebSocketMessageType Type, byte[] Data)?> ReceiveAsync()
     {
-        var buffer = new byte[16384];
+        var buffer = readBuffer;
         using var ms = new MemoryStream();
         WebSocketReceiveResult result;
         do
@@ -123,7 +132,8 @@ internal sealed class Session : IDisposable
         } while (!result.EndOfMessage);
         return (result.MessageType, ms.ToArray());
     }
-    public Packet Open(byte[] b)
+    public Packet Open(byte[] b) => JsonSerializer.Deserialize<Packet>(OpenPayload(b)) ?? throw new InvalidDataException();
+    public byte[] OpenPayload(byte[] b)
     {
         if (b.Length < 37) throw new InvalidDataException();
         long seq = BinaryPrimitives.ReadInt64BigEndian(b);
@@ -132,7 +142,7 @@ internal sealed class Session : IDisposable
         using var aes = new AesGcm(receiveKey ?? throw new CryptographicException(), 16);
         aes.Decrypt(b.AsSpan(8, 12), b.AsSpan(36), b.AsSpan(20, 16), plain, b.AsSpan(0, 8));
         received = seq;
-        return JsonSerializer.Deserialize<Packet>(plain) ?? throw new InvalidDataException();
+        return plain;
     }
     public void Dispose()
     {
