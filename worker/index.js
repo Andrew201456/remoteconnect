@@ -16,7 +16,7 @@ async function verify(req, key) {
 export default {
   async fetch(req,env) {
     const path=new URL(req.url).pathname;
-    if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:2,ok:true});
+    if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:3,ok:true});
     if(!path.startsWith("/v2/")) return fail(404);
     return env.DIRECTORY.get(env.DIRECTORY.idFromName("private-v2")).fetch(req);
   }
