@@ -26,7 +26,7 @@ internal sealed class ViewerBox : PictureBox
 internal sealed class RemoteForm : Form
 {
     readonly Identity identity = new();
-    readonly TextBox server = new() { Dock = DockStyle.Fill, PlaceholderText = "https://remoteconnect.…workers.dev" };
+    const string ServerUrl = "https://remoteconnect.asmylonas8.workers.dev/";
     readonly TextBox ownId = new() { Dock = DockStyle.Fill, ReadOnly = true };
     readonly TextBox code = new() { Dock = DockStyle.Fill, PlaceholderText = "Temporary connection code" };
     readonly TextBox password = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
@@ -57,20 +57,18 @@ internal sealed class RemoteForm : Form
         BackColor = Color.FromArgb(12, 22, 38);
         ForeColor = Color.WhiteSmoke;
         Font = new Font("Segoe UI", 10);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 13 };
-        for (int i = 0; i < 12; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 11 };
+        for (int i = 0; i < 10; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.Controls.Add(new Label { Text = "RemoteConnect", Font = new Font("Segoe UI", 20, FontStyle.Bold), AutoSize = true }, 0, 0);
-        layout.Controls.Add(new Label { Text = "Server URL • same on both PCs", AutoSize = true }, 0, 1);
-        layout.Controls.Add(server, 0, 2);
-        layout.Controls.Add(new Label { Text = "Your permanent device ID • select and copy", AutoSize = true }, 0, 3);
+        layout.Controls.Add(new Label { Text = "Your permanent device ID • select and copy", AutoSize = true }, 0, 1);
         ownId.Text = identity.Id;
-        layout.Controls.Add(ownId, 0, 4);
-        layout.Controls.Add(new Label { Text = "Allowed remote device ID • leave empty to approve any verified device", AutoSize = true }, 0, 5);
-        layout.Controls.Add(allowed, 0, 6);
-        layout.Controls.Add(new Label { Text = "Connection password • same on both PCs • at least 8 characters", AutoSize = true }, 0, 7);
-        layout.Controls.Add(password, 0, 8);
-        layout.Controls.Add(code, 0, 9);
+        layout.Controls.Add(ownId, 0, 2);
+        layout.Controls.Add(new Label { Text = "Allowed remote device ID • leave empty to approve any verified device", AutoSize = true }, 0, 3);
+        layout.Controls.Add(allowed, 0, 4);
+        layout.Controls.Add(new Label { Text = "Connection password • same on both PCs • at least 8 characters", AutoSize = true }, 0, 5);
+        layout.Controls.Add(password, 0, 6);
+        layout.Controls.Add(code, 0, 7);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
         foreach (var b in new[] { host, join, copy, stop, approve, reject })
         {
@@ -78,12 +76,11 @@ internal sealed class RemoteForm : Form
             b.BackColor = b == stop || b == reject ? Color.FromArgb(150, 45, 50) : Color.FromArgb(31, 70, 125);
             b.ForeColor = Color.White; b.Padding = new Padding(4); buttons.Controls.Add(b);
         }
-        layout.Controls.Add(buttons, 0, 10);
-        layout.Controls.Add(status, 0, 11);
-        layout.Controls.Add(screen, 0, 12);
+        layout.Controls.Add(buttons, 0, 8);
+        layout.Controls.Add(status, 0, 9);
+        layout.Controls.Add(screen, 0, 10);
         Controls.Add(layout);
         try {
-            server.Text = Registry.GetValue(RegistryPath, "Server", "") as string ?? "";
             allowed.Text = Registry.GetValue(RegistryPath, "AllowedPeer", "") as string ?? "";
         } catch {}
         host.Click += async (_, _) => await StartAsync(true);
@@ -115,7 +112,7 @@ internal sealed class RemoteForm : Form
         Session? current = null;
         try
         {
-            if (!Uri.TryCreate(server.Text.Trim(), UriKind.Absolute, out var uri) ||
+            if (!Uri.TryCreate(ServerUrl, UriKind.Absolute, out var uri) ||
                 uri.Scheme != "https" || uri.UserInfo.Length != 0 || !uri.IsDefaultPort ||
                 uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0)
                 throw new Exception("Enter your Worker's HTTPS URL without a path.");
@@ -133,11 +130,10 @@ internal sealed class RemoteForm : Form
             CryptographicOperations.ZeroMemory(secret);
             session = current;
             accepted = false; code.Text = token.ToUpperInvariant();
-            server.Enabled = allowed.Enabled = password.Enabled = code.ReadOnly = false;
+            allowed.Enabled = password.Enabled = false;
             code.ReadOnly = true; host.Enabled = join.Enabled = false; stop.Enabled = true; copy.Enabled = asHost;
             status.Text = "Connecting…";
             try {
-                Registry.SetValue(RegistryPath, "Server", uri.GetLeftPart(UriPartial.Authority));
                 Registry.SetValue(RegistryPath, "AllowedPeer", allowedId);
             } catch {}
             var target = new UriBuilder(uri) { Scheme = "wss", Port = -1, Path = "/room/" + current.Room + "/" + (asHost ? "host" : "viewer") }.Uri;
@@ -328,7 +324,7 @@ internal sealed class RemoteForm : Form
         var s = session; session = null; accepted = false;
         timer.Stop(); ReleaseInput(); s?.Dispose();
         Text = "RemoteConnect"; TopMost = false;
-        server.Enabled = allowed.Enabled = password.Enabled = host.Enabled = join.Enabled = true;
+        allowed.Enabled = password.Enabled = host.Enabled = join.Enabled = true;
         code.ReadOnly = false; stop.Enabled = copy.Enabled = false;
         approve.Visible = reject.Visible = false;
         if (s != null) code.Clear();
