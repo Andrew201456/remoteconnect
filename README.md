@@ -12,7 +12,7 @@ dotnet publish app/RemoteConnect.csproj -c Release -r win-x64 --self-contained t
 ```
 
 ## Connect
-1. Open the exe on both PCs and enter the same HTTPS Worker URL.
+1. Open the exe on both PCs. The deployed Worker URL (https://remoteconnect.asmylonas8.workers.dev/) is already embedded; no setup is needed.
 2. On the central PC copy the permanent device ID. On the client paste it into Allowed remote device ID. Optionally enter the client's ID on the central PC as well. This pin is remembered per Windows user.
 3. Enter the same strong password (at least 8 characters) on both computers. It is not stored.
 4. On the client click Share my screen; send the temporary connection code privately to the central PC.
