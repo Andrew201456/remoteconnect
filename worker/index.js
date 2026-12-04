@@ -13,14 +13,6 @@ async function verify(req, key) {
     return crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},k,un64(sig),enc.encode([req.method,new URL(req.url).pathname,t,n].join("|")));
   } catch { return false; }
 }
-async function enrollmentMatches(req, env) {
-  const given = req.headers.get("X-Enrollment") || "";
-  if (typeof env.ENROLLMENT_KEY !== "string" || env.ENROLLMENT_KEY.length < 24 || given.length > 256) return false;
-  const a = new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(given)));
-  const b = new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(env.ENROLLMENT_KEY)));
-  let diff=0; for(let i=0;i<a.length;i++) diff |= a[i]^b[i];
-  return diff===0;
-}
 export default {
   async fetch(req,env) {
     const path=new URL(req.url).pathname;
@@ -38,18 +30,25 @@ export class Directory extends DurableObject {
       const fp=hex(await crypto.subtle.digest("SHA-256",un64(pub)));
       const existing=await store.get("key:"+fp);
       if(existing) return Response.json({id:existing});
-      if(!await enrollmentMatches(req,this.env)) return fail();
+      const ip=req.headers.get("CF-Connecting-IP") || "unknown";
+      const ipHash=hex(await crypto.subtle.digest("SHA-256",enc.encode(ip)));
+      
       const id=await store.transaction(async tx=>{
         const current=await tx.get("key:"+fp);
         if(current) return current;
+        const now=Date.now();
+        const rateKey="registration:"+ipHash;
+        const rate=(await tx.get(rateKey)||[]).filter(t=>t>now-3600000);
+        if(rate.length>=12) return null;
         const count=await tx.get("count")||0;
-        if(count>=16) return null;
+        if(count>=10000) return null;
         for(let i=0;i<32;i++){
           const candidate=String(100000000+crypto.getRandomValues(new Uint32Array(1))[0]%900000000);
           if(await tx.get("device:"+candidate)) continue;
           await tx.put("device:"+candidate,pub);
           await tx.put("key:"+fp,candidate);
           await tx.put("count",count+1);
+          rate.push(now); await tx.put(rateKey,rate);
           return candidate;
         }
         return null;
