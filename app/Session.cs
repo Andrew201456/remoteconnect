@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 
 internal sealed record Packet(string Type, string? PublicKey = null, string? Challenge = null,
-    string? Signature = null, string? Image = null, int X = 0, int Y = 0,
+    string? Signature = null, string? EphemeralKey = null, string? Image = null, int X = 0, int Y = 0,
     int Button = 0, int Key = 0, int Delta = 0);
 
 internal sealed class Identity : IDisposable
@@ -41,7 +41,11 @@ internal sealed class Session : IDisposable
     public readonly ClientWebSocket Socket = new();
     readonly CancellationTokenSource cancel = new();
     readonly SemaphoreSlim sending = new(1, 1);
-    readonly byte[] sendKey, receiveKey;
+    byte[]? sendKey, receiveKey;
+    readonly ECDiffieHellman ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+    public string EphemeralKey => Convert.ToBase64String(ephemeral.ExportSubjectPublicKeyInfo());
+    public string? PeerEphemeral;
+    public bool KeysReady => sendKey != null;
     long sent, received;
     public CancellationToken Token { get; }
     public string Room { get; }
@@ -49,25 +53,45 @@ internal sealed class Session : IDisposable
     public bool Host { get; }
     public string? PeerKey, PeerChallenge, PeerId;
     public bool Authenticated;
-    public Session(byte[] invite, string password, bool host)
+    public Session(string room, bool host)
     {
         Host = host;
+        Room = room;
         Token = cancel.Token;
-        Room = Convert.ToHexString(SHA256.HashData(invite)).ToLowerInvariant();
-        var master = Rfc2898DeriveBytes.Pbkdf2(password, invite, 200_000, HashAlgorithmName.SHA256, 32);
-        var hostKey = HMACSHA256.HashData(master, "RemoteConnect/host/v1"u8);
-        var viewKey = HMACSHA256.HashData(master, "RemoteConnect/viewer/v1"u8);
-        CryptographicOperations.ZeroMemory(master);
-        sendKey = host ? hostKey : viewKey;
-        receiveKey = host ? viewKey : hostKey;
     }
     public byte[] Transcript(bool signerIsHost, string ownPublicKey)
     {
-        if (PeerKey == null || PeerChallenge == null) throw new InvalidOperationException();
-        return Encoding.UTF8.GetBytes(string.Join("|", "RemoteConnect/v1", Room,
+        if (PeerKey == null || PeerChallenge == null || PeerEphemeral == null) throw new InvalidOperationException();
+        return Encoding.UTF8.GetBytes(string.Join("|", "RemoteConnect/v2", Room,
             Host ? Challenge : PeerChallenge, Host ? PeerChallenge : Challenge,
             Host ? ownPublicKey : PeerKey, Host ? PeerKey : ownPublicKey,
+            Host ? EphemeralKey : PeerEphemeral, Host ? PeerEphemeral : EphemeralKey,
             signerIsHost ? "host" : "viewer"));
+    }
+    public void EstablishKeys(string password, string ownPublicKey)
+    {
+        if (PeerEphemeral == null || KeysReady) throw new CryptographicException();
+        var salt = SHA256.HashData(Transcript(true, ownPublicKey));
+        using var remote = ECDiffieHellman.Create();
+        var bytes = Convert.FromBase64String(PeerEphemeral);
+        remote.ImportSubjectPublicKeyInfo(bytes, out int used);
+        if (used != bytes.Length || remote.KeySize != 256) throw new CryptographicException();
+        var shared = ephemeral.DeriveKeyFromHash(remote.PublicKey, HashAlgorithmName.SHA256);
+        var pass = Rfc2898DeriveBytes.Pbkdf2(password, salt, 300_000, HashAlgorithmName.SHA256, 32);
+        var material = new byte[64]; shared.CopyTo(material, 0); pass.CopyTo(material, 32);
+        var master = HKDF.DeriveKey(HashAlgorithmName.SHA256, material, 32, salt, "RemoteConnect/v2/session"u8.ToArray());
+        var hostKey = HMACSHA256.HashData(master, "RemoteConnect/host/v2"u8);
+        var viewKey = HMACSHA256.HashData(master, "RemoteConnect/viewer/v2"u8);
+        sendKey = Host ? hostKey : viewKey;
+        receiveKey = Host ? viewKey : hostKey;
+        foreach (var b in new[] { shared, pass, material, master }) CryptographicOperations.ZeroMemory(b);
+        ephemeral.Dispose();
+    }
+    public async Task SendHandshakeAsync(Packet packet)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(packet);
+        if (bytes.Length > 4096) throw new InvalidDataException();
+        await Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Binary, true, Token);
     }
     public async Task SendAsync(Packet p)
     {
@@ -79,7 +103,7 @@ internal sealed class Session : IDisposable
             var b = new byte[36 + plain.Length];
             BinaryPrimitives.WriteInt64BigEndian(b, ++sent);
             RandomNumberGenerator.Fill(b.AsSpan(8, 12));
-            using var aes = new AesGcm(sendKey, 16);
+            using var aes = new AesGcm(sendKey ?? throw new CryptographicException(), 16);
             aes.Encrypt(b.AsSpan(8, 12), plain, b.AsSpan(36), b.AsSpan(20, 16), b.AsSpan(0, 8));
             await Socket.SendAsync(new ArraySegment<byte>(b), WebSocketMessageType.Binary, true, Token);
         }
@@ -105,7 +129,7 @@ internal sealed class Session : IDisposable
         long seq = BinaryPrimitives.ReadInt64BigEndian(b);
         if (seq != received + 1) throw new CryptographicException("Invalid packet sequence.");
         var plain = new byte[b.Length - 36];
-        using var aes = new AesGcm(receiveKey, 16);
+        using var aes = new AesGcm(receiveKey ?? throw new CryptographicException(), 16);
         aes.Decrypt(b.AsSpan(8, 12), b.AsSpan(36), b.AsSpan(20, 16), plain, b.AsSpan(0, 8));
         received = seq;
         return JsonSerializer.Deserialize<Packet>(plain) ?? throw new InvalidDataException();
@@ -115,6 +139,9 @@ internal sealed class Session : IDisposable
         cancel.Cancel();
         Socket.Abort();
         Socket.Dispose();
+        ephemeral.Dispose();
+        if (sendKey != null) CryptographicOperations.ZeroMemory(sendKey);
+        if (receiveKey != null) CryptographicOperations.ZeroMemory(receiveKey);
         // Pending operations may still unwind; do not dispose synchronization primitives here.
     }
 }
