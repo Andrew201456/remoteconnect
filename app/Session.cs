@@ -6,7 +6,7 @@ using System.Text.Json;
 
 internal sealed record Packet(string Type, string? PublicKey = null, string? Challenge = null,
     string? Signature = null, string? EphemeralKey = null, string? Image = null, int X = 0, int Y = 0,
-    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false);
+    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false);
 
 internal sealed class Identity : IDisposable
 {
@@ -55,6 +55,7 @@ internal sealed class Session : IDisposable
     public string? PeerKey, PeerChallenge, PeerId;
     public bool Authenticated;
     public bool BinaryFrames;
+    public bool DeltaFrames;
     public Session(string room, bool host)
     {
         Host = host;
@@ -101,6 +102,19 @@ internal sealed class Session : IDisposable
         var payload = new byte[jpeg.Length + 1];
         payload[0] = 0xF1;
         jpeg.CopyTo(payload, 1);
+        return SendPayloadAsync(payload);
+    }
+    public Task SendPatchAsync(CapturedFrame frame)
+    {
+        if (frame.Full) return SendFrameAsync(frame.Jpeg);
+        var r = frame.Region;
+        var payload = new byte[9 + frame.Jpeg.Length];
+        payload[0] = 0xF2;
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(1), (ushort)r.X);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(3), (ushort)r.Y);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(5), (ushort)r.Width);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(7), (ushort)r.Height);
+        frame.Jpeg.CopyTo(payload, 9);
         return SendPayloadAsync(payload);
     }
     async Task SendPayloadAsync(byte[] plain)
