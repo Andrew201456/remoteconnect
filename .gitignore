@@ -1,0 +1,7 @@
+bin/
+obj/
+publish/
+.wrangler/
+node_modules/
+.env
+.dev.vars
