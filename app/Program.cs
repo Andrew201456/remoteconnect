@@ -37,12 +37,24 @@ internal sealed class RemoteForm : Form
     readonly Button retry = new() { Text = "Επανάληψη", AutoSize = true, Visible = false };
     readonly Label status = new() { Text = "Σύνδεση στον server…", AutoSize = true, MaximumSize = new Size(380,0) };
     readonly ViewerBox screen = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(8,15,26), Visible = false };
-    readonly System.Windows.Forms.Timer timer = new() { Interval = 200 };
+    readonly System.Windows.Forms.Timer timer = new() { Interval = 50 };
     readonly System.Windows.Forms.Timer listener = new() { Interval = 5000 };
     readonly HashSet<int> heldKeys = new(), heldButtons = new();
     Session? session;
     bool accepted, capturing, moving, busy, listening, paused, closing;
     int mouseTick;
+    int pendingFrames;
+    long lastFrameAt;
+    long lastAckAt;
+    long ackDelayMs;
+    readonly Queue<long> frameSentAt = new();
+    byte[]? lastFrameHash;
+    Form? accessNotice;
+    bool fullscreen;
+    Rectangle windowedBounds;
+    FormWindowState windowedState;
+    TableLayoutPanel? mainLayout;
+    readonly Button fullscreenButton = new() { Text = "Πλήρης οθόνη (F11)", AutoSize = true, Visible = false };
     Rectangle bounds;
     string allowedId = "", localPassword = "";
     string? pinnedKey;
@@ -61,6 +73,7 @@ internal sealed class RemoteForm : Form
         ForeColor = Color.WhiteSmoke;
         Font = new Font("Segoe UI", 10);
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 7 };
+        mainLayout = layout;
         for (int i = 0; i < 6; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         var heading = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
@@ -82,14 +95,16 @@ internal sealed class RemoteForm : Form
         connectRow.Controls.Add(targetId,0,0); connectRow.Controls.Add(join,1,0);
         layout.Controls.Add(connectRow,0,4);
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        foreach (var b in new[] { stop, resume, retry }) bottom.Controls.Add(b);
+        foreach (var b in new[] { stop, resume, retry, fullscreenButton }) bottom.Controls.Add(b);
         bottom.Controls.Add(status); layout.Controls.Add(bottom,0,5);
         layout.Controls.Add(screen,0,6);
-        foreach (var b in new[] { settings,copy,join,stop,resume,retry }) {
+        foreach (var b in new[] { settings,copy,join,stop,resume,retry,fullscreenButton }) {
             b.FlatStyle = FlatStyle.Flat; b.BackColor = b == stop ? Color.FromArgb(150,45,50) : Color.FromArgb(31,70,125);
             b.ForeColor = Color.White; b.Padding = new Padding(4);
         }
         Controls.Add(layout);
+        fullscreenButton.Click += (_,_) => ToggleFullscreen();
+        Resize += (_,_) => ApplyViewerLayout();
         LoadSettings();
         UpdateButtons();
         Shown += async (_,_) => await RegisterAsync();
@@ -104,7 +119,7 @@ internal sealed class RemoteForm : Form
         listener.Start();
         timer.Tick += async (_,_) => await CaptureAsync();
         screen.MouseMove += async (_,e) => {
-            if(moving || unchecked(Environment.TickCount-mouseTick)<40) return;
+            if(moving || unchecked(Environment.TickCount-mouseTick)<16) return;
             moving=true; mouseTick=Environment.TickCount;
             try { await Pointer(e,"move"); } finally { moving=false; }
         };
@@ -150,6 +165,7 @@ internal sealed class RemoteForm : Form
         join.Enabled=registered&&idle;
         targetId.Enabled=idle;
         stop.Visible=session!=null&&!listening;
+        fullscreenButton.Visible=CanControl && !fullscreen;
         resume.Visible=paused&&Configured&&session==null&&!busy;
     }
     async Task RegisterAsync()
@@ -303,15 +319,27 @@ internal sealed class RemoteForm : Form
                     Identity.Verify(Convert.FromBase64String(s.PeerKey), s.Transcript(!s.Host, identity.PublicKey), handshake.Signature))
                 {
                     s.EstablishKeys(password, identity.PublicKey);
-                    await s.SendAsync(new Packet("auth"));
+                    await s.SendAsync(new Packet("auth", BinaryFrames: true));
                 }
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
             }
-            var p = s.Open(msg.Value.Data);
+            var payload = s.OpenPayload(msg.Value.Data);
+            if (payload.Length > 1 && payload[0] == 0xF1)
+            {
+                if (s.Host || !s.Authenticated || !accepted || !s.BinaryFrames) throw new InvalidDataException("Unexpected binary frame.");
+                using var stream = new MemoryStream(payload, 1, payload.Length - 1, false);
+                using var source = Image.FromStream(stream, false, true);
+                if (source.Width > 1600 || source.Height > 1000) throw new InvalidDataException();
+                var previous = screen.Image; screen.Image = new Bitmap(source); previous?.Dispose();
+                await SafeSend(new Packet("frameAck"));
+                continue;
+            }
+            var p = System.Text.Json.JsonSerializer.Deserialize<Packet>(payload) ?? throw new InvalidDataException();
             if (!s.Authenticated)
             {
                 if (p.Type != "auth") throw new CryptographicException("Password confirmation failed.");
+                s.BinaryFrames = p.BinaryFrames;
                 s.Authenticated = true;
                 status.Text = (s.Host ? "Verified connection request from " : "Verified host; awaiting local approval: ") + DeviceDirectory.Format(allowedId);
                 if (s.Host) await ApproveAsync();
@@ -320,11 +348,16 @@ internal sealed class RemoteForm : Form
             if (s.Host)
             {
                 if (!accepted) throw new InvalidDataException("No local approval.");
-                ApplyInput(p);
+                if (p.Type == "frameAck" && s.BinaryFrames) {
+                    if (frameSentAt.Count == 0) throw new InvalidDataException("Unexpected frame acknowledgment.");
+                    ackDelayMs = Environment.TickCount64 - frameSentAt.Dequeue();
+                    pendingFrames = frameSentAt.Count;
+                    lastAckAt = Environment.TickCount64;
+                } else ApplyInput(p);
             }
             else
             {
-                if (p.Type == "approved" && !accepted) { accepted = true; status.Text = "Συνδέθηκε"; Size = new Size(1050,760); screen.Visible = true; screen.Focus(); }
+                if (p.Type == "approved" && !accepted) { accepted = true; status.Text = "Συνδέθηκε • F11 για πλήρη οθόνη"; Size = new Size(1050,760); screen.Visible = true; UpdateButtons(); ApplyViewerLayout(); screen.Focus(); }
                 else if (p.Type == "frame" && accepted && p.Image != null)
                 {
                     var bytes = Convert.FromBase64String(p.Image);
@@ -345,7 +378,8 @@ internal sealed class RemoteForm : Form
         accepted = true; listening = false; UpdateButtons();
         Text = "RemoteConnect — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(allowedId);
-        TopMost = true;
+        pendingFrames = 0; frameSentAt.Clear(); lastFrameHash = null; ackDelayMs = 0; lastFrameAt = 0; lastAckAt = Environment.TickCount64;
+        ShowAccessNotice();
         await SafeSend(new Packet("approved"));
         if (session == s) timer.Start();
     }
@@ -358,33 +392,126 @@ internal sealed class RemoteForm : Form
         catch { if (session == s) End("Connection lost"); }
     }
 
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (CanControl && keyData == Keys.F11) { ToggleFullscreen(); return true; }
+        if (CanControl && (fullscreen || WindowState == FormWindowState.Maximized) && keyData == (Keys.Control | Keys.Alt | Keys.Escape))
+        {
+            if (fullscreen) ToggleFullscreen(); else WindowState = FormWindowState.Normal;
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+    void ToggleFullscreen()
+    {
+        if (!CanControl && !fullscreen) return;
+        if (!fullscreen)
+        {
+            windowedState = WindowState; windowedBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            var display = Screen.FromControl(this);
+            fullscreen = true; WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.None; Bounds = display.Bounds;
+        }
+        else
+        {
+            fullscreen = false; FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = FormWindowState.Normal; Bounds = windowedBounds; WindowState = windowedState;
+        }
+        ApplyViewerLayout();
+        if (CanControl) screen.Focus();
+    }
+    void ApplyViewerLayout()
+    {
+        if (mainLayout == null) return;
+        bool clean = CanControl && (fullscreen || WindowState == FormWindowState.Maximized);
+        mainLayout.SuspendLayout();
+        for (int i = 0; i < 6; i++)
+        {
+            var control = mainLayout.GetControlFromPosition(0,i);
+            if (control != null) control.Visible = !clean;
+            mainLayout.RowStyles[i].SizeType = clean ? SizeType.Absolute : SizeType.AutoSize;
+            if (clean) mainLayout.RowStyles[i].Height = 0;
+        }
+        mainLayout.Padding = clean ? Padding.Empty : new Padding(18);
+        screen.Margin = clean ? Padding.Empty : new Padding(3);
+        mainLayout.ResumeLayout(true);
+        fullscreenButton.Visible = CanControl && !clean;
+    }
+    sealed class AccessNoticeForm : Form
+    {
+        protected override bool ShowWithoutActivation => true;
+    }
+    void ShowAccessNotice()
+    {
+        var notice = new AccessNoticeForm {
+            Text = "RemoteConnect • Ενεργή πρόσβαση", FormBorderStyle = FormBorderStyle.FixedToolWindow,
+            ControlBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
+            BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,100),
+            Font = new Font("Segoe UI",10,FontStyle.Bold)
+        };
+        var label = new Label { Text = "Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: " + DeviceDirectory.Format(allowedId),
+            Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
+        var disconnect = new Button { Text = "Διακοπή πρόσβασης", Dock = DockStyle.Bottom, Height = 38,
+            BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };
+        disconnect.Click += (_,_) => { paused = true; End("Η πρόσβαση διακόπηκε."); };
+        notice.FormClosing += (_,e) => { if (accessNotice == notice && !closing) { e.Cancel = true; } };
+        notice.Controls.Add(label); notice.Controls.Add(disconnect);
+        var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromControl(this).WorkingArea;
+        notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
+        accessNotice = notice; notice.Show();
+    }
+    void HideAccessNotice()
+    {
+        var notice = accessNotice; accessNotice = null;
+        if (notice != null) { notice.Close(); notice.Dispose(); }
+    }
     async Task CaptureAsync()
     {
         if (capturing || !accepted || session is not { Host: true } s) return;
+        long now = Environment.TickCount64;
+        if (s.BinaryFrames && pendingFrames >= 2)
+        {
+            if (now - lastAckAt > 15000) End("Η μετάδοση εικόνας διακόπηκε.");
+            return;
+        }
+        int interval = !s.BinaryFrames ? 200 : ackDelayMs > 300 ? 125 : ackDelayMs > 150 ? 80 : 50;
+        if (now - lastFrameAt < interval) return;
         capturing = true;
         try {
             var b = bounds;
-            var data = await Task.Run(() => CaptureFrame(b));
-            if (session == s && accepted && data != null) await SafeSend(new Packet("frame", Image: data));
-        } catch { if (session == s) End("Screen capture failed"); }
+            int width = s.BinaryFrames && ackDelayMs > 250 ? 960 : 1280;
+            int quality = s.BinaryFrames && ackDelayMs > 250 ? 38 : 55;
+            var data = await Task.Run(() => CaptureFrame(b, width, quality));
+            if (session != s || !accepted || data == null) return;
+            var hash = SHA256.HashData(data);
+            if (lastFrameHash != null && hash.AsSpan().SequenceEqual(lastFrameHash)) return;
+            lastFrameHash = hash; lastFrameAt = Environment.TickCount64;
+            if (s.BinaryFrames)
+            {
+                if (frameSentAt.Count == 0) lastAckAt = lastFrameAt;
+                frameSentAt.Enqueue(lastFrameAt); pendingFrames = frameSentAt.Count;
+                await s.SendFrameAsync(data);
+            }
+            else await SafeSend(new Packet("frame", Image: Convert.ToBase64String(data)));
+        } catch { if (session == s) End("Η μετάδοση εικόνας διακόπηκε."); }
         finally { capturing = false; }
     }
 
-    static string? CaptureFrame(Rectangle b)
+    static byte[]? CaptureFrame(Rectangle b, int maxWidth, int quality)
     {
-        using var original = new Bitmap(b.Width, b.Height);
+        using var original = new Bitmap(b.Width, b.Height, PixelFormat.Format24bppRgb);
         using (var g = Graphics.FromImage(original)) g.CopyFromScreen(b.Location, Point.Empty, b.Size);
-        double scale = Math.Min(1, Math.Min(1280.0 / b.Width, 900.0 / b.Height));
-        using var reduced = new Bitmap(Math.Max(1, (int)(b.Width * scale)), Math.Max(1, (int)(b.Height * scale)));
+        double scale = Math.Min(1, Math.Min(maxWidth / (double)b.Width, 900.0 / b.Height));
+        using var reduced = new Bitmap(Math.Max(1, (int)(b.Width * scale)), Math.Max(1, (int)(b.Height * scale)), PixelFormat.Format24bppRgb);
         using (var g = Graphics.FromImage(reduced)) { g.InterpolationMode = InterpolationMode.Bilinear; g.DrawImage(original, 0, 0, reduced.Width, reduced.Height); }
         var encoder = ImageCodecInfo.GetImageEncoders().First(x => x.FormatID == ImageFormat.Jpeg.Guid);
-        foreach (long q in new long[] { 55, 35, 18 })
+        foreach (long q in new long[] { quality, 35, 18 })
         {
             using var stream = new MemoryStream();
             using var ep = new EncoderParameters(1);
             ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, q);
             reduced.Save(stream, encoder, ep);
-            if (stream.Length <= 350000) return Convert.ToBase64String(stream.ToArray());
+            if (stream.Length <= 350000) return stream.ToArray();
         }
         return null;
     }
@@ -446,8 +573,11 @@ internal sealed class RemoteForm : Form
     {
         var s = session; session = null; accepted = false;
         timer.Stop(); ReleaseInput(); s?.Dispose();
+        HideAccessNotice(); pendingFrames = 0; frameSentAt.Clear(); lastFrameHash = null;
+        if (fullscreen) ToggleFullscreen();
+        if (s is {Host:false} && WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
         Text = "RemoteConnect"; TopMost = false; listening = false;
-        screen.Visible = false; UpdateButtons();
+        screen.Visible = false; UpdateButtons(); ApplyViewerLayout();
         var im = screen.Image; screen.Image = null; im?.Dispose();
         status.Text = message;
     }
