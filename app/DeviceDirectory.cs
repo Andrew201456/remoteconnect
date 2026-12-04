@@ -39,7 +39,7 @@ internal sealed class DeviceDirectory
         if (device == null || !ValidId(device.Id)) throw new InvalidDataException("Invalid device directory response.");
         return device;
     }
-    public async Task<bool> RegisterAsync(string? enrollment = null)
+    public async Task<bool> RegisterAsync()
     {
         var device = await RequestAsync("POST", "/v2/register");
         if (device == null) return false;
