@@ -48,7 +48,11 @@ internal sealed class RemoteForm : Form
     long lastAckAt;
     long ackDelayMs;
     readonly Queue<long> frameSentAt = new();
-    byte[]? lastFrameHash;
+    FastCapture? fastCapture;
+    long lastCaptureAt;
+    int captureCostMs;
+    int idleCaptures;
+    int streamWidth = 1024;
     Form? accessNotice;
     bool fullscreen;
     Rectangle windowedBounds;
@@ -319,12 +323,28 @@ internal sealed class RemoteForm : Form
                     Identity.Verify(Convert.FromBase64String(s.PeerKey), s.Transcript(!s.Host, identity.PublicKey), handshake.Signature))
                 {
                     s.EstablishKeys(password, identity.PublicKey);
-                    await s.SendAsync(new Packet("auth", BinaryFrames: true));
+                    await s.SendAsync(new Packet("auth", BinaryFrames: true, DeltaFrames: true));
                 }
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
             }
             var payload = s.OpenPayload(msg.Value.Data);
+            if (payload.Length > 1 && payload[0] == 0xF2)
+            {
+                if (s.Host || !s.Authenticated || !accepted || !s.DeltaFrames || payload.Length < 10 || screen.Image is not Bitmap canvas) throw new InvalidDataException("Unexpected patch.");
+                int x = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(1));
+                int y = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(3));
+                int w = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(5));
+                int h = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(7));
+                if(w<1||h<1||x+w>canvas.Width||y+h>canvas.Height)throw new InvalidDataException("Invalid patch bounds.");
+                using var patchStream = new MemoryStream(payload,9,payload.Length-9,false);
+                using var patch = Image.FromStream(patchStream,false,true);
+                if(patch.Width!=w||patch.Height!=h)throw new InvalidDataException("Invalid patch size.");
+                using(var graphics=Graphics.FromImage(canvas)) graphics.DrawImageUnscaled(patch,x,y);
+                screen.Invalidate();
+                await SafeSend(new Packet("frameAck"));
+                continue;
+            }
             if (payload.Length > 1 && payload[0] == 0xF1)
             {
                 if (s.Host || !s.Authenticated || !accepted || !s.BinaryFrames) throw new InvalidDataException("Unexpected binary frame.");
@@ -340,6 +360,7 @@ internal sealed class RemoteForm : Form
             {
                 if (p.Type != "auth") throw new CryptographicException("Password confirmation failed.");
                 s.BinaryFrames = p.BinaryFrames;
+                s.DeltaFrames = p.BinaryFrames && p.DeltaFrames;
                 s.Authenticated = true;
                 status.Text = (s.Host ? "Verified connection request from " : "Verified host; awaiting local approval: ") + DeviceDirectory.Format(allowedId);
                 if (s.Host) await ApproveAsync();
@@ -350,7 +371,8 @@ internal sealed class RemoteForm : Form
                 if (!accepted) throw new InvalidDataException("No local approval.");
                 if (p.Type == "frameAck" && s.BinaryFrames) {
                     if (frameSentAt.Count == 0) throw new InvalidDataException("Unexpected frame acknowledgment.");
-                    ackDelayMs = Environment.TickCount64 - frameSentAt.Dequeue();
+                    long sample = Environment.TickCount64 - frameSentAt.Dequeue();
+                    ackDelayMs = ackDelayMs == 0 ? sample : (ackDelayMs * 3 + sample) / 4;
                     pendingFrames = frameSentAt.Count;
                     lastAckAt = Environment.TickCount64;
                 } else ApplyInput(p);
@@ -378,7 +400,8 @@ internal sealed class RemoteForm : Form
         accepted = true; listening = false; UpdateButtons();
         Text = "RemoteConnect — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(allowedId);
-        pendingFrames = 0; frameSentAt.Clear(); lastFrameHash = null; ackDelayMs = 0; lastFrameAt = 0; lastAckAt = Environment.TickCount64;
+        pendingFrames = 0; frameSentAt.Clear(); ackDelayMs = 0; lastFrameAt = 0; lastCaptureAt = 0; captureCostMs = 0; idleCaptures = 0; streamWidth = 1024; lastAckAt = Environment.TickCount64;
+        fastCapture = new FastCapture();
         ShowAccessNotice();
         await SafeSend(new Packet("approved"));
         if (session == s) timer.Start();
@@ -467,53 +490,43 @@ internal sealed class RemoteForm : Form
     }
     async Task CaptureAsync()
     {
-        if (capturing || !accepted || session is not { Host: true } s) return;
+        if (capturing || !accepted || session is not { Host: true } s || fastCapture is not FastCapture capture) return;
         long now = Environment.TickCount64;
         if (s.BinaryFrames && pendingFrames >= 2)
         {
             if (now - lastAckAt > 15000) End("Η μετάδοση εικόνας διακόπηκε.");
             return;
         }
-        int interval = !s.BinaryFrames ? 200 : ackDelayMs > 300 ? 125 : ackDelayMs > 150 ? 80 : 50;
-        if (now - lastFrameAt < interval) return;
+        // Keep CPU headroom and avoid continually encoding frames when the desktop is idle.
+        int interval = !s.BinaryFrames ? 200 : ackDelayMs > 300 ? 125 : ackDelayMs > 160 ? 95 : 65;
+        interval = Math.Max(interval, captureCostMs * 2);
+        if (idleCaptures >= 5) interval = Math.Max(interval, 150);
+        if (now - lastCaptureAt < interval) return;
         capturing = true;
+        lastCaptureAt = now;
         try {
             var b = bounds;
-            int width = s.BinaryFrames && ackDelayMs > 250 ? 960 : 1280;
-            int quality = s.BinaryFrames && ackDelayMs > 250 ? 38 : 55;
-            var data = await Task.Run(() => CaptureFrame(b, width, quality));
-            if (session != s || !accepted || data == null) return;
-            var hash = SHA256.HashData(data);
-            if (lastFrameHash != null && hash.AsSpan().SequenceEqual(lastFrameHash)) return;
-            lastFrameHash = hash; lastFrameAt = Environment.TickCount64;
+            if (ackDelayMs > 300 || captureCostMs > 50) streamWidth = 768;
+            else if (ackDelayMs < 120 && captureCostMs < 22) streamWidth = 1024;
+            int width = streamWidth;
+            int quality = width == 768 ? 38 : 52;
+            var data = await Task.Run(() => capture.Capture(b,width,quality,s.DeltaFrames));
+            if (session != s || !accepted) return;
+            int cost = (int)Math.Min(500,Environment.TickCount64-now);
+            captureCostMs = captureCostMs == 0 ? cost : (captureCostMs * 3 + cost) / 4;
+            if (data == null) { idleCaptures = Math.Min(20,idleCaptures+1); return; }
+            idleCaptures=0;
+            lastFrameAt = Environment.TickCount64;
             if (s.BinaryFrames)
             {
                 if (frameSentAt.Count == 0) lastAckAt = lastFrameAt;
                 frameSentAt.Enqueue(lastFrameAt); pendingFrames = frameSentAt.Count;
-                await s.SendFrameAsync(data);
+                if(s.DeltaFrames) await s.SendPatchAsync(data);
+                else await s.SendFrameAsync(data.Jpeg);
             }
-            else await SafeSend(new Packet("frame", Image: Convert.ToBase64String(data)));
+            else await SafeSend(new Packet("frame", Image: Convert.ToBase64String(data.Jpeg)));
         } catch { if (session == s) End("Η μετάδοση εικόνας διακόπηκε."); }
         finally { capturing = false; }
-    }
-
-    static byte[]? CaptureFrame(Rectangle b, int maxWidth, int quality)
-    {
-        using var original = new Bitmap(b.Width, b.Height, PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(original)) g.CopyFromScreen(b.Location, Point.Empty, b.Size);
-        double scale = Math.Min(1, Math.Min(maxWidth / (double)b.Width, 900.0 / b.Height));
-        using var reduced = new Bitmap(Math.Max(1, (int)(b.Width * scale)), Math.Max(1, (int)(b.Height * scale)), PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(reduced)) { g.InterpolationMode = InterpolationMode.Bilinear; g.DrawImage(original, 0, 0, reduced.Width, reduced.Height); }
-        var encoder = ImageCodecInfo.GetImageEncoders().First(x => x.FormatID == ImageFormat.Jpeg.Guid);
-        foreach (long q in new long[] { quality, 35, 18 })
-        {
-            using var stream = new MemoryStream();
-            using var ep = new EncoderParameters(1);
-            ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, q);
-            reduced.Save(stream, encoder, ep);
-            if (stream.Length <= 350000) return stream.ToArray();
-        }
-        return null;
     }
 
     async Task Pointer(MouseEventArgs e, string type)
@@ -532,6 +545,7 @@ internal sealed class RemoteForm : Form
 
     void ApplyInput(Packet p)
     {
+        idleCaptures = 0;
         if (p.Type == "release") { ReleaseInput(); return; }
         if (p.Type is "keyDown" or "keyUp")
         {
@@ -573,7 +587,9 @@ internal sealed class RemoteForm : Form
     {
         var s = session; session = null; accepted = false;
         timer.Stop(); ReleaseInput(); s?.Dispose();
-        HideAccessNotice(); pendingFrames = 0; frameSentAt.Clear(); lastFrameHash = null;
+        HideAccessNotice(); pendingFrames = 0; frameSentAt.Clear();
+        var capture = fastCapture; fastCapture = null;
+        if(capture != null) _ = Task.Run(capture.Dispose);
         if (fullscreen) ToggleFullscreen();
         if (s is {Host:false} && WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
         Text = "RemoteConnect"; TopMost = false; listening = false;
