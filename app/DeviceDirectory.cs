@@ -23,13 +23,12 @@ internal sealed class DeviceDirectory
         if (Id != null) headers["X-Device"] = Id;
         return headers;
     }
-    async Task<RegisteredDevice?> RequestAsync(string method, string path, string? enrollment = null)
+    async Task<RegisteredDevice?> RequestAsync(string method, string path)
     {
         using var request = new HttpRequestMessage(new HttpMethod(method), BaseUrl + path);
         var headers = Headers(method, path);
         if (path == "/v2/register") {
             headers["X-Public-Key"] = identity.PublicKey;
-            if (!string.IsNullOrEmpty(enrollment)) headers["X-Enrollment"] = enrollment;
         }
         foreach (var h in headers) request.Headers.Add(h.Key, h.Value);
         using var response = await http.SendAsync(request);
@@ -42,7 +41,7 @@ internal sealed class DeviceDirectory
     }
     public async Task<bool> RegisterAsync(string? enrollment = null)
     {
-        var device = await RequestAsync("POST", "/v2/register", enrollment);
+        var device = await RequestAsync("POST", "/v2/register");
         if (device == null) return false;
         Id = device.Id; return true;
     }
