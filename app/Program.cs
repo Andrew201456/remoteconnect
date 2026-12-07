@@ -19,7 +19,24 @@ internal static class Program
 
 internal sealed class ViewerBox : PictureBox
 {
-    public ViewerBox() { SetStyle(ControlStyles.Selectable, true); TabStop = true; }
+    public ViewerBox() {
+        SetStyle(ControlStyles.Selectable | ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        TabStop = true;
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (Image is not Image image || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+        double scale = Math.Min(ClientSize.Width / (double)image.Width, ClientSize.Height / (double)image.Height);
+        int w = Math.Max(1, (int)Math.Round(image.Width * scale)), h = Math.Max(1, (int)Math.Round(image.Height * scale));
+        int x = (ClientSize.Width - w) / 2, y = (ClientSize.Height - h) / 2;
+        if (w == image.Width && h == image.Height) e.Graphics.DrawImageUnscaled(image, x, y);
+        else {
+            e.Graphics.InterpolationMode = InterpolationMode.Bilinear;
+            e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            e.Graphics.DrawImage(image, new Rectangle(x,y,w,h), 0,0,image.Width,image.Height,GraphicsUnit.Pixel);
+        }
+    }
     protected override bool IsInputKey(Keys keyData) => true;
 }
 
@@ -342,6 +359,7 @@ internal sealed class RemoteForm : Form
     {
         using var parts=new ImageParts();
         bool helloSent = false;
+        Rectangle batchDirty = Rectangle.Empty;
         string? expectedKey=null;
         while (!s.Token.IsCancellationRequested)
         {
@@ -385,7 +403,10 @@ internal sealed class RemoteForm : Form
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
             }
-            var payload = s.OpenPayload(msg.Value.Data);
+            var payload = msg.Value.Data.Length >= 65536
+                ? await Task.Run(() => s.OpenPayload(msg.Value.Data))
+                : s.OpenPayload(msg.Value.Data);
+            if (session != s) return;
             if(payload.Length>0 && (payload[0] is 0xF4 or 0xF5)){
                 if(s.Host||!accepted||!s.Authenticated||!s.StreamV2)throw new InvalidDataException();
                 var image=parts.Add(payload);
@@ -400,18 +421,25 @@ internal sealed class RemoteForm : Form
                 int w = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(5));
                 int h = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(7));
                 if(w<1||h<1||x+w>canvas.Width||y+h>canvas.Height)throw new InvalidDataException("Invalid patch bounds.");
-                using var patchStream = new MemoryStream(payload,9,payload.Length-9,false);
-                using var patch = Image.FromStream(patchStream,false,true);
-                if(patch.Width!=w||patch.Height!=h)throw new InvalidDataException("Invalid patch size.");
+                using var patch = await Task.Run(() => {
+                    using var patchStream = new MemoryStream(payload,9,payload.Length-9,false);
+                    using var source = Image.FromStream(patchStream,false,true);
+                    if(source.Width!=w||source.Height!=h)throw new InvalidDataException("Invalid patch size.");
+                    return new Bitmap(source);
+                });
+                if(session!=s || !accepted || !ReferenceEquals(screen.Image,canvas))return;
                 using(var graphics=Graphics.FromImage(canvas)) graphics.DrawImageUnscaled(patch,x,y);
                 // Invalidate just the scaled patch, including the interpolation fringe.
                 double zoom=Math.Min(screen.ClientSize.Width/(double)canvas.Width,screen.ClientSize.Height/(double)canvas.Height);
                 var dirty=new Rectangle((int)((screen.ClientSize.Width-canvas.Width*zoom)/2+x*zoom),
                     (int)((screen.ClientSize.Height-canvas.Height*zoom)/2+y*zoom),
                     (int)Math.Ceiling(w*zoom),(int)Math.Ceiling(h*zoom));
-                dirty.Inflate(3,3);screen.Invalidate(dirty);
+                dirty.Inflate(3,3);
+                batchDirty=batchDirty.IsEmpty?dirty:Rectangle.Union(batchDirty,dirty);
                 if(payload[0]==0xF3)continue;
-                await SafeSend(new Packet("frameAck"));
+                screen.Invalidate(batchDirty);
+                batchDirty=Rectangle.Empty;
+                await s.SendAsync(new Packet("frameAck"));
                 continue;
             }
             if (payload.Length > 1 && payload[0] == 0xF1)
@@ -424,8 +452,9 @@ internal sealed class RemoteForm : Form
                     return new Bitmap(source);
                 });
                 if(session!=s||!accepted){decoded.Dispose();return;}
+                batchDirty=Rectangle.Empty;
                 var previous=screen.Image;screen.Image=decoded;previous?.Dispose();
-                await SafeSend(new Packet("frameAck"));
+                await s.SendAsync(new Packet("frameAck"));
                 continue;
             }
             var p = System.Text.Json.JsonSerializer.Deserialize<Packet>(payload) ?? throw new InvalidDataException();
@@ -583,17 +612,21 @@ internal sealed class RemoteForm : Form
     }
     async Task CaptureAsync()
     {
-        if (capturing || !accepted || session is not { Host: true } s || fastCapture is not FastCapture capture) return;
+        if (!accepted || session is not { Host: true } s || fastCapture is not FastCapture capture) return;
         long now = Environment.TickCount64;
-        if (s.BinaryFrames && (pendingFrames >= (queuedBytes<32000 && ackDelayMs<160 ? 3 : 2) || queuedBytes >= 110000))
-        {
-            if (now - lastAckAt > 15000) End("Η μετάδοση εικόνας διακόπηκε.");
+        // A stalled capture/send must not bypass the watchdog.
+        if ((capturing && now-lastCaptureAt>10000) ||
+            (pendingFrames>0 && now-lastAckAt>10000)) {
+            End("Η μετάδοση εικόνας διακόπηκε λόγω καθυστέρησης.");
             return;
         }
+        if (capturing) return;
+        // One outstanding large frame; at most two small batches. Never drop a delta.
+        if (s.BinaryFrames && (pendingFrames >= (queuedBytes<24000 && ackDelayMs<100 ? 2 : 1) || queuedBytes >= 80000)) return;
         // Use hysteresis to avoid resizing on individual slow frames.
         if(requestedQuality==0 && now-lastAdaptAt>=3500 && ackDelayMs>0){
-            if(ackDelayMs>240||captureCostMs>65)adaptiveLevel=Math.Max(0,adaptiveLevel-1);
-            else if(ackDelayMs<105&&captureCostMs<30)adaptiveLevel=Math.Min(2,adaptiveLevel+1);
+            if(ackDelayMs>280||captureCostMs>85)adaptiveLevel=Math.Max(0,adaptiveLevel-1);
+            else if(ackDelayMs<125&&captureCostMs<45)adaptiveLevel=Math.Min(2,adaptiveLevel+1);
             lastAdaptAt=now;
         }
         var profile=StreamProfile.Select(requestedQuality,adaptiveLevel,s.StreamV2);
@@ -616,12 +649,14 @@ internal sealed class RemoteForm : Form
                 if (frameSentAt.Count == 0) lastAckAt = lastFrameAt;
                 int bytes=data.Sum(f=>f.Jpeg.Length);frameSizes.Enqueue(bytes);queuedBytes+=bytes;
                 frameSentAt.Enqueue(lastFrameAt); pendingFrames = frameSentAt.Count;
-                if(s.DeltaFrames){for(int i=0;i<data.Count;i++)await s.SendPatchAsync(data[i],i+1<data.Count);}
-                else await s.SendFrameAsync(data[0].Jpeg);
+                await Task.Run(async () => {
+                    if(s.DeltaFrames){for(int i=0;i<data.Count;i++)await s.SendPatchAsync(data[i],i+1<data.Count);}
+                    else await s.SendFrameAsync(data[0].Jpeg);
+                });
             }
             else await SafeSend(new Packet("frame", Image: Convert.ToBase64String(data[0].Jpeg)));
         } catch { if (session == s) End("Η μετάδοση εικόνας διακόπηκε."); }
-        finally { capturing = false; }
+        finally { if(session==s)capturing = false; }
     }
 
     async Task Pointer(MouseEventArgs e, string type)
@@ -681,7 +716,7 @@ internal sealed class RemoteForm : Form
     void End(string message)
     {
         var s = session; session = null; accepted = false;
-        timer.Stop(); ReleaseInput(); s?.Dispose();
+        timer.Stop(); capturing=false; ReleaseInput(); s?.Dispose();
         HideAccessNotice(); pendingFrames = 0; frameSentAt.Clear();
         var capture = fastCapture; fastCapture = null;
         if(capture != null) _ = Task.Run(capture.Dispose);

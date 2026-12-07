@@ -123,11 +123,11 @@ internal sealed class Session : IDisposable
     }
     async Task SendImageAsync(byte[] payload)
     {
-        foreach(var part in ImageParts.Split(payload))await SendPayloadAsync(part);
+        foreach(var part in ImageParts.Split(payload))await SendPayloadAsync(part).ConfigureAwait(false);
     }
     async Task SendPayloadAsync(byte[] plain)
     {
-        await sending.WaitAsync(Token);
+        await sending.WaitAsync(Token).ConfigureAwait(false);
         try
         {
             if (plain.Length > 500_000) throw new InvalidDataException("Packet too large.");
@@ -136,7 +136,7 @@ internal sealed class Session : IDisposable
             RandomNumberGenerator.Fill(b.AsSpan(8, 12));
             using var aes = new AesGcm(sendKey ?? throw new CryptographicException(), 16);
             aes.Encrypt(b.AsSpan(8, 12), plain, b.AsSpan(36), b.AsSpan(20, 16), b.AsSpan(0, 8));
-            await Socket.SendAsync(new ArraySegment<byte>(b), WebSocketMessageType.Binary, true, Token);
+            await Socket.SendAsync(new ArraySegment<byte>(b), WebSocketMessageType.Binary, true, Token).ConfigureAwait(false);
         }
         finally { sending.Release(); }
     }
@@ -147,7 +147,7 @@ internal sealed class Session : IDisposable
         WebSocketReceiveResult result;
         do
         {
-            result = await Socket.ReceiveAsync(new ArraySegment<byte>(buffer), Token);
+            result = await Socket.ReceiveAsync(new ArraySegment<byte>(buffer), Token).ConfigureAwait(false);
             if (result.MessageType == WebSocketMessageType.Close) return null;
             ms.Write(buffer, 0, result.Count);
             if (ms.Length > 524288) throw new InvalidDataException("Packet too large.");

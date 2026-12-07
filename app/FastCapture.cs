@@ -36,7 +36,9 @@ internal sealed class FastCapture : IDisposable
                 try
                 {
                     dest = graphics.GetHdc();
-                    SetStretchBltMode(dest, 3); // COLORONCOLOR: low CPU cost
+                    // Preserve text when downscaling; exact copies need no resampling.
+                    SetStretchBltMode(dest, scale < 1 ? 4 : 3);
+                    if(scale < 1) SetBrushOrgEx(dest,0,0,IntPtr.Zero);
                     if (!StretchBlt(dest, 0, 0, w, h, src, desktop.X, desktop.Y, desktop.Width, desktop.Height, 0x40CC0020) &&
                         !StretchBlt(dest, 0, 0, w, h, src, desktop.X, desktop.Y, desktop.Width, desktop.Height, 0x00CC0020))
                         throw new InvalidOperationException("Screen capture failed.");
@@ -127,6 +129,8 @@ internal sealed class FastCapture : IDisposable
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
     [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc,int mode);
+    [DllImport("gdi32.dll")] [return:MarshalAs(UnmanagedType.Bool)]
+    static extern bool SetBrushOrgEx(IntPtr dc,int x,int y,IntPtr previous);
     [DllImport("gdi32.dll")] [return:MarshalAs(UnmanagedType.Bool)]
     static extern bool StretchBlt(IntPtr dest,int x,int y,int w,int h,IntPtr src,int sx,int sy,int sw,int sh,uint rop);
 }
