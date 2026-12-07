@@ -6,7 +6,9 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>RemoteConnect</AssemblyName>
+    <AssemblyName>FlameSupport</AssemblyName>
+    <Product>FlameSupport</Product>
+    <Description>FlameSupport remote desktop</Description>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

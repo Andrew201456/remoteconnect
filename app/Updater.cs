@@ -6,12 +6,13 @@ using System.Text.Json;
 internal static class Updater
 {
     const string Repo="Andrew201456/remoteconnect";
-    const string Asset="RemoteConnect.exe";
+    const string Asset="FlameSupport.exe";
+    const string LegacyAsset="RemoteConnect.exe";
     const long MaxSize=180L*1024*1024;
     public static Version Current => Assembly.GetExecutingAssembly().GetName().Version!;
     public sealed record Release(Version Version,Uri Url,long Size,string Hash);
     static readonly HttpClient Http=new(){Timeout=TimeSpan.FromMinutes(5)};
-    static Updater(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("RemoteConnect/1.0");}
+    static Updater(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("FlameSupport/1.0");}
 
     internal static Release? Parse(string json,Version installed)
     {
@@ -24,8 +25,10 @@ internal static class Updater
             throw new InvalidDataException("Μη έγκυρος αριθμός έκδοσης.");
         var version=new Version(v.Major,v.Minor,v.Build,0);
         if(version<=installed)return null;
-        var file=root.GetProperty("assets").EnumerateArray().Single(a=>a.GetProperty("name").GetString()==Asset);
-        var url="https://github.com/"+Repo+"/releases/download/"+tag+"/"+Asset;
+        var assets=root.GetProperty("assets").EnumerateArray().ToArray();
+        string asset=assets.Any(a=>a.GetProperty("name").GetString()==Asset)?Asset:LegacyAsset;
+        var file=assets.Single(a=>a.GetProperty("name").GetString()==asset);
+        var url="https://github.com/"+Repo+"/releases/download/"+tag+"/"+asset;
         var digest=file.GetProperty("digest").GetString()??"";
         long size=file.GetProperty("size").GetInt64();
         if(file.GetProperty("browser_download_url").GetString()!=url||size<1||size>MaxSize||
@@ -41,7 +44,9 @@ internal static class Updater
             throw new InvalidDataException("Ο έλεγχος SHA-256 απέτυχε.");
     }
 
-    static bool IsRemoteConnect(FileVersionInfo info)=>info.ProductName=="RemoteConnect" && (info.OriginalFilename is "RemoteConnect.exe" or "RemoteConnect.dll");
+    static bool IsRemoteConnect(FileVersionInfo info)=>
+        (info.ProductName=="RemoteConnect" && (info.OriginalFilename is "RemoteConnect.exe" or "RemoteConnect.dll")) ||
+        (info.ProductName=="FlameSupport" && (info.OriginalFilename is "FlameSupport.exe" or "FlameSupport.dll"));
 
     static Process Launch(string path,params string[] args)
     {
@@ -91,7 +96,7 @@ internal static class Updater
 
     static void TryDelete(string path){try{File.Delete(path);}catch{}}
     static void WaitForExit(int pid){
-        try{using var parent=Process.GetProcessById(pid);if(!parent.WaitForExit(30000))throw new IOException("Κλείσε το RemoteConnect και δοκίμασε ξανά.");}
+        try{using var parent=Process.GetProcessById(pid);if(!parent.WaitForExit(30000))throw new IOException("Κλείσε το FlameSupport και δοκίμασε ξανά.");}
         catch(ArgumentException){} // The parent already exited.
     }
     internal static void Replace(string source,string target,string hash,Action restart)
@@ -124,7 +129,7 @@ internal static class Updater
             try{
                 Replace(self,target,args[2],()=>Launch(target,"--updated",Environment.ProcessId.ToString(),id.ToString("N")).Dispose());
             }catch(Exception ex){
-                MessageBox.Show("Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,"RemoteConnect");
+                MessageBox.Show("Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,"FlameSupport");
                 if(File.Exists(target))Launch(target).Dispose();
             }
             return true;

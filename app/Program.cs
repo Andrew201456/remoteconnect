@@ -13,7 +13,7 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         try { if(!Updater.Handle(args))Application.Run(new RemoteForm()); }
-        catch (Exception ex) { MessageBox.Show(ex.Message, "RemoteConnect"); }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "FlameSupport"); }
     }
 }
 
@@ -100,7 +100,7 @@ internal sealed class RemoteForm : Form
     public RemoteForm()
     {
         directory = new DeviceDirectory(identity);
-        Text = "RemoteConnect";
+        Text = "FlameSupport";
         SuspendLayout();
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
@@ -119,7 +119,7 @@ internal sealed class RemoteForm : Form
         var heading=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,Margin=new Padding(0,0,0,12)};
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var brand=new FlowLayoutPanel{AutoSize=true,WrapContents=false,Margin=Padding.Empty};
-        brand.Controls.Add(new MonitorMark());brand.Controls.Add(Theme.Caption("RemoteConnect",17,true));
+        brand.Controls.Add(new MonitorMark());brand.Controls.Add(Theme.Caption("FlameSupport",17,true));
         heading.Controls.Add(brand,0,0);heading.Controls.Add(settings,1,0);home.Controls.Add(heading,0,0);
         var local=new Surface(2);
         local.Controls.Add(Theme.Caption("Το ID μου"),0,0);
@@ -266,10 +266,10 @@ internal sealed class RemoteForm : Form
         bool restart=false;
         try{
             restart=await Updater.CheckAsync(text=>update.Text=text,cancel.Token);
-            if(!restart&&!closeAfterCancel)MessageBox.Show(this,update.Text,"RemoteConnect");
+            if(!restart&&!closeAfterCancel)MessageBox.Show(this,update.Text,"FlameSupport");
         }catch(Exception ex){
             if(!closeAfterCancel)MessageBox.Show(this,"Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,
-                "RemoteConnect",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }finally{
             updateCancel=null;busy=false;update.Text=UpdateLabel;UpdateButtons();
         }
@@ -546,7 +546,7 @@ internal sealed class RemoteForm : Form
     {
         if (session is not { Host: true, Authenticated: true } s || accepted) return;
         accepted = true; listening = false; UpdateButtons();
-        Text = "RemoteConnect — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
+        Text = "FlameSupport — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
         pendingFrames = 0; frameSentAt.Clear(); ackDelayMs = 0; lastFrameAt = 0; lastCaptureAt = 0; captureCostMs = 0; idleCaptures = 0; adaptiveLevel=1;lastAdaptAt=Environment.TickCount64;queuedBytes=0;frameSizes.Clear(); lastAckAt = Environment.TickCount64;
         fastCapture = new FastCapture();
@@ -622,7 +622,7 @@ internal sealed class RemoteForm : Form
     void ShowAccessNotice()
     {
         var notice = new AccessNoticeForm {
-            Text = "RemoteConnect • Ενεργή πρόσβαση", FormBorderStyle = FormBorderStyle.FixedToolWindow,
+            Text = "FlameSupport • Ενεργή πρόσβαση", FormBorderStyle = FormBorderStyle.FixedToolWindow,
             ControlBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
             BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,100),
             Font = new Font("Segoe UI",10,FontStyle.Bold)
@@ -654,8 +654,8 @@ internal sealed class RemoteForm : Form
             return;
         }
         if (capturing) return;
-        // One independently decodable frame at a time. Never queue older desktop images.
-        if (s.BinaryFrames && pendingFrames > 0) return;
+        // At most two independent frames in flight; overlap capture and round-trip delay.
+        if (s.BinaryFrames && pendingFrames >= (s.StreamV2 ? 2 : 1)) return;
         // Use hysteresis to avoid resizing on individual slow frames.
         if(requestedQuality==0 && now-lastAdaptAt>=3000 && ackDelayMs>0){
             if(ackDelayMs>220||captureCostMs>85)adaptiveLevel=Math.Max(0,adaptiveLevel-1);
@@ -758,7 +758,7 @@ internal sealed class RemoteForm : Form
         if(capture != null) _ = Task.Run(capture.Dispose);
         if (fullscreen) ToggleFullscreen();
         if (s is {Host:false} && WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
-        Text = "RemoteConnect"; TopMost = false; listening = false;
+        Text = "FlameSupport"; TopMost = false; listening = false;
         latestMove=null;if(s is {Host:false}&&!homeSize.IsEmpty){Size=homeSize;homeSize=Size.Empty;}
         screen.Visible = false; UpdateButtons(); ApplyViewerLayout();
         var im = screen.Image; screen.Image = null; im?.Dispose();
