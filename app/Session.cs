@@ -6,7 +6,7 @@ using System.Text.Json;
 
 internal sealed record Packet(string Type, string? PublicKey = null, string? Challenge = null,
     string? Signature = null, string? EphemeralKey = null, string? Image = null, int X = 0, int Y = 0,
-    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0, bool StreamV3 = false, bool StreamV4 = false, bool ClipboardText = false, bool MultiMonitor = false, int Monitor = 0, int MonitorEpoch = 0, MonitorInfo[]? Monitors = null);
+    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0, bool StreamV3 = false, bool StreamV4 = false, bool ClipboardText = false, bool MultiMonitor = false, int Monitor = 0, int MonitorEpoch = 0, MonitorInfo[]? Monitors = null, bool CursorSync = false, int CursorKind = 0);
 
 internal sealed class Identity : IDisposable
 {
@@ -55,7 +55,7 @@ internal sealed class Session : IDisposable
     public string? PeerKey, PeerChallenge, PeerId;
     public bool Authenticated;
     public bool BinaryFrames;
-    public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor;
+    public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync;
     int disposed, closing;
     public Session(string room, bool host)
     {

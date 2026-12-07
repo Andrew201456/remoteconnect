@@ -55,6 +55,8 @@ using(var slot=new LatestDesktopFrame()){
     var newest=slot.Take()!.Value;
     using(newest.Image)Check(newest.Image.Width==3&&newest.Bytes==20,"latest frame replaces obsolete image");
     Check(slot.Take()==null,"frame slot drained");
+    slot.SetCursor(1,7);Check(slot.CursorState is {Kind:1,Epoch:7},"cursor state independent of frames");
+    Check(RemoteCursor.Valid(1)&&!RemoteCursor.Valid(99)&&RemoteCursor.Resolve(1)==Cursors.Hand,"cursor mapping");
     slot.Publish(new Bitmap(4,4),30,7);
     var switched=slot.Take()!.Value;using(switched.Image)Check(switched.Epoch==7,"monitor frame epoch preserved");
 }

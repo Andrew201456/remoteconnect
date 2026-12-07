@@ -97,6 +97,10 @@ internal sealed class RemoteForm : Form
     static readonly string[] Modes=["Αυτόματη","Ταχύτητα","Ισορροπημένη","Υψηλή · Full HD"];
     Form? accessNotice;
     NotifyIcon? accessTray;
+    NotifyIcon? appTray;
+    ContextMenuStrip? appTrayMenu;
+    bool exitRequested;
+    int displayedCursor=-1;
     ContextMenuStrip? accessTrayMenu;
     bool fullscreen;
     Rectangle windowedBounds;
@@ -187,7 +191,7 @@ internal sealed class RemoteForm : Form
         };
         LoadSettings();
         UpdateButtons();
-        Shown += async (_,_) => await RegisterAsync();
+        Shown += async (_,_) => { InitializeAppTray(); await RegisterAsync(); };
         retry.Click += async (_,_) => await RegisterAsync();
         settings.Click += (_,_) => OpenSettings();
         join.Click += async (_,_) => await JoinAsync();
@@ -198,7 +202,7 @@ internal sealed class RemoteForm : Form
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
         listener.Tick += async (_,_) => await ListenAsync();
         listener.Start();
-        timer.Tick += (_,_) => { if(CanControl) { PresentLatestDesktop(); UpdateStreamStats(); } };
+        timer.Tick += (_,_) => { if(CanControl && Visible && WindowState!=FormWindowState.Minimized) { PresentLatestDesktop(); PresentRemoteCursor(); UpdateStreamStats(); } };
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
         screen.MouseMove += async (_,e)=>{
             if(!CanControl)return;
@@ -209,7 +213,7 @@ internal sealed class RemoteForm : Form
                 while(CanControl && latestMove is MouseEventArgs next){
                     latestMove=null;
                     await Pointer(next,"move");
-                    await Task.Delay(12);
+                    await Task.Delay(5);
                 }
             }finally{moving=false;}
         };
@@ -224,8 +228,29 @@ internal sealed class RemoteForm : Form
         screen.LostFocus += (_,_) => { if(CanControl) QueueKeyboard("release",0,false); };
         FormClosing += (_,e) => {
             if(updateCancel!=null){closeAfterCancel=true;e.Cancel=true;updateCancel.Cancel();return;}
-            closing=true; listener.Stop(); End("Closed"); identity.Dispose(); };
+            if(e.CloseReason==CloseReason.UserClosing&&!exitRequested){
+                e.Cancel=true;
+                // X ends an active or connecting session, not an idle listener.
+                if(session!=null&&!listening)End("Η σύνδεση τερματίστηκε.");
+                Hide();return;
+            }
+            closing=true; listener.Stop(); End("Closed");
+            if(appTray!=null){appTray.Visible=false;appTray.Dispose();appTray=null;}
+            appTrayMenu?.Dispose();identity.Dispose(); };
     }
+    void InitializeAppTray()
+    {
+        if(appTray!=null)return;
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("Άνοιγμα FlameSupport",null,(_,_)=>RestoreApp());
+        menu.Items.Add("Διακοπή / παύση εισερχόμενης πρόσβασης",null,(_,_)=>{paused=true;if(session is {Host:true})End("Η πρόσβαση διακόπηκε.");UpdateButtons();});
+        menu.Items.Add("Ενεργοποίηση πρόσβασης",null,(_,_)=>{paused=false;RestoreApp();UpdateButtons();_=ListenAsync();});
+        menu.Items.Add("Έξοδος FlameSupport",null,(_,_)=>{exitRequested=true;Close();});
+        var tray=new NotifyIcon{Icon=FlameMark.AppIcon,Text="FlameSupport",ContextMenuStrip=menu,Visible=true};
+        tray.DoubleClick+=(_,_)=>RestoreApp();appTray=tray;appTrayMenu=menu;
+    }
+    void RestoreApp(){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
+
     bool CanControl => session is { Host:false, Authenticated:true } && accepted;
     bool Configured => localPassword.Length is >=12 and <=256;
     void LoadSettings()
@@ -297,7 +322,7 @@ internal sealed class RemoteForm : Form
         }finally{
             updateCancel=null;busy=false;update.Text=UpdateLabel;UpdateButtons();
         }
-        if(restart||closeAfterCancel){Close();return;}
+        if(restart||closeAfterCancel){exitRequested=true;Close();return;}
         if(!Configured||paused)status.Text=directory.Id==null?"Εκτός σύνδεσης":"Online • Εισερχόμενη πρόσβαση κλειστή";
         _=ListenAsync();
     }
@@ -436,7 +461,7 @@ internal sealed class RemoteForm : Form
                 {
                     s.EstablishKeys(password, identity.PublicKey);
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
-                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex,StreamV3:true,StreamV4:true,ClipboardText:true,MultiMonitor:true));
+                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex,StreamV3:true,StreamV4:true,ClipboardText:true,MultiMonitor:true,CursorSync:true));
                 }
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
@@ -511,10 +536,11 @@ internal sealed class RemoteForm : Form
                 s.StreamV4=s.StreamV3&&p.StreamV4;
                 s.ClipboardText=s.StreamV3&&p.ClipboardText;
                 s.MultiMonitor=s.StreamV3&&p.MultiMonitor;
+                s.CursorSync=s.StreamV3&&p.CursorSync;
                 if(s.Host)requestedQuality=s.StreamV2?Math.Clamp(p.Quality,0,3):0;
                 s.Authenticated = true;
                 if(s.Host){
-                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor));
+                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync));
                     if(session==s)await ApproveAsync();
                     if(session==s && accepted && s.StreamV3) {
                         Rectangle desktop=bounds; int mode=requestedQuality;
@@ -603,11 +629,17 @@ internal sealed class RemoteForm : Form
         if(!CanControl||session is not {MultiMonitor:true} active||index<0||index>=remoteMonitors.Length||index==requestedMonitor)return;
         requestedMonitor=index;requestedMonitorEpoch++;
         int epoch=requestedMonitorEpoch;
-        latestMove=null;RefreshMonitorButtons();
+        latestMove=null;displayedCursor=-1;screen.Cursor=Cursors.Default;RefreshMonitorButtons();
         var previous=screen.Image;screen.Image=null;previous?.Dispose();screen.Invalidate();
         status.Text=$"Αλλαγή στην οθόνη {index+1}…";
         await SafeSend(new Packet("monitorSelect",Monitor:index,MonitorEpoch:epoch));
         if(session==active&&CanControl)screen.Focus();
+    }
+
+    void PresentRemoteCursor()
+    {
+        if(session?.CursorSync!=true||latestDesktop?.CursorState is not { } state||state.Epoch!=presentedMonitorEpoch||state.Epoch!=requestedMonitorEpoch||state.Kind==displayedCursor)return;
+        displayedCursor=state.Kind;screen.Cursor=RemoteCursor.Resolve(state.Kind);
     }
 
     void PresentLatestDesktop()
@@ -616,7 +648,7 @@ internal sealed class RemoteForm : Form
         if(session?.MultiMonitor==true && next.Epoch!=requestedMonitorEpoch){next.Image.Dispose();return;}
         presentedMonitorEpoch=next.Epoch;
         var previous=screen.Image; screen.Image=next.Image; previous?.Dispose();
-        screen.Invalidate(); NoteFrame(next.Bytes);
+        screen.Invalidate(); NoteFrame(next.Bytes); PresentRemoteCursor();
     }
 
     void NoteFrame(int bytes)
@@ -914,7 +946,7 @@ internal sealed class RemoteForm : Form
         var s = session; session = null; accepted = false;
         timer.Stop(); clipboardTimer.Stop(); clipboardBridge?.Dispose(); clipboardBridge=null;
         keyboardSend=Task.CompletedTask; capturing=false;
-        SetMonitorButtons([]);
+        SetMonitorButtons([]);displayedCursor=-1;screen.Cursor=Cursors.Default;
         lock(inputGate){inputSession=null;ReleaseInput();}
         if(s!=null)_=s.CloseGracefullyAsync();
         latestDesktop?.Dispose(); latestDesktop=null;

@@ -6,9 +6,9 @@ internal readonly record struct StreamProfile(int Width,int Height,int Quality,i
         2 => new(1920,1200,88,30,260000),
         3 => new(1920,1200,94,33,420000),
         _ => adaptiveLevel switch {
-            0 => new(1280,800,74,55,130000),
+            0 => new(1280,800,74,33,130000),
             2 => new(1920,1200,88,25,300000),
-            _ => new(1920,1200,82,33,220000)
+            _ => new(1920,1200,82,30,220000)
         }
     };
     public static StreamProfile Select(int mode,int adaptiveLevel,bool modern) =>

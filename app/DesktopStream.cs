@@ -6,6 +6,9 @@ internal sealed class LatestDesktopFrame : IDisposable
     readonly object gate=new();
     (Bitmap Image,int Bytes,int Epoch)? frame;
     bool closed;
+    CursorSnapshot? cursor;
+    internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
+    internal void SetCursor(int kind,int epoch)=>Volatile.Write(ref cursor,new CursorSnapshot(kind,epoch));
     internal void Publish(Bitmap image,int bytes,int epoch=0)
     {
         lock(gate) {
@@ -31,13 +34,13 @@ internal sealed class DesktopFrameWindow
     readonly Queue<(long At,int Bytes)> queue=new();
     int bytes;
     long delay;
-    internal bool CanCapture {get{lock(gate)return queue.Count<4&&bytes<700000;}}
+    internal bool CanCapture {get{lock(gate)return queue.Count<4&&bytes<420000&&(delay<220||queue.Count<2);}}
     internal int Pending {get{lock(gate)return queue.Count;}}
     internal long Delay {get{lock(gate)return delay;}}
     internal void Add(long at,int size)
     {
         lock(gate){
-            if(queue.Count>=4||bytes>=700000)throw new InvalidOperationException("Frame window full.");
+            if(queue.Count>=4||bytes>=420000)throw new InvalidOperationException("Frame window full.");
             queue.Enqueue((at,size));bytes+=size;
         }
     }
@@ -107,11 +110,21 @@ internal static class DesktopStream
             int adaptive=1,cost=0,previousMode=initialMode;
             Task? outgoing=null;
             int sentEpoch=-1;
+            int lastCursor=-1,lastCursorEpoch=-1;
+            long lastCursorPoll=0;
             StreamTrace.Write("v3 background host started");
             while(!token.IsCancellationRequested){
                 if(outgoing is {IsCompleted:true}){await outgoing.ConfigureAwait(false);outgoing=null;}
                 long now=Environment.TickCount64;
                 if(flow.Expired(now))throw new IOException("Δεν επιβεβαιώνονται τα frames.");
+                if(s.CursorSync&&now-lastCursorPoll>=25){
+                    lastCursorPoll=now;var cursorSelection=Volatile.Read(ref selection);
+                    int kind=RemoteCursor.ReadKind();
+                    if(kind!=lastCursor||cursorSelection.Epoch!=lastCursorEpoch){
+                        lastCursor=kind;lastCursorEpoch=cursorSelection.Epoch;
+                        await s.SendAsync(new Packet("cursor",CursorKind:kind,MonitorEpoch:cursorSelection.Epoch)).ConfigureAwait(false);
+                    }
+                }
                 int selected=Volatile.Read(ref mode);
                 if(selected!=previousMode){previousMode=selected;adaptive=1;lastFrame=0;}
                 if(selected==0&&now-lastAdapt>=2500&&flow.Delay>0){
@@ -135,6 +148,7 @@ internal static class DesktopStream
                 // All batches are sent in capture order, so patch dependencies stay intact.
                 if(outgoing!=null)await outgoing.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
+                while(!flow.CanCapture){if(flow.Expired(Environment.TickCount64))throw new IOException("Frame acknowledgment timeout.");await Task.Delay(5,token).ConfigureAwait(false);}
                 int size=frames.Sum(f=>f.Jpeg.Length);lastFrame=Environment.TickCount64;
                 if(frames[0].Full)lastKeyframe=lastFrame;
                 flow.Add(lastFrame,size);
@@ -178,11 +192,13 @@ internal static class DesktopStream
                 var text=clip.Add(data);if(text!=null)await clipboard(text).ConfigureAwait(false);
                 continue;
             }
-            if(data[0]==(byte)'{'&&s.MultiMonitor){
+            if(data[0]==(byte)'{'&&(s.MultiMonitor||s.CursorSync)){
                 var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(data)??throw new InvalidDataException();
-                if(packet.Type=="monitors"&&!listed&&MonitorInfo.Valid(packet.Monitors)){
+                if(packet.Type=="cursor"&&s.CursorSync&&RemoteCursor.Valid(packet.CursorKind)){
+                    slot.SetCursor(packet.CursorKind,packet.MonitorEpoch);
+                }else if(packet.Type=="monitors"&&s.MultiMonitor&&!listed&&MonitorInfo.Valid(packet.Monitors)){
                     listed=true;await monitors(packet.Monitors!).ConfigureAwait(false);
-                }else if(packet.Type=="monitorChanged"&&listed&&packet.MonitorEpoch>=epoch){
+                }else if(packet.Type=="monitorChanged"&&s.MultiMonitor&&listed&&packet.MonitorEpoch>=epoch){
                     epoch=packet.MonitorEpoch;expectFull=true;
                 }else throw new InvalidDataException("Invalid monitor control.");
                 continue;
@@ -217,7 +233,7 @@ internal sealed class DesktopCanvas : IDisposable
             var next=new Bitmap(source);
             if(!patches)return (next,data.Length);
             canvas?.Dispose();canvas=next;batchBytes=0;
-            return (new Bitmap(canvas),data.Length);
+            return ((Bitmap)canvas.Clone(),data.Length);
         }
         if(!patches||canvas==null||data.Length<10||data[0] is not (0xF2 or 0xF3))throw new InvalidDataException("Unexpected desktop frame.");
         int x=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(1));
@@ -234,7 +250,7 @@ internal sealed class DesktopCanvas : IDisposable
         if(batchBytes>8*1024*1024)throw new InvalidDataException("Patch batch too large.");
         if(data[0]==0xF3)return null;
         int bytes=batchBytes;batchBytes=0;
-        return (new Bitmap(canvas),bytes);
+        return ((Bitmap)canvas.Clone(),bytes);
     }
     public void Dispose(){canvas?.Dispose();canvas=null;}
 }
