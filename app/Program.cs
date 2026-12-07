@@ -133,6 +133,7 @@ internal sealed class RemoteForm : Form
     long lastAdaptAt,queuedBytes;
     readonly Queue<int> frameSizes=new();
     readonly ActionButton profileButton=new(){Name="ProfileButton",AutoSize=true,AccessibleName="Ποιότητα εικόνας"};
+    readonly ContextMenuStrip qualityMenu=new();
     int qualityMode;
     readonly FlowLayoutPanel monitorBar=new(){AutoSize=true,WrapContents=true,Margin=new Padding(0,0,4,0),Visible=false};
     readonly FlowLayoutPanel remoteBar=new(){Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty,Padding=new Padding(8,5,8,5),BackColor=Theme.Card,Visible=false};
@@ -260,7 +261,8 @@ internal sealed class RemoteForm : Form
         qualityLabel.Margin=new Padding(0,10,7,0);
         profileButton.Text=ProfileLabel(qualityMode);
         profileButton.Margin=Padding.Empty;
-        profileButton.Click+=(_,_)=>ShowQualityMenu(profileButton,new Point(0,profileButton.Height));
+        InitializeQualityMenu();
+        profileButton.Click+=(_,_)=>qualityMenu.Show(profileButton,new Point(0,profileButton.Height));
         bottom.Controls.Add(qualityLabel);
         bottom.Controls.Add(profileButton);
         status.ForeColor=Theme.Muted;
@@ -401,20 +403,30 @@ internal sealed class RemoteForm : Form
         if(CanControl)screen.Focus();
     }
 
-    void ShowQualityMenu(Control anchor,Point location)
+    void InitializeQualityMenu()
     {
-        var menu=new ContextMenuStrip();
         for(int i=0;i<Modes.Length;i++){
             int mode=i;
-            var item=new ToolStripMenuItem(Modes[i]){Checked=qualityMode==i};
+            var item=new ToolStripMenuItem(Modes[i]);
             item.Click+=async (_,_)=>await SetQualityAsync(mode);
-            menu.Items.Add(item);
+            qualityMenu.Items.Add(item);
         }
-        menu.Closed+=(_,_)=>{
-            menu.Dispose();
-            if(CanControl)screen.Focus();
+        qualityMenu.Opening+=(_,_)=>{
+            for(int i=0;i<qualityMenu.Items.Count;i++)
+                if(qualityMenu.Items[i] is ToolStripMenuItem item)item.Checked=qualityMode==i;
         };
-        menu.Show(anchor,location);
+        qualityMenu.Closed+=(_,_)=>{
+            if(CanControl&&IsHandleCreated&&!Disposing)
+                BeginInvoke((Action)(()=>{if(CanControl&&screen.CanFocus)screen.Focus();}));
+        };
+        profileButton.ContextMenuStrip=qualityMenu;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        // WinForms still uses the menu handle after Closed returns on an item click.
+        if(disposing)qualityMenu.Dispose();
+        base.Dispose(disposing);
     }
     static FlowLayoutPanel ToolbarGroup(bool separator,params Control[] controls)
     {
@@ -1084,7 +1096,7 @@ internal sealed class RemoteForm : Form
     {
         if (CanControl && keyData == Keys.F11) { ToggleFullscreen(); return true; }
         if(CanControl&&session?.StreamV2==true&&keyData==Keys.F8){
-            ShowQualityMenu(screen,new Point(16,16));
+            qualityMenu.Show(screen,new Point(16,16));
             return true;
         }
         if (CanControl && (fullscreen || WindowState == FormWindowState.Maximized) && keyData == (Keys.Control | Keys.Alt | Keys.Escape))

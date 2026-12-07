@@ -238,6 +238,25 @@ static IEnumerable<Control> Children(Control root){
 }
 form.Show();
 Application.DoEvents();
+if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
+    var profile=Children(form).OfType<Button>().Single(b=>b.Name=="ProfileButton");
+    var qualityMenu=profile.ContextMenuStrip
+        ??throw new InvalidOperationException("The profile button has no menu.");
+    for(int repeat=0;repeat<4;repeat++){
+        profile.PerformClick();
+        Application.DoEvents();
+        Check(qualityMenu.Visible&&!qualityMenu.IsDisposed,"quality menu opens on profile click");
+        var items=qualityMenu.Items.OfType<ToolStripMenuItem>().ToArray();
+        int current=Array.FindIndex(items,item=>item.Checked);
+        Check(current>=0,"current profile is checked when the menu opens");
+        var next=items[(current+1)%items.Length];
+        // This uses WinForms' item click and auto-close processing.
+        next.PerformClick();
+        Application.DoEvents();
+        Check(!qualityMenu.Visible&&!qualityMenu.IsDisposed&&profile.Text.StartsWith(next.Text,StringComparison.Ordinal),
+            "selecting a quality keeps the WinForms menu reusable");
+    }
+}
 foreach(int width in new[]{500,460,520}){
     form.ClientSize=new Size(width,530);
     // Reproduce layout invalidations from minimize/restore and a large window.
