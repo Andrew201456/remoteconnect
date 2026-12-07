@@ -71,6 +71,7 @@ internal sealed class RemoteForm : Form
     long lastFrameAt;
     long lastAckAt;
     long lastCaptureTrace, lastAckTrace;
+    LatestDesktopFrame? latestDesktop;
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
     long ackDelayMs;
@@ -165,7 +166,7 @@ internal sealed class RemoteForm : Form
         Controls.Add(layout);
         ResumeLayout(true);
         fullscreenButton.Click += (_,_) => ToggleFullscreen();
-        Resize += (_,_) => { if(WindowState!=FormWindowState.Minimized) ApplyViewerLayout(); };
+        Resize += (_,_) => { if(WindowState!=FormWindowState.Minimized) { ApplyViewerLayout(); PresentLatestDesktop(); screen.Invalidate(); } };
         LoadSettings();
         UpdateButtons();
         Shown += async (_,_) => await RegisterAsync();
@@ -179,7 +180,7 @@ internal sealed class RemoteForm : Form
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
         listener.Tick += async (_,_) => await ListenAsync();
         listener.Start();
-        timer.Tick += (_,_) => { if(CanControl) UpdateStreamStats(); };
+        timer.Tick += (_,_) => { if(CanControl) { PresentLatestDesktop(); UpdateStreamStats(); } };
         screen.MouseMove += async (_,e)=>{
             if(!CanControl)return;
             latestMove=e;
@@ -401,7 +402,7 @@ internal sealed class RemoteForm : Form
                 {
                     s.EstablishKeys(password, identity.PublicKey);
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
-                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex));
+                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex,StreamV3:true));
                 }
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
@@ -472,11 +473,18 @@ internal sealed class RemoteForm : Form
                 s.BinaryFrames = p.BinaryFrames;
                 s.DeltaFrames = p.BinaryFrames && p.DeltaFrames;
                 s.StreamV2=s.DeltaFrames&&p.StreamV2;
+                s.StreamV3=s.StreamV2&&p.StreamV3;
                 if(s.Host)requestedQuality=s.StreamV2?Math.Clamp(p.Quality,0,3):0;
                 s.Authenticated = true;
                 if(s.Host){
-                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2));
+                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3));
                     if(session==s)await ApproveAsync();
+                    if(session==s && accepted && s.StreamV3) {
+                        Rectangle desktop=bounds; int mode=requestedQuality;
+                        await Task.Run(()=>DesktopStream.RunHostAsync(s,desktop,mode,packet=>
+                            InvokeAsync(()=>{if(session==s&&accepted)ApplyInput(packet);},s.Token)));
+                        return;
+                    }
                 }
                 continue;
             }
@@ -508,6 +516,12 @@ internal sealed class RemoteForm : Form
                     lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
                     homeSize=Size; Size = new Size(1050,760); screen.Visible = true;
                     UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
+                    if(s.StreamV3) {
+                        var slot=new LatestDesktopFrame(); latestDesktop=slot;
+                        try { await Task.Run(()=>DesktopStream.RunViewerAsync(s,slot)); }
+                        finally { slot.Dispose(); }
+                        return;
+                    }
                 }
                 else if (p.Type == "frame" && accepted && p.Image != null)
                 {
@@ -522,6 +536,13 @@ internal sealed class RemoteForm : Form
                 else throw new InvalidDataException("Unexpected host packet.");
             }
         }
+    }
+
+    void PresentLatestDesktop()
+    {
+        if(!CanControl || WindowState==FormWindowState.Minimized || latestDesktop?.Take() is not { } next)return;
+        var previous=screen.Image; screen.Image=next.Image; previous?.Dispose();
+        screen.Invalidate(); NoteFrame(next.Bytes);
     }
 
     void NoteFrame(int bytes)
@@ -553,10 +574,10 @@ internal sealed class RemoteForm : Form
         Text = "FlameSupport — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
         pendingFrames = 0; frameSentAt.Clear(); ackDelayMs = 0; lastFrameAt = 0; lastCaptureAt = 0; captureCostMs = 0; idleCaptures = 0; adaptiveLevel=1;lastAdaptAt=Environment.TickCount64;queuedBytes=0;frameSizes.Clear(); lastAckAt = Environment.TickCount64;
-        fastCapture = new FastCapture();
+        fastCapture = s.StreamV3 ? null : new FastCapture();
         ShowAccessNotice();
         await SafeSend(new Packet("approved"));
-        if (session == s) { lastCaptureTrace=lastAckTrace=0; StreamTrace.Write("host stream started"); _=RunHostCaptureAsync(s); }
+        if (session == s && !s.StreamV3) { lastCaptureTrace=lastAckTrace=0; StreamTrace.Write("legacy host stream started"); _=RunHostCaptureAsync(s); }
     }
 
     async Task RunHostCaptureAsync(Session s)
@@ -773,6 +794,7 @@ internal sealed class RemoteForm : Form
     {
         var s = session; session = null; accepted = false;
         timer.Stop(); capturing=false; ReleaseInput(); s?.Dispose();
+        latestDesktop?.Dispose(); latestDesktop=null;
         HideAccessNotice(); pendingFrames = 0; frameSentAt.Clear();
         var capture = fastCapture; fastCapture = null;
         if(capture != null) _ = Task.Run(capture.Dispose);

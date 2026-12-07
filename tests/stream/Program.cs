@@ -43,6 +43,18 @@ Check(FastCapture.Encode(image,70,false).Length<=350000,"legacy fallback compres
 Check(FastCapture.Encode(image,84,true,260000).Length<=260000,"single-message JPEG budget");
 Check(StreamProfile.NeedsRefresh(5000,0)&&!StreamProfile.NeedsRefresh(5999,5000)&&StreamProfile.NeedsRefresh(6000,5000),"periodic independent refresh");
 Check(StreamProfile.Select(2,1,true).Width==1920,"balanced native full HD");
+var flow=new DesktopFrameWindow();
+for(int i=0;i<4;i++)flow.Add(1000+i,100000);
+Check(!flow.CanCapture&&flow.Pending==4,"bounded frame window");
+Check(flow.Ack(1100)==100&&flow.CanCapture&&flow.Pending==3,"background acknowledgement");
+Check(flow.Expired(12000),"oldest frame watchdog");
+using(var slot=new LatestDesktopFrame()){
+    slot.Publish(new Bitmap(2,2),10);
+    slot.Publish(new Bitmap(3,3),20);
+    var newest=slot.Take()!.Value;
+    using(newest.Image)Check(newest.Image.Width==3&&newest.Bytes==20,"latest frame replaces obsolete image");
+    Check(slot.Take()==null,"frame slot drained");
+}
 
 var dir=Directory.CreateTempSubdirectory();
 try{
