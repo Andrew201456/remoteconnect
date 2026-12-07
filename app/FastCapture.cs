@@ -10,7 +10,7 @@ internal sealed class FastCapture : IDisposable
     byte[]? pixels, previous;
     int width, height, stride;
     bool hasPrevious, disposed;
-    int lastQuality;
+    int lastQuality, previousFullQuality, previousFullBytes, previousFullBudget;
     static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(x => x.FormatID == ImageFormat.Jpeg.Guid);
 
     public List<CapturedFrame>? Capture(Rectangle desktop, StreamProfile profile, bool delta, bool modern, bool force = false)
@@ -26,6 +26,7 @@ internal sealed class FastCapture : IDisposable
                 bitmap = new Bitmap(w, h, PixelFormat.Format32bppRgb);
                 width = w; height = h; stride = w * 4;
                 pixels = new byte[stride * h]; previous = new byte[stride * h]; hasPrevious = false;
+                previousFullQuality=previousFullBytes=previousFullBudget=0;
             }
             // Scale during the screen copy instead of allocating a full-resolution screenshot.
             using (var graphics = Graphics.FromImage(bitmap))
@@ -68,11 +69,19 @@ internal sealed class FastCapture : IDisposable
             if(delta)regions=Changes(current,prior,w,h,compare,modern);
             else regions=compare && current.AsSpan().SequenceEqual(prior) ? [] : [new Rectangle(0,0,w,h)];
             if(regions.Count==0)return null;
-            var frames=new List<CapturedFrame>();
+            var frames=new List<CapturedFrame>(regions.Count);
+            int dirtyArea=regions.Sum(r=>r.Width*r.Height);
+            if(lastQuality!=profile.Quality)previousFullQuality=previousFullBytes=previousFullBudget=0;
             foreach(var region in regions){
                 bool full=region.Width==w && region.Height==h;
                 using var crop=full?null:bitmap.Clone(region,PixelFormat.Format32bppRgb);
-                frames.Add(new CapturedFrame(Encode(crop??bitmap,profile.Quality,modern,modern && (!delta || full) ? profile.ByteBudget : 0),region,full));
+                int budget=modern?RegionBudget(profile.ByteBudget,region.Width*region.Height,dirtyArea):0;
+                int quality=full&&modern?InitialQuality(profile.Quality,budget,previousFullQuality,previousFullBytes,previousFullBudget):profile.Quality;
+                var encoded=EncodeWithQuality(crop??bitmap,quality,modern,budget);
+                if(full&&modern){
+                    previousFullQuality=encoded.Quality;previousFullBytes=encoded.Bytes.Length;previousFullBudget=budget;
+                }
+                frames.Add(new CapturedFrame(encoded.Bytes,region,full));
             }
             (pixels,previous)=(previous,pixels);
             hasPrevious=true;lastQuality=profile.Quality;
@@ -115,17 +124,42 @@ internal sealed class FastCapture : IDisposable
         return [bounds];
     }
 
-    internal static byte[] Encode(Bitmap image,int quality,bool modern,int budget=0)
+    // Allocate the batch budget by dirty area, with room for JPEG headers and
+    // crisp small text patches. Large partial frames are no longer unbounded.
+    internal static int RegionBudget(int budget,int area,int totalArea)=>
+        Math.Max(12000,(int)((long)budget*area/Math.Max(1,totalArea)));
+
+    internal static int InitialQuality(int requested,int budget,int previousQuality,int previousBytes,int previousBudget)
+    {
+        if(previousQuality<=0||previousBytes<=0||previousBudget<=0||budget<=0)return requested;
+        if(previousBytes<budget/2)return requested;
+        int adjusted=previousQuality;
+        if(budget<previousBudget*3/4)adjusted-=10;
+        else if(previousBytes<budget*85/100)adjusted+=4;
+        return Math.Clamp(adjusted,1,requested);
+    }
+
+    internal static int NextQuality(int quality,long bytes,int limit)
+    {
+        int step=bytes>limit*3L?36:bytes>limit*2L?24:12;
+        return Math.Max(1,quality-step);
+    }
+
+    internal static byte[] Encode(Bitmap image,int quality,bool modern,int budget=0)=>
+        EncodeWithQuality(image,quality,modern,budget).Bytes;
+
+    static (byte[] Bytes,int Quality) EncodeWithQuality(Bitmap image,int quality,bool modern,int budget)
     {
         using var output=new MemoryStream();
-        for(int q=quality;;q=Math.Max(1,q-12)){
+        int limit=modern ? (budget>0?budget:int.MaxValue) : 350000;
+        for(int q=quality;;){
             output.SetLength(0);output.Position=0;
             using var parameters=new EncoderParameters(1);
             parameters.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)q);
             image.Save(output,Jpeg,parameters);
             // Modern receivers reassemble large images. Older ones need a smaller JPEG.
-            int limit=modern ? (budget>0?budget:int.MaxValue) : 350000;
-            if(output.Length<=limit||q==1)return output.ToArray();
+            if(output.Length<=limit||q==1)return (output.ToArray(),q);
+            q=NextQuality(q,output.Length,limit);
         }
     }
 

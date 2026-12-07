@@ -21,7 +21,7 @@ internal static class Program
             try{owner=single.WaitOne(0);}catch(AbandonedMutexException){owner=true;}
             if(!owner){activation.Set();return;}
             try{
-                using var form=new RemoteForm(skipStartupUpdate:args.Length==3&&args[0]=="--updated");
+                using var form=new RemoteForm();
                 using var activationTimer=new System.Windows.Forms.Timer{Interval=200};
                 activationTimer.Tick+=(_,_)=>{if(activation.WaitOne(0))form.RestoreFromTray();};
                 activationTimer.Start();
@@ -132,7 +132,7 @@ internal sealed class RemoteForm : Form
     sealed record Saved(string Id, string PublicKey, string Password);
     static string Normalize(string s) => s.Replace(" ", "").Replace("-", "").Trim();
 
-    public RemoteForm(bool skipStartupUpdate=false)
+    public RemoteForm()
     {
         directory = new DeviceDirectory(identity);
         Text = "FlameSupport";
@@ -216,11 +216,7 @@ internal sealed class RemoteForm : Form
         };
         LoadSettings();
         UpdateButtons();
-        Shown += async (_,_) => {
-            InitializeAppTray();
-            if(!skipStartupUpdate)await CheckUpdatesAsync(automatic:true);
-            if(!closing&&!IsDisposed)await RegisterAsync();
-        };
+        Shown += async (_,_) => { InitializeAppTray(); await RegisterAsync(); };
         retry.Click += async (_,_) => await RegisterAsync();
         settings.Click += (_,_) => OpenSettings();
         join.Click += async (_,_) => await JoinAsync();
@@ -337,7 +333,7 @@ internal sealed class RemoteForm : Form
         finally { busy=false; UpdateButtons(); }
         _=ListenAsync();
     }
-    async Task CheckUpdatesAsync(bool automatic=false)
+    async Task CheckUpdatesAsync()
     {
         if(busy||closing||(session!=null&&!listening))return;
         using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
@@ -354,14 +350,17 @@ internal sealed class RemoteForm : Form
             var release=await Updater.CheckAsync(check.Token);
             cancel.Token.ThrowIfCancellationRequested();
             if(release==null){
-                if(!automatic&&!closeAfterCancel)MessageBox.Show(this,"Έχεις την τελευταία έκδοση.","FlameSupport",
+                if(!closeAfterCancel)MessageBox.Show(this,"Έχεις την τελευταία έκδοση.","FlameSupport",
                     MessageBoxButtons.OK,MessageBoxIcon.Information);
-            }else if(!closeAfterCancel){
+            }else if(!closeAfterCancel && MessageBox.Show(this,Updater.ConfirmationText(release.Version),
+                "FlameSupport — Ενημέρωση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2)==DialogResult.Yes){
+                cancel.Token.ThrowIfCancellationRequested();
                 restart=await Updater.InstallAsync(release,text=>update.Text=text,cancel.Token);
             }
         }catch(Exception ex){
             StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);
-            if(!automatic&&!closeAfterCancel)MessageBox.Show(this,"Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,
+            if(!closeAfterCancel)MessageBox.Show(this,"Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,
                 "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }finally{
             updateCancel=null;busy=false;update.Text=UpdateLabel;UpdateButtons();

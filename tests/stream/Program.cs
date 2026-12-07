@@ -49,6 +49,13 @@ foreach(var part in ImageParts.Split(packet)){
 Check(received!=null&&packet.SequenceEqual(received),"exact reassembly");
 Check(FastCapture.Encode(image,70,false).Length<=350000,"legacy fallback compression");
 Check(FastCapture.Encode(image,84,true,260000).Length<=260000,"single-message JPEG budget");
+Check(FastCapture.RegionBudget(260000,100,200)==130000,"dirty area budget");
+Check(FastCapture.RegionBudget(260000,1,10000)==12000,"small patch budget floor");
+Check(FastCapture.NextQuality(84,800000,260000)==48,"large JPEG skips repeated small quality steps");
+Check(FastCapture.InitialQuality(88,260000,64,240000,260000)==64,"reuse successful compression quality");
+Check(FastCapture.InitialQuality(88,260000,64,100000,260000)==88,"recover quality on simpler content");
+var congested=StreamProfile.SelectV3(2,1);
+Check(congested.CongestionBudget(450)<congested.ByteBudget&&congested.CongestionBudget(50)==congested.ByteBudget,"adaptive byte budget");
 Check(StreamProfile.NeedsRefresh(5000,0)&&!StreamProfile.NeedsRefresh(5999,5000)&&StreamProfile.NeedsRefresh(6000,5000),"periodic independent refresh");
 Check(StreamProfile.Select(2,1,true).Width==1920,"balanced native full HD");
 Check(StreamProfile.SelectV3(0,2).Interval<=33,"fast auto capture interval");
@@ -90,7 +97,8 @@ try{
     string json=System.Text.Json.JsonSerializer.Serialize(new {draft=false,prerelease=false,tag_name="v1.0.25",assets=new[]{new{name="RemoteConnect.exe",browser_download_url="https://github.com/Andrew201456/remoteconnect/releases/download/v1.0.25/RemoteConnect.exe",size=3,digest="sha256:"+hash}}});
     var release=Updater.Parse(json,new Version(1,0,24,0))!;
     Check(release.Version==new Version(1,0,25,0),"new release");
-    Check(Updater.DownloadText(release.Version,42)=="Λήψη νέας έκδοσης v1.0.25 · 42%","automatic update shows version and progress");
+    Check(Updater.DownloadText(release.Version,42)=="Λήψη νέας έκδοσης v1.0.25 · 42%","update shows version and progress");
+    Check(Updater.ConfirmationText(release.Version).Contains("v1.0.25")&&Updater.ConfirmationText(release.Version).Contains("Θέλεις"),"manual update confirmation");
     var renamed=Updater.Parse(json.Replace("RemoteConnect.exe","FlameSupport.exe"),new Version(1,0,24,0))!;
     Check(renamed.Url.AbsolutePath.EndsWith("/FlameSupport.exe"),"renamed update asset");
     Check(Updater.Parse(json,release.Version)==null&&Updater.Parse(json,new Version(1,0,26,0))==null,"no downgrade");

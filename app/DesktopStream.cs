@@ -128,12 +128,13 @@ internal static class DesktopStream
                 }
                 int selected=Volatile.Read(ref mode);
                 if(selected!=previousMode){previousMode=selected;adaptive=1;lastFrame=0;}
-                if(selected==0&&now-lastAdapt>=2500&&flow.Delay>0){
-                    if(flow.Delay>320||cost>100)adaptive=Math.Max(0,adaptive-1);
+                if(selected==0&&now-lastAdapt>=1800&&flow.Delay>0){
+                    if(flow.Delay>260||cost>75)adaptive=Math.Max(0,adaptive-1);
                     else if(flow.Delay<160&&cost<45)adaptive=Math.Min(2,adaptive+1);
                     lastAdapt=now;
                 }
                 var profile=StreamProfile.SelectV3(selected,adaptive);
+                profile=profile with {ByteBudget=profile.CongestionBudget(flow.Delay)};
                 if(!flow.CanCapture||now-lastCapture<Math.Max(profile.Interval,cost+2)){
                     await Task.Delay(5,token).ConfigureAwait(false);continue;
                 }

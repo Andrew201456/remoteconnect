@@ -1,5 +1,13 @@
 internal readonly record struct StreamProfile(int Width,int Height,int Quality,int Interval,int ByteBudget=260000)
 {
+    // Preserve selected resolution, but reduce bytes per frame when ACKs show
+    // congestion. This affects the encoder, not the wire format or capture size.
+    internal int CongestionBudget(long ackDelay)=>ackDelay switch {
+        >=400=>Math.Max(65000,ByteBudget*45/100),
+        >=250=>Math.Max(75000,ByteBudget*65/100),
+        >=160=>Math.Max(90000,ByteBudget*85/100),
+        _=>ByteBudget
+    };
     internal static bool NeedsRefresh(long now,long lastFrameAt) => lastFrameAt==0 || now-lastFrameAt>=1000;
     internal static StreamProfile SelectV3(int mode,int adaptiveLevel) => mode switch {
         1 => new(1280,800,75,20,125000),
