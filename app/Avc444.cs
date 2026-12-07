@@ -1,0 +1,200 @@
+using System.Drawing.Imaging;
+using FFmpeg.AutoGen;
+
+internal static unsafe class Avc444
+{
+    internal static readonly string DirectoryPath=Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FlameSupport","avc444");
+    static readonly Lazy<bool> loaded=new(Load);
+    static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(ProbeEncoder));
+    static readonly Lazy<Task<bool>> decoderReady=new(()=>Task.Run(ProbeDecoder));
+    internal static void WarmUp()
+    {
+        if(!File.Exists(Path.Combine(DirectoryPath,"avcodec-62.dll")))return;
+        _=encoderReady.Value;
+        _=decoderReady.Value;
+    }
+    internal static Task<bool> CanEncodeAsync(CancellationToken token)=>MfVideo.WaitForProbeAsync(encoderReady.Value,TimeSpan.FromMilliseconds(750),token);
+    internal static Task<bool> CanDecodeAsync(CancellationToken token)=>MfVideo.WaitForProbeAsync(decoderReady.Value,TimeSpan.FromMilliseconds(750),token);
+    static bool Load()
+    {
+        if(!File.Exists(Path.Combine(DirectoryPath,"avcodec-62.dll")))return false;
+        ffmpeg.RootPath=DirectoryPath;
+        return ffmpeg.avcodec_version()>>16==62;
+    }
+    static bool ProbeEncoder()
+    {
+        try {
+            if(!loaded.Value)return false;
+            using var encoder=new Avc444Encoder(new VideoSpec(64,64,30,500_000));
+            return encoder.Encode(new byte[64*64*4]).Length>0;
+        }catch(Exception ex){StreamTrace.Write("H264 4:4:4 encoder unavailable: "+ex.Message);return false;}
+    }
+    static bool ProbeDecoder()
+    {
+        try {
+            if(!loaded.Value)return false;
+            using var decoder=new Avc444Decoder();
+            return true;
+        }catch(Exception ex){StreamTrace.Write("H264 4:4:4 decoder unavailable: "+ex.Message);return false;}
+    }
+    internal static void RequireLibrary()
+    {
+        if(!loaded.Value)throw new IOException("H264 4:4:4 requires the FFmpeg 8 add-on.");
+    }
+    internal static void Check(int result,string operation)
+    {
+        if(result<0)throw new IOException($"AVC 4:4:4 {operation} failed ({result}).");
+    }
+    internal static void Allocate(AVFrame* frame,Size size,AVPixelFormat format)
+    {
+        frame->width=size.Width;
+        frame->height=size.Height;
+        frame->format=(int)format;
+        Check(ffmpeg.av_frame_get_buffer(frame,32),"frame allocation");
+    }
+}
+
+internal sealed unsafe class Avc444Encoder : IDisposable
+{
+    readonly Size size;
+    AVCodecContext* codec;
+    AVFrame* rgb;
+    AVFrame* yuv;
+    AVPacket* packet;
+    SwsContext* conversion;
+    long timestamp;
+
+    internal Avc444Encoder(VideoSpec spec)
+    {
+        size=new Size(spec.Width,spec.Height);
+        Avc444.RequireLibrary();
+        var encoder=ffmpeg.avcodec_find_encoder_by_name("libx264");
+        if(encoder==null)throw new IOException("libx264 is unavailable.");
+        try{
+            codec=ffmpeg.avcodec_alloc_context3(encoder);
+            rgb=ffmpeg.av_frame_alloc();yuv=ffmpeg.av_frame_alloc();packet=ffmpeg.av_packet_alloc();
+            conversion=ffmpeg.sws_alloc_context();
+            if(codec==null||rgb==null||yuv==null||packet==null||conversion==null)
+                throw new OutOfMemoryException();
+            codec->width=size.Width;codec->height=size.Height;
+            codec->pix_fmt=AVPixelFormat.AV_PIX_FMT_YUV444P;
+            codec->time_base=new AVRational{num=1,den=spec.Fps};
+            codec->framerate=new AVRational{num=spec.Fps,den=1};
+            codec->bit_rate=spec.Bitrate;
+            codec->rc_max_rate=spec.Bitrate;
+            codec->rc_buffer_size=Math.Max(1,spec.Bitrate/4);
+            codec->gop_size=spec.Fps*2;codec->max_b_frames=0;codec->thread_count=4;
+            Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"preset","ultrafast",0),"preset");
+            Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"tune","zerolatency",0),"latency tune");
+            Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"profile","high444",0),"profile");
+            Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"x264-params","repeat-headers=1:scenecut=0",0),"access-unit settings");
+            Avc444.Check(ffmpeg.avcodec_open2(codec,encoder,null),"encoder initialization");
+            Avc444.Allocate(rgb,size,AVPixelFormat.AV_PIX_FMT_BGRA);
+            Avc444.Allocate(yuv,size,AVPixelFormat.AV_PIX_FMT_YUV444P);
+        }catch{Dispose();throw;}
+    }
+
+    internal byte[] Encode(ReadOnlySpan<byte> pixels)
+    {
+        int rowBytes=size.Width*4;
+        if(pixels.Length!=rowBytes*size.Height)throw new InvalidDataException("Invalid capture size.");
+        Avc444.Check(ffmpeg.av_frame_make_writable(rgb),"RGB input");
+        Avc444.Check(ffmpeg.av_frame_make_writable(yuv),"YUV input");
+        for(int y=0;y<size.Height;y++)
+            pixels.Slice(y*rowBytes,rowBytes).CopyTo(new Span<byte>(rgb->data[0]+y*rgb->linesize[0],rowBytes));
+        Avc444.Check(ffmpeg.sws_scale_frame(conversion,yuv,rgb),"RGB to 4:4:4 conversion");
+        yuv->pts=timestamp++;
+        Avc444.Check(ffmpeg.avcodec_send_frame(codec,yuv),"encoder input");
+        Avc444.Check(ffmpeg.avcodec_receive_packet(codec,packet),"encoder output");
+        try{
+            if(packet->size<=0||packet->size>8*1024*1024-VideoWire.Header)throw new InvalidDataException("Invalid AVC packet size.");
+            return new ReadOnlySpan<byte>(packet->data,packet->size).ToArray();
+        }finally{ffmpeg.av_packet_unref(packet);}
+    }
+
+    public void Dispose()
+    {
+        var c=codec;codec=null;if(c!=null)ffmpeg.avcodec_free_context(&c);
+        var a=rgb;rgb=null;if(a!=null)ffmpeg.av_frame_free(&a);
+        var b=yuv;yuv=null;if(b!=null)ffmpeg.av_frame_free(&b);
+        var p=packet;packet=null;if(p!=null)ffmpeg.av_packet_free(&p);
+        if(conversion!=null){ffmpeg.sws_freeContext(conversion);conversion=null;}
+    }
+}
+
+internal sealed unsafe class Avc444Decoder : IDisposable
+{
+    AVCodecContext* codec;
+    AVFrame* decoded;
+    AVFrame* rgb;
+    AVPacket* packet;
+    SwsContext* conversion;
+    int generation;
+    Size size;
+
+    internal Avc444Decoder()
+    {
+        Avc444.RequireLibrary();
+        var decoder=ffmpeg.avcodec_find_decoder(AVCodecID.AV_CODEC_ID_H264);
+        if(decoder==null)throw new IOException("The AVC decoder is unavailable.");
+        try {
+            codec=ffmpeg.avcodec_alloc_context3(decoder);
+            decoded=ffmpeg.av_frame_alloc();rgb=ffmpeg.av_frame_alloc();packet=ffmpeg.av_packet_alloc();
+            conversion=ffmpeg.sws_alloc_context();
+            if(codec==null||decoded==null||rgb==null||packet==null||conversion==null)
+                throw new OutOfMemoryException();
+            codec->thread_count=1;
+            codec->max_pixels=1920*1088;
+            Avc444.Check(ffmpeg.avcodec_open2(codec,decoder,null),"decoder initialization");
+        }catch{Dispose();throw;}
+    }
+
+    internal Bitmap? Decode(byte[] payload)
+    {
+        var header=VideoWire.Read(payload);
+        if(header.Generation!=generation){
+            generation=header.Generation;size=header.Size;
+            ffmpeg.avcodec_flush_buffers(codec);
+            ffmpeg.av_frame_unref(rgb);
+            Avc444.Allocate(rgb,size,AVPixelFormat.AV_PIX_FMT_BGRA);
+        }else if(size!=header.Size)throw new InvalidDataException("Unexpected AVC dimensions.");
+        int length=payload.Length-VideoWire.Header;
+        Avc444.Check(ffmpeg.av_new_packet(packet,length),"packet allocation");
+        try{
+            payload.AsSpan(VideoWire.Header).CopyTo(new Span<byte>(packet->data,length));
+            Avc444.Check(ffmpeg.avcodec_send_packet(codec,packet),"decoder input");
+        }finally{ffmpeg.av_packet_unref(packet);}
+        int result=ffmpeg.avcodec_receive_frame(codec,decoded);
+        if(result==-11)return null; // The decoder needs another access unit.
+        Avc444.Check(result,"decoder output");
+        try{
+            if(decoded->width!=size.Width||decoded->height!=size.Height||
+                decoded->format!=(int)AVPixelFormat.AV_PIX_FMT_YUV444P)
+                throw new InvalidDataException("The peer did not send AVC 4:4:4 at the declared resolution.");
+            Avc444.Check(ffmpeg.av_frame_make_writable(rgb),"RGB output");
+            Avc444.Check(ffmpeg.sws_scale_frame(conversion,rgb,decoded),"4:4:4 to RGB conversion");
+            var bitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppRgb);
+            try{
+                var bits=bitmap.LockBits(new Rectangle(Point.Empty,size),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
+                try{
+                    int rowBytes=size.Width*4;
+                    for(int y=0;y<size.Height;y++)
+                        new ReadOnlySpan<byte>(rgb->data[0]+y*rgb->linesize[0],rowBytes)
+                            .CopyTo(new Span<byte>((byte*)bits.Scan0+y*bits.Stride,rowBytes));
+                }finally{bitmap.UnlockBits(bits);}
+                return bitmap;
+            }catch{bitmap.Dispose();throw;}
+        }finally{ffmpeg.av_frame_unref(decoded);}
+    }
+
+    public void Dispose()
+    {
+        var c=codec;codec=null;if(c!=null)ffmpeg.avcodec_free_context(&c);
+        var a=decoded;decoded=null;if(a!=null)ffmpeg.av_frame_free(&a);
+        var b=rgb;rgb=null;if(b!=null)ffmpeg.av_frame_free(&b);
+        var p=packet;packet=null;if(p!=null)ffmpeg.av_packet_free(&p);
+        if(conversion!=null){ffmpeg.sws_freeContext(conversion);conversion=null;}
+        generation=0;
+    }
+}

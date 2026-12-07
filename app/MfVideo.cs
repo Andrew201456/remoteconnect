@@ -220,6 +220,7 @@ internal sealed class MfDesktopCapture:IDisposable
     NativeDesktopBuffer? capture;
     readonly DxgiDesktopCapture dxgi=new();
     RealtimeMfEncoder? encoder;
+    Avc444Encoder? avc;
     Size size;
     VideoSpec spec;
     int epoch=-1,generation,w,h,missing;
@@ -228,21 +229,24 @@ internal sealed class MfDesktopCapture:IDisposable
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
 
-    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch)
+    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,bool chroma444)
     {
         long started=Stopwatch.GetTimestamp();
         var frameSize=new Size(requested.Width,requested.Height);
         var target=VirtualDesktop.Content(desktop.Size,frameSize);
         // Changes to the coded video or monitor start a new generation.
-        bool changed=encoder==null||size!=frameSize||spec.Tuning!=requested.Tuning||spec.Fps!=requested.Fps||epoch!=monitorEpoch;
+        bool changed=(encoder==null&&avc==null)||size!=frameSize||spec.Tuning!=requested.Tuning||spec.Fps!=requested.Fps||epoch!=monitorEpoch;
         if(changed){
             Reset();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
             w=MfVideo.Align(size.Width);h=MfVideo.Align(size.Height);
-            encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate,spec.Tuning);
-            encoder.Start();
-            canUpdateBitrate=true;
+            if(chroma444)avc=new Avc444Encoder(spec);
+            else{
+                encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate,spec.Tuning);
+                encoder.Start();
+                canUpdateBitrate=true;
+                nv12=new byte[w*h*3/2];output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
+            }
             current=new byte[size.Width*size.Height*4];previous=new byte[current.Length];
-            nv12=new byte[w*h*3/2];output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
         }
         long now=Environment.TickCount64;
         dxgi.SelectOutput(desktop,now);
@@ -265,6 +269,7 @@ internal sealed class MfDesktopCapture:IDisposable
             if(canUpdateBitrate)spec=spec with {Bitrate=requested.Bitrate};
         }
         if(produced&&now-lastEncode<1000&&current!.AsSpan().SequenceEqual(previous))return null;
+        if(avc!=null)return CaptureAvc(started,copyStarted,copied,now,usedDxgi);
         MfVideo.ToNv12(current!,size,nv12!,w,h);
         timestamp+=10_000_000L/spec.Fps;
         long encodeStarted=Stopwatch.GetTimestamp();
@@ -290,9 +295,25 @@ internal sealed class MfDesktopCapture:IDisposable
             Stopwatch.GetElapsedTime(encodeStarted).TotalMilliseconds);
         return frames;
     }
+    List<VideoFrame> CaptureAvc(long started,long copyStarted,long copied,long now,bool usedDxgi)
+    {
+        long encodeStarted=Stopwatch.GetTimestamp();
+        byte[] bytes=avc!.Encode(current!);
+        lastEncode=now;
+        (current,previous)=(previous,current);
+        produced=true;
+        Timing=new CaptureTiming(usedDxgi?"dxgi-readback":"gdi-dib",
+            Stopwatch.GetElapsedTime(started,copyStarted).TotalMilliseconds,
+            Stopwatch.GetElapsedTime(copyStarted,copied).TotalMilliseconds,
+            Stopwatch.GetElapsedTime(copied,encodeStarted).TotalMilliseconds,
+            Stopwatch.GetElapsedTime(encodeStarted).TotalMilliseconds);
+        return [new VideoFrame(bytes,size,generation)];
+    }
+
     internal void Reset()
     {
         encoder?.Dispose();encoder=null;
+        avc?.Dispose();avc=null;
         dxgi.Dispose();
         capture?.Dispose();capture=null;
         current=previous=nv12=output=null;

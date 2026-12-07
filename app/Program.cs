@@ -136,7 +136,7 @@ internal sealed class RemoteForm : Form
     readonly FlowLayoutPanel remoteBar=new(){Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty,Padding=new Padding(8,5,8,5),BackColor=Theme.Card,Visible=false};
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty,Visible=false};
     readonly Label peerLabel=new(){AutoSize=true,Margin=new Padding(3,10,8,0),ForeColor=Color.White};
-    readonly Label remoteStats=new(){AutoSize=false,Size=new Size(220,32),TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(4,2,0,0)};
+    readonly Label remoteStats=new(){AutoSize=false,Size=new Size(258,32),TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(4,2,0,0)};
     readonly FlowLayoutPanel qualityButtons=new(){AutoSize=true,WrapContents=false,Margin=new Padding(5,0,5,0)};
     readonly FlowLayoutPanel viewButtons=new(){AutoSize=true,WrapContents=false,Margin=new Padding(5,0,5,0)};
     readonly Label monitorLabel=new(){AutoSize=true,Margin=new Padding(4,10,5,0),ForeColor=Theme.Muted};
@@ -262,7 +262,7 @@ internal sealed class RemoteForm : Form
         VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();};
         LoadSettings();
         UpdateButtons();
-        if(startServices)Shown += async (_,_) => { InitializeAppTray(); MfVideo.WarmUp(); await RegisterAsync(); };
+        if(startServices)Shown += async (_,_) => { InitializeAppTray(); MfVideo.WarmUp(); Avc444.WarmUp(); await RegisterAsync(); };
         retry.Click += async (_,_) => await RegisterAsync();
         settings.Click += (_,_) => OpenSettings();
         join.Click += async (_,_) => await JoinAsync();
@@ -885,7 +885,7 @@ internal sealed class RemoteForm : Form
     async Task ReadLoop(Session s, string password,string hostId)
     {
         bool helloSent = false;
-        bool viewerVideoAvailable = false;
+        bool viewerVideoAvailable=false,viewerAvc444Available=false;
         string? expectedKey=null;
         string role=s.Host?"host":"viewer";
         long relayOpenedAt=Stopwatch.GetTimestamp(),pairedAt=0;
@@ -937,11 +937,12 @@ internal sealed class RemoteForm : Form
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
                     if(!s.Host){
                         status.Text="Έλεγχος κωδικού στο άλλο PC…";
+                        viewerAvc444Available=await Avc444.CanDecodeAsync(s.Token);
                         viewerVideoAvailable=await MfVideo.CanDecodeAsync(s.Token);
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -963,12 +964,13 @@ internal sealed class RemoteForm : Form
                 s.ClipboardText=s.StreamV3&&p.ClipboardText;
                 s.MultiMonitor=s.StreamV3&&p.MultiMonitor;
                 s.CursorSync=s.StreamV3&&p.CursorSync;
-                s.VideoH264=s.StreamV4&&p.VideoH264&&(s.Host?await MfVideo.CanEncodeAsync(s.Token):viewerVideoAvailable);
+                s.Avc444=s.StreamV4&&p.Avc444&&(s.Host?await Avc444.CanEncodeAsync(s.Token):viewerAvc444Available);
+                s.VideoH264=s.Avc444||(s.StreamV4&&p.VideoH264&&(s.Host?await MfVideo.CanEncodeAsync(s.Token):viewerVideoAvailable));
                 if(!s.VideoH264)
                     StreamTrace.Write($"H264 {role} not negotiated: stream_v4={s.StreamV4} peer_video={p.VideoH264}");
                 s.Authenticated = true;
                 if(s.Host)
-                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264));
+                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
@@ -978,7 +980,7 @@ internal sealed class RemoteForm : Form
                             :"Ο αποκωδικοποιητής H.264 δεν είναι διαθέσιμος σε αυτό το PC.");
                     return;
                 }
-                StreamTrace.Write($"connect {role} authenticated_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} video=h264");
+                StreamTrace.Write($"connect {role} authenticated_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} video={(s.Avc444?"h264-444":"h264-420")}");
                 if(s.Host){
                     await ApproveAsync();
                     if(session==s&&accepted) {
@@ -1087,7 +1089,7 @@ internal sealed class RemoteForm : Form
         receivedFrames=0;lastStatsAt=now;
         if(age>(session?.StreamV4==true?7500:3500)) { status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s"; StreamTrace.Write($"viewer no frame for {age}ms"); }
         else if(screen.Image is Image image) {
-            status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · H.264";
+            status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · H.264 {(session?.Avc444==true?"4:4:4":"4:2:0")}";
             StreamTrace.Write($"pipeline render {image.Width}x{image.Height} fps={fps:F1} age={age}ms bytes={lastImageBytes} "+
                 $"painted={screen.RenderDraw.Count} render_wait_ms={screen.RenderWait.Take()} render_ms={screen.RenderDraw.Take()}");
         }
@@ -1257,7 +1259,6 @@ internal sealed class RemoteForm : Form
 
     void ApplyInput(Packet p,Rectangle? display=null)
     {
-        idleCaptures = 0;
         if (p.Type == "release") { ReleaseInput(); return; }
         if (p.Type is "keyDown" or "keyUp")
         {

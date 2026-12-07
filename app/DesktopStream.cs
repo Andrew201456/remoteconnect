@@ -253,7 +253,7 @@ internal static class DesktopStream
                 var current=Volatile.Read(ref selection);
                 Rectangle desktop=displays[current.Index];
                 var videoSpec=VideoSpec.Select(selected,adaptive,flow.Delay,desktop.Size);
-                if(!videoAt60)videoSpec=videoSpec with {Fps=VideoWire.RetryFps};
+                if(!videoAt60||s.Avc444)videoSpec=videoSpec with {Fps=VideoWire.RetryFps};
                 int fps=pacer.TargetFps(videoSpec.Fps,now,flow.Delay,cost);
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})){
@@ -266,7 +266,7 @@ internal static class DesktopStream
                 bool switched=current.Epoch!=sentEpoch;
                 List<VideoFrame>? frames;
                 try{
-                    frames=video.Capture(desktop,videoSpec,current.Epoch);
+                    frames=video.Capture(desktop,videoSpec,current.Epoch,s.Avc444);
                 }catch(Exception ex) when(videoSpec.Fps>VideoWire.RetryFps){
                     StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
                     videoAt60=false;
@@ -306,7 +306,7 @@ internal static class DesktopStream
                 for(int i=0;i<frames.Count;i++)
                     await s.SendVideoAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
                 double sendMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                string backend=$"{timing.Backend}/h264-mf-sync";
+                string backend=$"{timing.Backend}/{(s.Avc444?"h264-444-x264":"h264-420-mf")}";
                 if(lastBackend!=null&&backend!=lastBackend)Report(Environment.TickCount64);
                 lastBackend=backend;
                 setup.Add(timing.SetupMs);
@@ -345,88 +345,92 @@ internal static class DesktopStream
     {
         using var parts=new ImageParts();
         using var video=new MfVideoDecoder();
-        bool retriedVideo=false;
-        int missingVideo=0,rejectedGeneration=-1;
-        using var clip=new ClipboardWire();
-        long lastLog=Environment.TickCount64;
-        int epoch=0;
-        TimingSamples receive=default,decode=default,arrivalGap=default;
-        double batchReceiveMs=0,batchDecodeMs=0;
-        long lastArrival=0;
-        using var cpu=new StreamCpuMeter();
-        cpu.Sample();
-        Task? pendingAck=null;
-        bool listed=false;
-        StreamTrace.Write("v3 background viewer started");
-        while(!s.Token.IsCancellationRequested){
-            if(pendingAck is {IsCompleted:true}){await pendingAck.ConfigureAwait(false);pendingAck=null;}
-            var message=await s.ReceiveAsync().ConfigureAwait(false);
-            if(message==null){if(pendingAck!=null)await pendingAck.ConfigureAwait(false);return;}
-            long receivedAt=Stopwatch.GetTimestamp();
-            if(message.Value.Type!=WebSocketMessageType.Binary)throw new InvalidDataException();
-            byte[]? data=s.OpenPayload(message.Value.Data);
-            if(data[0]==ClipboardWire.Marker){
-                if(!s.ClipboardText)throw new InvalidDataException();
-                var text=clip.Add(data);if(text!=null)await clipboard(text).ConfigureAwait(false);
-                continue;
-            }
-            if(data[0]==(byte)'{'){
-                var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(data)??throw new InvalidDataException();
-                if(packet.Type=="videoError")throw new IOException("Αποτυχία κωδικοποίησης H.264 στο άλλο PC.");
-                if(packet.Type=="cursor"&&s.CursorSync&&RemoteCursor.Valid(packet.CursorKind)){
-                    slot.SetCursor(packet.CursorKind,packet.MonitorEpoch);
-                }else if(packet.Type=="monitors"&&s.MultiMonitor&&!listed&&MonitorInfo.Valid(packet.Monitors)){
-                    listed=true;await monitors(packet.Monitors!).ConfigureAwait(false);
-                }else if(packet.Type=="monitorChanged"&&s.MultiMonitor&&listed&&packet.MonitorEpoch>=epoch){
-                    epoch=packet.MonitorEpoch;
-                }else throw new InvalidDataException("Invalid monitor control.");
-                continue;
-            }
-            if(data[0] is 0xF4 or 0xF5){
-                data=parts.Add(data);
-                if(data==null){
-                    batchReceiveMs+=Stopwatch.GetElapsedTime(receivedAt).TotalMilliseconds;
+        Avc444Decoder? avc=null;
+        try{
+            bool retriedVideo=false;
+            int missingVideo=0,rejectedGeneration=-1;
+            using var clip=new ClipboardWire();
+            long lastLog=Environment.TickCount64;
+            int epoch=0;
+            TimingSamples receive=default,decode=default,arrivalGap=default;
+            double batchReceiveMs=0,batchDecodeMs=0;
+            long lastArrival=0;
+            using var cpu=new StreamCpuMeter();
+            cpu.Sample();
+            Task? pendingAck=null;
+            bool listed=false;
+            StreamTrace.Write("v3 background viewer started");
+            while(!s.Token.IsCancellationRequested){
+                if(pendingAck is {IsCompleted:true}){await pendingAck.ConfigureAwait(false);pendingAck=null;}
+                var message=await s.ReceiveAsync().ConfigureAwait(false);
+                if(message==null){if(pendingAck!=null)await pendingAck.ConfigureAwait(false);return;}
+                long receivedAt=Stopwatch.GetTimestamp();
+                if(message.Value.Type!=WebSocketMessageType.Binary)throw new InvalidDataException();
+                byte[]? data=s.OpenPayload(message.Value.Data);
+                if(data[0]==ClipboardWire.Marker){
+                    if(!s.ClipboardText)throw new InvalidDataException();
+                    var text=clip.Add(data);if(text!=null)await clipboard(text).ConfigureAwait(false);
                     continue;
                 }
-            }
-            if(!VideoWire.IsVideo(data[0]))throw new InvalidDataException("Το άλλο PC δεν στέλνει H.264. Ενημέρωσε το FlameSupport και στα δύο PC.");
-            long decodeStarted=Stopwatch.GetTimestamp();
-            batchReceiveMs+=Stopwatch.GetElapsedTime(receivedAt,decodeStarted).TotalMilliseconds;
-            int generation=VideoWire.Read(data).Generation;
-            if(generation!=rejectedGeneration){
-                try{
-                    var image=video.Decode(data);
-                    batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
-                    if(image!=null){missingVideo=0;slot.Publish(image,data.Length,epoch);}
-                    else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");
-                }catch(Exception ex){
-                    StreamTrace.Write($"H264 viewer {(retriedVideo?"failed":"retry at 30 FPS")}: {ex.GetType().Name} {ex.Message}");
-                    if(retriedVideo)throw new IOException("Αποτυχία αποκωδικοποίησης H.264 σε αυτό το PC.",ex);
-                    retriedVideo=true;
-                    rejectedGeneration=generation;
-                    missingVideo=0;
-                    video.Dispose();
-                    await s.SendAsync(new Packet("videoFallback",Quality:VideoWire.RetryFps)).ConfigureAwait(false);
+                if(data[0]==(byte)'{'){
+                    var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(data)??throw new InvalidDataException();
+                    if(packet.Type=="videoError")throw new IOException("Αποτυχία κωδικοποίησης H.264 στο άλλο PC.");
+                    if(packet.Type=="cursor"&&s.CursorSync&&RemoteCursor.Valid(packet.CursorKind)){
+                        slot.SetCursor(packet.CursorKind,packet.MonitorEpoch);
+                    }else if(packet.Type=="monitors"&&s.MultiMonitor&&!listed&&MonitorInfo.Valid(packet.Monitors)){
+                        listed=true;await monitors(packet.Monitors!).ConfigureAwait(false);
+                    }else if(packet.Type=="monitorChanged"&&s.MultiMonitor&&listed&&packet.MonitorEpoch>=epoch){
+                        epoch=packet.MonitorEpoch;
+                    }else throw new InvalidDataException("Invalid monitor control.");
+                    continue;
+                }
+                if(data[0] is 0xF4 or 0xF5){
+                    data=parts.Add(data);
+                    if(data==null){
+                        batchReceiveMs+=Stopwatch.GetElapsedTime(receivedAt).TotalMilliseconds;
+                        continue;
+                    }
+                }
+                if(!VideoWire.IsVideo(data[0]))throw new InvalidDataException("Το άλλο PC δεν στέλνει H.264. Ενημέρωσε το FlameSupport και στα δύο PC.");
+                long decodeStarted=Stopwatch.GetTimestamp();
+                batchReceiveMs+=Stopwatch.GetElapsedTime(receivedAt,decodeStarted).TotalMilliseconds;
+                int generation=VideoWire.Read(data).Generation;
+                if(generation!=rejectedGeneration){
+                    try{
+                        var image=s.Avc444?(avc??=new Avc444Decoder()).Decode(data):video.Decode(data);
+                        batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
+                        if(image!=null){missingVideo=0;slot.Publish(image,data.Length,epoch);}
+                        else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");
+                    }catch(Exception ex){
+                        StreamTrace.Write($"H264 viewer {(retriedVideo?"failed":"retry at 30 FPS")}: {ex.GetType().Name} {ex.Message}");
+                        if(retriedVideo)throw new IOException("Αποτυχία αποκωδικοποίησης H.264 σε αυτό το PC.",ex);
+                        retriedVideo=true;
+                        rejectedGeneration=generation;
+                        missingVideo=0;
+                        video.Dispose();
+                        avc?.Dispose();avc=null;
+                        await s.SendAsync(new Packet("videoFallback",Quality:VideoWire.RetryFps)).ConfigureAwait(false);
+                    }
+                }
+                if(data[0]==VideoWire.MoreMarker)continue;
+                // ACK is sent even if the viewer window is minimized or not repainting.
+                if(pendingAck!=null)await pendingAck.ConfigureAwait(false);
+                pendingAck=s.SendAsync(new Packet("frameAck"));
+                receive.Add(batchReceiveMs);
+                decode.Add(batchDecodeMs);
+                batchReceiveMs=batchDecodeMs=0;
+                if(lastArrival!=0)arrivalGap.Add(Stopwatch.GetElapsedTime(lastArrival,receivedAt).TotalMilliseconds);
+                lastArrival=receivedAt;
+                long now=Environment.TickCount64;
+                if(now-lastLog>=1000){
+                    StreamTrace.Write($"pipeline viewer codec=h264 count={receive.Count} window_ms={now-lastLog} "+
+                        $"receive_ms={receive.Take()} decode_ms={decode.Take()} arrival_gap_ms={arrivalGap.Take()} "+
+                        $"replaced_frames={slot.TakeReplacedCount()} process_cpu_pct={cpu.Sample()}");
+                    lastLog=now;
                 }
             }
-            if(data[0]==VideoWire.MoreMarker)continue;
-            // ACK is sent even if the viewer window is minimized or not repainting.
             if(pendingAck!=null)await pendingAck.ConfigureAwait(false);
-            pendingAck=s.SendAsync(new Packet("frameAck"));
-            receive.Add(batchReceiveMs);
-            decode.Add(batchDecodeMs);
-            batchReceiveMs=batchDecodeMs=0;
-            if(lastArrival!=0)arrivalGap.Add(Stopwatch.GetElapsedTime(lastArrival,receivedAt).TotalMilliseconds);
-            lastArrival=receivedAt;
-            long now=Environment.TickCount64;
-            if(now-lastLog>=1000){
-                StreamTrace.Write($"pipeline viewer codec=h264 count={receive.Count} window_ms={now-lastLog} "+
-                    $"receive_ms={receive.Take()} decode_ms={decode.Take()} arrival_gap_ms={arrivalGap.Take()} "+
-                    $"replaced_frames={slot.TakeReplacedCount()} process_cpu_pct={cpu.Sample()}");
-                lastLog=now;
-            }
-        }
-        if(pendingAck!=null)await pendingAck.ConfigureAwait(false);
+        }finally{avc?.Dispose();}
     }
 }
 
