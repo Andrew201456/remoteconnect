@@ -59,10 +59,30 @@ var bands=FastCapture.SplitLargePatch([big],8);
 Check(bands.Count==4&&bands.Sum(r=>r.Width*r.Height)==big.Width*big.Height&&bands.All(r=>big.Contains(r))&&bands.Zip(bands.Skip(1)).All(pair=>pair.First.Bottom==pair.Second.Top),"large patch bands cover exactly the original region");
 Check(FastCapture.SplitLargePatch([new Rectangle(0,0,64,64)],8).Count==1,"small patch unchanged");
 Check(StreamProfile.SelectV3(1,1).Interval==33&&StreamProfile.SelectV3(2,1).Interval==33,"30 fps capture targets");
-Check(StreamProfile.SelectV3(1,1).Height==720&&StreamProfile.SelectV3(2,1).Height==900&&StreamProfile.SelectV3(3,1).Height==1080,"low latency fallback resolutions");
+Check(Enumerable.Range(0,4).All(mode=>Enumerable.Range(0,3).All(level=>{
+    var jpegProfile=StreamProfile.SelectV3(mode,level);
+    var avc=VideoSpec.Select(mode,level,0);
+    return jpegProfile.Width==1280&&jpegProfile.Height==720&&avc.Width==1280&&avc.Height==720;
+})), "all modern stream presets keep a 1280 by 720 canvas");
+Check(VirtualDesktop.Content(new Size(3840,2160))==new Rectangle(0,0,1280,720),"4K fits the 720p canvas");
+Check(VirtualDesktop.Content(new Size(1920,1200))==new Rectangle(64,0,1152,720),"16:10 display fits without stretching");
+Check(VirtualDesktop.Content(new Size(1080,1920))==new Rectangle(437,0,405,720),"portrait display is centered");
+var sideDisplay=new Rectangle(-1920,0,1920,1200);
+Check(VirtualDesktop.ToDesktopPoint(new Point(500,0),sideDisplay)==sideDisplay.Location
+    &&VirtualDesktop.ToDesktopPoint(new Point(9500,10_000),sideDisplay)==new Point(-1,1199),
+    "pointer maps the padded image to the selected display bounds");
+unsafe{
+    uint[] sourcePixels=[1,2,3,4];
+    var surface=new byte[4*4*4];
+    fixed(uint* sourcePtr=sourcePixels)
+        DxgiDesktopCapture.CopyPixels((nint)sourcePtr,16,new Size(4,1),new Size(4,4),
+            new Rectangle(1,1,2,1),surface);
+    var copied=System.Runtime.InteropServices.MemoryMarshal.Cast<byte,uint>(surface);
+    Check(copied[5]==1&&copied[6]==3&&copied[4]==0&&copied[7]==0,"DXGI scaled copy preserves canvas padding");
+}
 var speed=VideoSpec.Select(1,1,0);
-Check(speed==new VideoSpec(1280,720,30,2400000)&&speed.FrameIntervalMs==34,"H264 Speed profile and 30 FPS cap");
-Check(VideoSpec.Select(1,1,450).Bitrate==1500000&&VideoSpec.Select(3,1,450).Bitrate==3000000,"H264 bitrate tiers");
+Check(speed==new VideoSpec(1280,720,30,2400000,true)&&speed.FrameIntervalMs==34,"H264 Speed profile and 30 FPS cap");
+Check(VideoSpec.Select(1,1,450).Bitrate==1500000&&VideoSpec.Select(3,1,450).Bitrate==2000000,"H264 bitrate tiers");
 var videoPacket=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2);
 Check(VideoWire.Read(videoPacket)==(new Size(1280,720),2),"H264 packet dimensions and generation");
 var moreVideo=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2,true);
@@ -82,6 +102,9 @@ Check(!MfVideo.ProbeSucceeded(Task.FromResult(false)),"unavailable H264 leaves J
 bool h264Available=Task.Run(()=>MfVideo.Probe(new Size(64,64),500_000)).GetAwaiter().GetResult();
 if(h264Available||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     Check(h264Available,"Media Foundation H264 capability probe");
+    Check(Task.Run(MfVideo.ProbeDecoder).GetAwaiter().GetResult(),"720p H264 decoder initializes without a local encoder");
+    Check(Task.Run(()=>MfVideo.Probe(VirtualDesktop.Size,speed.Bitrate,roundtrip:false)).GetAwaiter().GetResult(),
+        "720p H264 encoder probe produces output without a local decoder");
     Check(Task.Run(()=>MfVideo.Probe(new Size(speed.Width,speed.Height),speed.Bitrate)).GetAwaiter().GetResult(),
         "Media Foundation H264 Speed 720p roundtrip");
 }else Console.WriteLine("SKIP Media Foundation H264 unavailable; JPEG fallback remains active");
@@ -107,7 +130,10 @@ for(int i=0;i<80;i++){
     var changes=FastCapture.Changes(next,old,w,h,true,true);
     if(changes.Count>12||points.Any(pt=>!changes.Any(r=>r.Contains(pt))))throw new Exception("lost change");
 }
-Check(StreamProfile.Select(3,0,true).Width==1920 && StreamProfile.Select(1,2,true).Width==1024,"manual profiles");
+Check(Enumerable.Range(0,4).All(mode=>new[]{true,false}.All(modern=>{
+    var jpegProfile=StreamProfile.Select(mode,1,modern);
+    return jpegProfile.Width==1280&&jpegProfile.Height==720;
+})), "legacy JPEG presets keep the same virtual canvas");
 using var image=new Bitmap(1920,1080,PixelFormat.Format32bppRgb);
 var bits=image.LockBits(new Rectangle(0,0,image.Width,image.Height),ImageLockMode.WriteOnly,image.PixelFormat);
 try{var raw=new byte[bits.Stride*image.Height];random.NextBytes(raw);Marshal.Copy(raw,0,bits.Scan0,raw.Length);}
@@ -132,7 +158,7 @@ Check(FastCapture.InitialQuality(88,260000,64,100000,260000)==88,"recover qualit
 var congested=StreamProfile.SelectV3(2,1);
 Check(congested.CongestionBudget(450)<congested.ByteBudget&&congested.CongestionBudget(50)==congested.ByteBudget,"adaptive byte budget");
 Check(StreamProfile.NeedsRefresh(5000,0)&&!StreamProfile.NeedsRefresh(5999,5000)&&StreamProfile.NeedsRefresh(6000,5000),"periodic independent refresh");
-Check(StreamProfile.Select(2,1,true).Width==1920,"balanced native full HD");
+Check(StreamProfile.Select(2,1,true).Quality>StreamProfile.Select(1,1,true).Quality,"JPEG quality profiles keep their focus");
 Check(StreamProfile.SelectV3(0,2).Interval<=33,"fast auto capture interval");
 var flow=new DesktopFrameWindow();
 for(int i=0;i<4;i++)flow.Add(1000+i,100000);

@@ -4,22 +4,17 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using SharpMediaFoundationInterop.Transforms.H264;
 
-internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitrate)
+internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitrate,bool TuneForSpeed=false)
 {
     internal static VideoSpec Select(int mode,int adaptive,long delay)
     {
         int level=mode==0?adaptive+1:mode;
-        var spec=level switch {1=>new VideoSpec(1280,720,30,2400000),2=>new VideoSpec(1600,900,30,4000000),_=>new VideoSpec(1920,1080,30,6000000)};
-        int bitrate=delay>=400?spec.Bitrate/2:delay>=220?spec.Bitrate*3/4:spec.Bitrate;
-        return spec with {Bitrate=Math.Max(1_500_000,bitrate)};
+        int target=level switch {1=>2_400_000,2=>3_200_000,_=>4_000_000};
+        int bitrate=delay>=400?target/2:delay>=220?target*3/4:target;
+        return new VideoSpec(VirtualDesktop.Width,VirtualDesktop.Height,30,Math.Max(1_500_000,bitrate),level==1);
     }
-    internal int FrameIntervalMs => (1000+Fps-1)/Fps;
 
-    internal Size Fit(Rectangle r)
-    {
-        double scale=Math.Min(1,Math.Min(Width/(double)r.Width,Height/(double)r.Height));
-        return new Size(Math.Max(2,((int)(r.Width*scale))&~1),Math.Max(2,((int)(r.Height*scale))&~1));
-    }
+    internal int FrameIntervalMs => (1000+Fps-1)/Fps;
 }
 
 internal static class VideoWire
@@ -98,12 +93,17 @@ internal sealed class RealtimeMfEncoder(uint width,uint height,uint fps,uint bit
 
 internal static class MfVideo
 {
-    static readonly Lazy<Task<bool>> availability=new(()=>Task.Run(()=>Probe(new Size(64,64),500_000)));
+    static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(()=>Probe(VirtualDesktop.Size,2_400_000,roundtrip:false)));
+    static readonly Lazy<Task<bool>> decoderReady=new(()=>Task.Run(ProbeDecoder));
 
-    // Start the optional codec probe at registration. The handshake only uses
-    // its result if it has already finished, so slow drivers cannot delay sign-in.
-    internal static void WarmUp()=>_ = availability.Value;
-    internal static bool IsReady=>ProbeSucceeded(availability.Value);
+    // Check each role independently and leave the handshake free to proceed.
+    internal static void WarmUp()
+    {
+        _=decoderReady.Value;
+        _=encoderReady.Value;
+    }
+    internal static bool CanEncode=>ProbeSucceeded(encoderReady.Value);
+    internal static bool CanDecode=>ProbeSucceeded(decoderReady.Value);
     internal static bool ProbeSucceeded(Task<bool> probe)=>probe.IsCompletedSuccessfully&&probe.Result;
     internal static int Align(int value)=>(value+15)&~15;
     internal static int Clamp(int value)=>Math.Clamp(value,0,255);
@@ -151,20 +151,40 @@ internal static class MfVideo
             return bitmap;
         }catch{bitmap.Dispose();throw;}
     }
-    internal static bool Probe(Size size,int bitrate)
+    internal static bool ProbeDecoder()
+    {
+        try{
+            using var decoder=new H264Decoder(VirtualDesktop.Width,VirtualDesktop.Height,30,1,true);
+            decoder.Initialize();
+            StreamTrace.Write("H264 decoder ready 1280x720");
+            return true;
+        }catch(Exception ex){
+            StreamTrace.Write("H264 decoder unavailable: "+ex.GetType().Name+" "+ex.Message);
+            return false;
+        }
+    }
+
+    internal static bool Probe(Size size,int bitrate,bool roundtrip=true)
     {
         int width=Align(size.Width),height=Align(size.Height);
         try{
             using var encoder=new RealtimeMfEncoder((uint)width,(uint)height,30,(uint)bitrate,true);
             encoder.Start();
-            using var decoder=new MfVideoDecoder();
+            using var decoder=roundtrip?new MfVideoDecoder():null;
             byte[] raw=new byte[width*height*3/2],output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
             Array.Fill(raw,(byte)128);
             raw.AsSpan(0,width*height).Fill(192);
             for(int i=0;i<16;i++){
-                if(!encoder.ProcessInput(raw,i*333333L))return false;
+                if(!encoder.ProcessInput(raw,i*333333L)){
+                    StreamTrace.Write("H264 encoder probe input rejected");
+                    return false;
+                }
                 for(int n=0;n<4&&encoder.ProcessOutput(ref output,out uint count);n++){
                     if(count<5)continue;
+                    if(decoder==null){
+                        StreamTrace.Write($"H264 encoder ready {size.Width}x{size.Height}");
+                        return true;
+                    }
                     using var image=decoder.Decode(VideoWire.Pack(output.AsSpan(0,(int)count).ToArray(),size,1));
                     if(image!=null&&image.Size==size&&image.GetPixel(size.Width/2,size.Height/2).R>160){
                         StreamTrace.Write($"H264 local codec roundtrip OK {size.Width}x{size.Height}");
@@ -172,7 +192,11 @@ internal static class MfVideo
                     }
                 }
             }
-        }catch(Exception ex){StreamTrace.Write("H264 unavailable: "+ex.GetType().Name+" "+ex.Message);}
+        }catch(Exception ex){
+            StreamTrace.Write("H264 probe unavailable: "+ex.GetType().Name+" "+ex.Message);
+            return false;
+        }
+        StreamTrace.Write(roundtrip?"H264 round-trip probe produced no usable frame":"H264 encoder probe produced no access unit");
         return false;
     }
 }
@@ -180,45 +204,43 @@ internal static class MfVideo
 internal sealed class MfDesktopCapture:IDisposable
 {
     NativeDesktopBuffer? capture;
-    DxgiDesktopCapture? dxgi;
+    readonly DxgiDesktopCapture dxgi=new();
     RealtimeMfEncoder? encoder;
     Size size;
     VideoSpec spec;
     int epoch=-1,generation,w,h,missing;
     byte[]? current,previous,nv12,output;
-    long timestamp,lastEncode,nextDxgiAttempt,nextBitrateUpdate;
+    long timestamp,lastEncode,nextBitrateUpdate;
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
 
     internal List<CapturedFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch)
     {
         long started=Stopwatch.GetTimestamp();
-        Size next=requested.Fit(desktop);
-        // Keep bitrate changes stable for a running stream. Resolution or
-        // quality/monitor changes are applied with a new coded generation.
-        bool changed=encoder==null||size!=next||spec.Width!=requested.Width||spec.Height!=requested.Height||epoch!=monitorEpoch;
+        var target=VirtualDesktop.Content(desktop.Size);
+        // Bitrate can change in place. A new monitor or encoder tune starts a new coded generation.
+        bool changed=encoder==null||spec.TuneForSpeed!=requested.TuneForSpeed||epoch!=monitorEpoch;
         if(changed){
-            Reset();size=next;spec=requested;epoch=monitorEpoch;generation++;
+            Reset();size=VirtualDesktop.Size;spec=requested;epoch=monitorEpoch;generation++;
             w=MfVideo.Align(size.Width);h=MfVideo.Align(size.Height);
-            encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate,spec.Width==1280);
+            encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate,spec.TuneForSpeed);
             encoder.Start();
             canUpdateBitrate=true;
             current=new byte[size.Width*size.Height*4];previous=new byte[current.Length];
             nv12=new byte[w*h*3/2];output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
-            dxgi=new DxgiDesktopCapture();
         }
         long now=Environment.TickCount64;
-        if(dxgi!.IsActive==false&&now>=nextDxgiAttempt){
-            nextDxgiAttempt=now+5_000;
-            dxgi.TryInitialize(desktop);
-        }
+        dxgi.SelectOutput(desktop,now);
         long copyStarted=Stopwatch.GetTimestamp();
-        bool usedDxgi=dxgi.TryCopy(size,current!);
+        bool usedDxgi=dxgi.TryCopy(size,target,current!);
         if(!usedDxgi){
             // Help a codec that buffers its first sample, even if DXGI has gone idle.
             if(dxgi.IsActive&&produced&&missing==0)return null;
-            capture??=new NativeDesktopBuffer(size.Width,size.Height);
-            capture.CopyDesktop(desktop,false);
+            if(capture==null){
+                capture=new NativeDesktopBuffer(size.Width,size.Height);
+                capture.WritablePixels.Clear();
+            }
+            capture.CopyDesktop(desktop,target,false);
             capture.Pixels.CopyTo(current!);
         }
         long copied=Stopwatch.GetTimestamp();
@@ -256,11 +278,11 @@ internal sealed class MfDesktopCapture:IDisposable
     internal void Reset()
     {
         encoder?.Dispose();encoder=null;
-        dxgi?.Dispose();dxgi=null;
+        dxgi.Dispose();
         capture?.Dispose();capture=null;
         current=previous=nv12=output=null;
         produced=canUpdateBitrate=false;
-        timestamp=lastEncode=nextDxgiAttempt=nextBitrateUpdate=0;
+        timestamp=lastEncode=nextBitrateUpdate=0;
         missing=0;
     }
     public void Dispose()=>Reset();

@@ -10,11 +10,25 @@ internal sealed class DxgiDesktopCapture : IDisposable
     ID3D11Texture2D? staging;
     IDXGIOutputDuplication? duplication;
     Size source;
+    Rectangle selected;
+    long nextAttempt;
     bool copiedFrame;
 
     internal bool IsActive=>duplication!=null;
 
-    internal bool TryInitialize(Rectangle desktop)
+    internal void SelectOutput(Rectangle desktop,long now)
+    {
+        if(selected!=desktop){
+            Dispose();
+            selected=desktop;
+            nextAttempt=0;
+        }
+        if(IsActive||now<nextAttempt)return;
+        nextAttempt=now+5_000;
+        TryInitialize(desktop);
+    }
+
+    bool TryInitialize(Rectangle desktop)
     {
         Dispose();
         try{
@@ -48,7 +62,7 @@ internal sealed class DxgiDesktopCapture : IDisposable
         return false;
     }
 
-    internal bool TryCopy(Size target,byte[] destination)
+    internal bool TryCopy(Size canvas,Rectangle target,Span<byte> destination)
     {
         if(duplication==null||context==null||staging==null)return false;
 
@@ -69,7 +83,7 @@ internal sealed class DxgiDesktopCapture : IDisposable
                     context.CopyResource(staging,texture);
                     var mapped=context.Map(staging,0,MapMode.Read,Vortice.Direct3D11.MapFlags.None);
                     try{
-                        CopyPixels(mapped.DataPointer,checked((int)mapped.RowPitch),source,target,destination);
+                        CopyPixels(mapped.DataPointer,checked((int)mapped.RowPitch),source,canvas,target,destination);
                     }finally{
                         context.Unmap(staging,0);
                     }
@@ -87,11 +101,12 @@ internal sealed class DxgiDesktopCapture : IDisposable
         }
     }
 
-    static unsafe void CopyPixels(nint input,int pitch,Size source,Size target,byte[] destination)
+    internal static unsafe void CopyPixels(nint input,int pitch,Size source,Size canvas,Rectangle target,Span<byte> destination)
     {
         for(int y=0;y<target.Height;y++){
             byte* row=(byte*)input+(y*source.Height/target.Height)*pitch;
-            var output=destination.AsSpan(y*target.Width*4,target.Width*4);
+            int pixelOffset=(target.Top+y)*canvas.Width+target.Left;
+            var output=destination.Slice(pixelOffset*4,target.Width*4);
             if(source.Width==target.Width){
                 new ReadOnlySpan<byte>(row,output.Length).CopyTo(output);
                 continue;

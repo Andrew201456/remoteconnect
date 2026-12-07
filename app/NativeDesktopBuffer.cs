@@ -10,9 +10,10 @@ internal sealed class NativeDesktopBuffer : IDisposable
     IntPtr dc,dib,old,bits;
     Bitmap? image;
     internal Bitmap Image=>image??throw new ObjectDisposedException(nameof(NativeDesktopBuffer));
-    internal unsafe ReadOnlySpan<byte> Pixels=>bits==IntPtr.Zero
+    internal ReadOnlySpan<byte> Pixels=>WritablePixels;
+    internal unsafe Span<byte> WritablePixels=>bits==IntPtr.Zero
         ? throw new ObjectDisposedException(nameof(NativeDesktopBuffer))
-        : new ReadOnlySpan<byte>((void*)bits,checked(width*height*4));
+        : new Span<byte>((void*)bits,checked(width*height*4));
 
     internal NativeDesktopBuffer(int width,int height)
     {
@@ -33,20 +34,20 @@ internal sealed class NativeDesktopBuffer : IDisposable
         finally{ReleaseDC(IntPtr.Zero,screen);}
     }
 
-    internal void CopyDesktop(Rectangle desktop,bool highQualityScale)
+    internal void CopyDesktop(Rectangle desktop,Rectangle target,bool highQualityScale)
     {
         if(dc==IntPtr.Zero)throw new ObjectDisposedException(nameof(NativeDesktopBuffer));
         IntPtr src=GetDC(IntPtr.Zero);
         if(src==IntPtr.Zero)throw new InvalidOperationException("Screen DC unavailable");
         try{
-            bool exact=desktop.Width==width&&desktop.Height==height;
+            bool exact=desktop.Size==target.Size;
             if(!exact){
                 SetStretchBltMode(dc,highQualityScale?4:3);
-                SetBrushOrgEx(dc,0,0,IntPtr.Zero);
+                SetBrushOrgEx(dc,target.X,target.Y,IntPtr.Zero);
             }
             bool Copy(uint rop)=>exact
-                ? BitBlt(dc,0,0,width,height,src,desktop.X,desktop.Y,rop)
-                : StretchBlt(dc,0,0,width,height,src,desktop.X,desktop.Y,desktop.Width,desktop.Height,rop);
+                ? BitBlt(dc,target.X,target.Y,target.Width,target.Height,src,desktop.X,desktop.Y,rop)
+                : StretchBlt(dc,target.X,target.Y,target.Width,target.Height,src,desktop.X,desktop.Y,desktop.Width,desktop.Height,rop);
             if(!Copy(0x40CC0020)&&!Copy(0x00CC0020))throw new InvalidOperationException("Native screen copy failed");
             if(!GdiFlush())throw new InvalidOperationException("GDI flush failed");
         }finally{ReleaseDC(IntPtr.Zero,src);}

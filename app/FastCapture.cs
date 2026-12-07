@@ -9,6 +9,8 @@ internal sealed class FastCapture : IDisposable
     readonly object gate = new();
     Bitmap? bitmap;
     NativeDesktopBuffer? native;
+    readonly DxgiDesktopCapture dxgi=new();
+    Rectangle lastDesktop;
     bool nativeUnavailable;
     byte[]? pixels, previous;
     int width, height, stride;
@@ -23,8 +25,11 @@ internal sealed class FastCapture : IDisposable
         {
             if (disposed) return null;
             long started=Stopwatch.GetTimestamp();
-            double scale = Math.Min(1, Math.Min(profile.Width / (double)desktop.Width, profile.Height / (double)desktop.Height));
-            int w = Math.Max(1, (int)(desktop.Width * scale)), h = Math.Max(1, (int)(desktop.Height * scale));
+            const int w=VirtualDesktop.Width,h=VirtualDesktop.Height;
+            var target=VirtualDesktop.Content(desktop.Size);
+            bool newDesktop=lastDesktop!=desktop;
+            lastDesktop=desktop;
+            bool highQualityScale=profile.Quality>=84;
             if ((bitmap == null && native==null) || w != width || h != height)
             {
                 bitmap?.Dispose();bitmap=null;
@@ -39,17 +44,33 @@ internal sealed class FastCapture : IDisposable
                 previous=new byte[stride*h];hasPrevious=false;
                 previousFullQuality=previousFullBytes=previousFullBudget=0;
             }
+            if(newDesktop){
+                hasPrevious=false;
+                if(native!=null)native.WritablePixels.Clear();
+                else if(bitmap!=null){
+                    using var graphics=Graphics.FromImage(bitmap);
+                    graphics.Clear(Color.Black);
+                }
+            }
+            if(native!=null)dxgi.SelectOutput(desktop,Environment.TickCount64);
             long copyStarted=Stopwatch.GetTimestamp();
+            bool usedDxgi=false,cachedDxgi=false;
             if(native!=null){
-                try{native.CopyDesktop(desktop,scale<1&&profile.Interval>25);}
-                catch(Exception ex){
+                try{
+                    usedDxgi=dxgi.TryCopy(VirtualDesktop.Size,target,native.WritablePixels);
+                    if(!usedDxgi){
+                        if(dxgi.IsActive&&hasPrevious&&!force)return null;
+                        if(!dxgi.IsActive||!hasPrevious)native.CopyDesktop(desktop,target,highQualityScale);
+                        else cachedDxgi=true;
+                    }
+                }catch(Exception ex){
                     native.Dispose();native=null;nativeUnavailable=true;
                     bitmap=new Bitmap(w,h,PixelFormat.Format32bppRgb);
                     pixels=new byte[stride*h];hasPrevious=false;
                     StreamTrace.Write("capture DIB copy fallback "+ex.GetType().Name);
                 }
             }
-            if(native==null)CaptureFallback(desktop,profile,scale,w,h);
+            if(native==null)CaptureFallback(desktop,target,highQualityScale,w,h);
             long copied=Stopwatch.GetTimestamp();
             // Compare the native pixel memory directly. A static desktop needs
             // neither a managed screenshot copy nor a JPEG encode.
@@ -95,7 +116,8 @@ internal sealed class FastCapture : IDisposable
             if(native!=null)current.CopyTo(prior);
             else (pixels,previous)=(previous,pixels);
             hasPrevious=true;lastQuality=profile.Quality;
-            Timing=new CaptureTiming(native==null?"gdi-fallback":"gdi-dib",
+            string backend=usedDxgi?"dxgi-readback":cachedDxgi?"dxgi-cached":native==null?"gdi-fallback":"gdi-dib";
+            Timing=new CaptureTiming(backend,
                 Stopwatch.GetElapsedTime(started,copyStarted).TotalMilliseconds,
                 Stopwatch.GetElapsedTime(copyStarted,copied).TotalMilliseconds,
                 Stopwatch.GetElapsedTime(copied,encodeStarted).TotalMilliseconds+Stopwatch.GetElapsedTime(encodedAt).TotalMilliseconds,
@@ -104,7 +126,7 @@ internal sealed class FastCapture : IDisposable
         }
     }
 
-    void CaptureFallback(Rectangle desktop,StreamProfile profile,double scale,int w,int h)
+    void CaptureFallback(Rectangle desktop,Rectangle target,bool highQualityScale,int w,int h)
     {
             // Scale during the screen copy instead of allocating a full-resolution screenshot.
             using (var graphics = Graphics.FromImage(bitmap!))
@@ -116,12 +138,14 @@ internal sealed class FastCapture : IDisposable
                 {
                     dest = graphics.GetHdc();
                     // Preserve text when downscaling; exact copies need no resampling.
-                    SetStretchBltMode(dest, scale < 1 && profile.Interval>25 ? 4 : 3);
-                    if(scale < 1) SetBrushOrgEx(dest,0,0,IntPtr.Zero);
-                    // Native-size capture avoids the scaling path in GDI during desktop transitions.
-                    bool Copy(uint rop) => w==desktop.Width && h==desktop.Height
-                        ? BitBlt(dest,0,0,w,h,src,desktop.X,desktop.Y,rop)
-                        : StretchBlt(dest,0,0,w,h,src,desktop.X,desktop.Y,desktop.Width,desktop.Height,rop);
+                    bool exact=desktop.Size==target.Size;
+                    if(!exact){
+                        SetStretchBltMode(dest,highQualityScale?4:3);
+                        SetBrushOrgEx(dest,target.X,target.Y,IntPtr.Zero);
+                    }
+                    bool Copy(uint rop) => exact
+                        ? BitBlt(dest,target.X,target.Y,target.Width,target.Height,src,desktop.X,desktop.Y,rop)
+                        : StretchBlt(dest,target.X,target.Y,target.Width,target.Height,src,desktop.X,desktop.Y,desktop.Width,desktop.Height,rop);
                     if (!Copy(0x40CC0020) && !Copy(0x00CC0020))
                         throw new InvalidOperationException("Screen capture failed.");
                 }
@@ -238,7 +262,7 @@ internal sealed class FastCapture : IDisposable
 
     public void Dispose()
     {
-        lock(gate){disposed=true;native?.Dispose();native=null;bitmap?.Dispose();bitmap=null;pixels=null;previous=null;}
+        lock(gate){disposed=true;dxgi.Dispose();native?.Dispose();native=null;bitmap?.Dispose();bitmap=null;pixels=null;previous=null;}
     }
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);

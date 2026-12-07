@@ -148,7 +148,7 @@ internal sealed class RemoteForm : Form
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];
     int requestedMonitor,requestedMonitorEpoch,presentedMonitorEpoch=-1;
-    static readonly string[] Modes=["Αυτόματη","Ταχύτητα","Ισορροπημένη","Υψηλή · Full HD"];
+    static readonly string[] Modes=["Αυτόματη","Ταχύτητα","Ισορροπημένη","Υψηλή λεπτομέρεια"];
     Form? accessNotice;
     NotifyIcon? appTray;
     ContextMenuStrip? appTrayMenu;
@@ -251,7 +251,7 @@ internal sealed class RemoteForm : Form
             b.Click+=(_,_)=>{viewerMode=entry.index;RefreshToolButtons(viewButtons,viewerMode);ConfigureViewport();if(CanControl)screen.Focus();};
             viewButtons.Controls.Add(b);
         }
-        foreach(var entry in new[]{"Auto","Speed","Balanced","Full HD"}.Select((name,index)=>(name,index))){
+        foreach(var entry in new[]{"Auto","Speed","Balanced","Detail"}.Select((name,index)=>(name,index))){
             var b=ToolButton(entry.name,entry.index);
             monitorTips.SetToolTip(b,Modes[entry.index]);
             b.Click+=(_,_)=>{quality.SelectedIndex=entry.index;if(CanControl)screen.Focus();};
@@ -697,7 +697,7 @@ internal sealed class RemoteForm : Form
                     StreamTrace.Write($"connect {role} key_setup_ms={Stopwatch.GetElapsedTime(keyStarted).TotalMilliseconds:F2} handshake_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2}");
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
                     if(!s.Host){
-                        viewerVideoAvailable=MfVideo.IsReady;
+                        viewerVideoAvailable=MfVideo.CanDecode;
                         status.Text="Έλεγχος κωδικού στο άλλο PC…";
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:quality.SelectedIndex,StreamV3:true,StreamV4:true,ClipboardText:true,
@@ -778,7 +778,7 @@ internal sealed class RemoteForm : Form
                 s.ClipboardText=s.StreamV3&&p.ClipboardText;
                 s.MultiMonitor=s.StreamV3&&p.MultiMonitor;
                 s.CursorSync=s.StreamV3&&p.CursorSync;
-                s.VideoH264=s.StreamV4&&p.VideoH264&&(s.Host?MfVideo.IsReady:viewerVideoAvailable);
+                s.VideoH264=s.StreamV4&&p.VideoH264&&(s.Host?MfVideo.CanEncode:viewerVideoAvailable);
                 if(!s.Host)status.Text="Αναμονή για έναρξη προβολής…";
                 if(s.Host)requestedQuality=s.StreamV2?Math.Clamp(p.Quality,0,3):0;
                 s.Authenticated = true;
@@ -1188,7 +1188,8 @@ internal sealed class RemoteForm : Form
         if (p.Type is not ("move" or "down" or "up" or "wheel")) throw new InvalidDataException();
         if (p.X is < 0 or > 10000 || p.Y is < 0 or > 10000) return;
         var target=display??bounds;
-        SetCursorPos(target.Left + (int)(p.X / 10000.0 * (target.Width - 1)), target.Top + (int)(p.Y / 10000.0 * (target.Height - 1)));
+        var point=VirtualDesktop.ToDesktopPoint(new Point(p.X,p.Y),target);
+        SetCursorPos(point.X,point.Y);
         if (p.Type == "wheel") mouse_event(0x0800, 0, 0, Math.Clamp(p.Delta, -1200, 1200), UIntPtr.Zero);
         if ((p.Type is "down" or "up") && p.Button is >= 1 and <= 5)
         {

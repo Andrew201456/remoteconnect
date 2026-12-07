@@ -10,24 +10,24 @@ internal readonly record struct StreamProfile(int Width,int Height,int Quality,i
     };
     internal static bool NeedsRefresh(long now,long lastFrameAt) => lastFrameAt==0 || now-lastFrameAt>=1000;
     internal static StreamProfile SelectV3(int mode,int adaptiveLevel) => mode switch {
-        1 => new(1280,720,75,33,125000),
-        2 => new(1600,900,84,33,200000),
-        3 => new(1920,1080,91,33,320000),
+        1 => new(VirtualDesktop.Width,VirtualDesktop.Height,75,33,125000),
+        2 => new(VirtualDesktop.Width,VirtualDesktop.Height,84,33,200000),
+        3 => new(VirtualDesktop.Width,VirtualDesktop.Height,91,33,320000),
         _ => adaptiveLevel switch {
-            0 => new(1280,720,74,33,130000),
-            2 => new(1920,1080,86,33,260000),
-            _ => new(1600,900,82,33,200000)
+            0 => new(VirtualDesktop.Width,VirtualDesktop.Height,74,33,130000),
+            2 => new(VirtualDesktop.Width,VirtualDesktop.Height,86,33,260000),
+            _ => new(VirtualDesktop.Width,VirtualDesktop.Height,82,33,200000)
         }
     };
     public static StreamProfile Select(int mode,int adaptiveLevel,bool modern) =>
-        !modern ? new(1280,900,70,100) : mode switch {
-            1 => new(1024,720,75,60,130000),
-            2 => new(1920,1200,84,50,260000),
-            3 => new(1920,1200,92,60,420000),
+        !modern ? new(VirtualDesktop.Width,VirtualDesktop.Height,70,100) : mode switch {
+            1 => new(VirtualDesktop.Width,VirtualDesktop.Height,75,60,130000),
+            2 => new(VirtualDesktop.Width,VirtualDesktop.Height,84,50,260000),
+            3 => new(VirtualDesktop.Width,VirtualDesktop.Height,92,60,420000),
             _ => adaptiveLevel switch {
-                0 => new(1280,800,77,100,140000),
-                2 => new(1920,1200,88,60,300000),
-                _ => new(1920,1200,84,55,230000)
+                0 => new(VirtualDesktop.Width,VirtualDesktop.Height,77,100,140000),
+                2 => new(VirtualDesktop.Width,VirtualDesktop.Height,88,60,300000),
+                _ => new(VirtualDesktop.Width,VirtualDesktop.Height,84,55,230000)
             }
         };
 }
