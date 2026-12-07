@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 // A top-down DIB selected into a reusable memory DC. GDI and GDI+ share the
 // same pixel allocation. No screen DC is retained across async continuations.
-// Access is serialized by FastCapture; flush the GDI batch before reading.
+// The capture pump owns this buffer. Flush the GDI batch before reading.
 internal sealed class NativeDesktopBuffer : IDisposable
 {
     readonly int width,height;

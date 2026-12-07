@@ -119,29 +119,16 @@ internal sealed class RemoteForm : Form
     bool minimizing;
     volatile bool presentationSuspended;
     Session? session;
-    bool accepted, capturing, moving, busy, listening, paused, closing;
+    bool accepted, moving, busy, listening, paused, closing;
     long nextListenAt,nextJoinAt;
     int hostFailures;
     Task disconnecting=Task.CompletedTask;
     MouseEventArgs? latestMove;
     Task keyboardSend=Task.CompletedTask;
     Size homeSize;
-    int pendingFrames;
-    long lastFrameAt;
-    long lastAckAt;
-    long lastCaptureTrace, lastAckTrace;
     LatestDesktopFrame? latestDesktop;
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
-    long ackDelayMs;
-    readonly Queue<long> frameSentAt = new();
-    FastCapture? fastCapture;
-    long lastCaptureAt;
-    int captureCostMs;
-    int idleCaptures;
-    int requestedQuality,adaptiveLevel=1;
-    long lastAdaptAt,queuedBytes;
-    readonly Queue<int> frameSizes=new();
     readonly ActionButton profileButton=new(){Name="ProfileButton",AutoSize=true,AccessibleName="Ποιότητα εικόνας"};
     readonly ContextMenuStrip qualityMenu=new();
     int qualityMode;
@@ -897,10 +884,8 @@ internal sealed class RemoteForm : Form
     }
     async Task ReadLoop(Session s, string password,string hostId)
     {
-        using var parts=new ImageParts();
         bool helloSent = false;
         bool viewerVideoAvailable = false;
-        Rectangle batchDirty = Rectangle.Empty;
         string? expectedKey=null;
         string role=s.Host?"host":"viewer";
         long relayOpenedAt=Stopwatch.GetTimestamp(),pairedAt=0;
@@ -966,61 +951,6 @@ internal sealed class RemoteForm : Form
                 ? await Task.Run(() => s.OpenPayload(msg.Value.Data))
                 : s.OpenPayload(msg.Value.Data);
             if (session != s) return;
-            if(payload.Length>0 && (payload[0] is 0xF4 or 0xF5)){
-                if(s.Host||!accepted||!s.Authenticated||!s.StreamV2)throw new InvalidDataException();
-                var image=parts.Add(payload);
-                if(image==null)continue;
-                payload=image;
-            }
-            if (payload.Length > 1 && (payload[0] == 0xF2 || (s.StreamV2 && payload[0]==0xF3)))
-            {
-                if (s.Host || !s.Authenticated || !accepted || !s.DeltaFrames || payload.Length < 10 || screen.Image is not Bitmap canvas) throw new InvalidDataException("Unexpected patch.");
-                int x = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(1));
-                int y = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(3));
-                int w = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(5));
-                int h = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(7));
-                if(w<1||h<1||x+w>canvas.Width||y+h>canvas.Height)throw new InvalidDataException("Invalid patch bounds.");
-                using var patch = await Task.Run(() => {
-                    using var patchStream = new MemoryStream(payload,9,payload.Length-9,false);
-                    using var source = Image.FromStream(patchStream,false,true);
-                    if(source.Width!=w||source.Height!=h)throw new InvalidDataException("Invalid patch size.");
-                    return new Bitmap(source);
-                });
-                if(session!=s || !accepted || !ReferenceEquals(screen.Image,canvas))return;
-                using(var graphics=Graphics.FromImage(canvas)) graphics.DrawImageUnscaled(patch,x,y);
-                // Invalidate just the scaled patch, including the interpolation fringe.
-                double zoom=Math.Min(screen.ClientSize.Width/(double)canvas.Width,screen.ClientSize.Height/(double)canvas.Height);
-                var dirty=new Rectangle((int)((screen.ClientSize.Width-canvas.Width*zoom)/2+x*zoom),
-                    (int)((screen.ClientSize.Height-canvas.Height*zoom)/2+y*zoom),
-                    (int)Math.Ceiling(w*zoom),(int)Math.Ceiling(h*zoom));
-                dirty.Inflate(3,3);
-                batchDirty=batchDirty.IsEmpty?dirty:Rectangle.Union(batchDirty,dirty);
-                if(payload[0]==0xF3)continue;
-                screen.Invalidate(batchDirty);
-                batchDirty=Rectangle.Empty;
-                NoteFrame(payload.Length);
-                await s.SendAsync(new Packet("frameAck"));
-                await Task.Delay(1,s.Token);
-                continue;
-            }
-            if (payload.Length > 1 && payload[0] == 0xF1)
-            {
-                if (s.Host || !s.Authenticated || !accepted || !s.BinaryFrames) throw new InvalidDataException("Unexpected binary frame.");
-                var decoded=await Task.Run(()=>{
-                    using var stream=new MemoryStream(payload,1,payload.Length-1,false);
-                    using var source=Image.FromStream(stream,false,true);
-                    if(source.Width>1920||source.Height>1200)throw new InvalidDataException();
-                    return new Bitmap(source);
-                });
-                if(session!=s||!accepted){decoded.Dispose();return;}
-                batchDirty=Rectangle.Empty;
-                var previous=screen.Image;screen.Image=decoded;previous?.Dispose();
-                ConfigureViewport();
-                NoteFrame(payload.Length);
-                await s.SendAsync(new Packet("frameAck"));
-                await Task.Delay(1,s.Token);
-                continue;
-            }
             var p = System.Text.Json.JsonSerializer.Deserialize<Packet>(payload) ?? throw new InvalidDataException();
             if (!s.Authenticated)
             {
@@ -1036,15 +966,23 @@ internal sealed class RemoteForm : Form
                 s.VideoH264=s.StreamV4&&p.VideoH264&&(s.Host?await MfVideo.CanEncodeAsync(s.Token):viewerVideoAvailable);
                 if(!s.VideoH264)
                     StreamTrace.Write($"H264 {role} not negotiated: stream_v4={s.StreamV4} peer_video={p.VideoH264}");
-                if(!s.Host)status.Text="Αναμονή για έναρξη προβολής…";
-                if(s.Host)requestedQuality=s.StreamV2?Math.Clamp(p.Quality,0,3):0;
                 s.Authenticated = true;
-                StreamTrace.Write($"connect {role} authenticated_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} video={(s.VideoH264?"h264":"jpeg")}");
-                if(s.Host){
+                if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264));
-                    if(session==s)await ApproveAsync();
-                    if(session==s && accepted && s.StreamV3) {
-                        Rectangle desktop=bounds; int mode=requestedQuality;
+                if(session!=s)return;
+                if(!s.VideoH264){
+                    End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
+                        :s.Host?(p.VideoH264?"Ο κωδικοποιητής H.264 δεν είναι διαθέσιμος σε αυτό το PC."
+                            :"Ο αποκωδικοποιητής H.264 δεν είναι διαθέσιμος στο άλλο PC.")
+                        :viewerVideoAvailable?"Ο κωδικοποιητής H.264 δεν είναι διαθέσιμος στο άλλο PC."
+                            :"Ο αποκωδικοποιητής H.264 δεν είναι διαθέσιμος σε αυτό το PC.");
+                    return;
+                }
+                StreamTrace.Write($"connect {role} authenticated_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} video=h264");
+                if(s.Host){
+                    await ApproveAsync();
+                    if(session==s&&accepted) {
+                        Rectangle desktop=bounds; int mode=Math.Clamp(p.Quality,0,3);
                         Rectangle[] displays=s.MultiMonitor?Screen.AllScreens.OrderByDescending(x=>x.Primary).ThenBy(x=>x.Bounds.Left).ThenBy(x=>x.Bounds.Top).Take(16).Select(x=>x.Bounds).ToArray():[desktop];
                         if(displays.Length==0)displays=[desktop];
                         await Task.Run(()=>DesktopStream.RunHostAsync(s,displays,mode,(packet,display)=>{
@@ -1056,67 +994,29 @@ internal sealed class RemoteForm : Form
                 }
                 continue;
             }
-            if (s.Host)
-            {
-                if (!accepted) throw new InvalidDataException("No local approval.");
-                if(p.Type=="quality"&&s.StreamV2){
-                    requestedQuality=Math.Clamp(p.Quality,0,3);
-                    adaptiveLevel=1;lastAdaptAt=Environment.TickCount64;idleCaptures=0;
-                    continue;
-                }
-                if (p.Type == "frameAck" && s.BinaryFrames) {
-                    if (frameSentAt.Count == 0) throw new InvalidDataException("Unexpected frame acknowledgment.");
-                    queuedBytes-=frameSizes.Dequeue();
-                    long sample = Environment.TickCount64 - frameSentAt.Dequeue();
-                    ackDelayMs = ackDelayMs == 0 ? sample : (ackDelayMs * 3 + sample) / 4;
-                    pendingFrames = frameSentAt.Count;
-                    lastAckAt = Environment.TickCount64;
-                    if(lastAckAt-lastAckTrace>=1000){lastAckTrace=lastAckAt;StreamTrace.Write($"host ack={sample}ms pending={pendingFrames}");}
-                } else {
-                    ApplyInput(p);
-                    // Capture is scheduled by the session pump, not by input events.
-                }
-            }
-            else
-            {
-                if (p.Type == "approved" && !accepted) {
-                    StreamTrace.Write($"connect viewer approved_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2}");
-                    accepted = true; status.Text = "Αναμονή εικόνας…";
-                    lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
-                    homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
-                    peerLabel.Text="● "+DeviceDirectory.Format(s.PeerId??hostId);viewerMode=0;RefreshToolButtons(viewButtons,0);
-                    UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
-                    StartClipboard(s);
-                    if(s.StreamV3) {
-                        var slot=new LatestDesktopFrame(); latestDesktop=slot;
-                        int presentPosted=0;
-                        slot.FrameAvailable=()=>{
-                            if(presentationSuspended||Interlocked.Exchange(ref presentPosted,1)!=0)return;
-                            try{
-                                BeginInvoke((Action)(()=>{
-                                    Interlocked.Exchange(ref presentPosted,0);
-                                    if(session==s&&ReferenceEquals(latestDesktop,slot)&&!presentationSuspended)
-                                        PresentLatestDesktop();
-                                }));
-                            }catch(InvalidOperationException){Interlocked.Exchange(ref presentPosted,0);}
-                        };
-                        try { await Task.Run(()=>DesktopStream.RunViewerAsync(s,slot,text=>ReceiveClipboardAsync(s,text),monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitorButtons(monitors);},s.Token))); }
-                        finally { slot.Dispose(); }
-                        return;
-                    }
-                }
-                else if (p.Type == "frame" && accepted && p.Image != null)
-                {
-                    var bytes = Convert.FromBase64String(p.Image);
-                    if (bytes.Length > 365000) throw new InvalidDataException();
-                    using var stream = new MemoryStream(bytes);
-                    using var source = Image.FromStream(stream, false, true);
-                    if (source.Width > 1280 || source.Height > 900) throw new InvalidDataException();
-                    var old = screen.Image; screen.Image = new Bitmap(source); old?.Dispose();ConfigureViewport();
-                    NoteFrame(bytes.Length); await Task.Delay(1,s.Token);
-                }
-                else throw new InvalidDataException("Unexpected host packet.");
-            }
+            if (s.Host || p.Type != "approved" || accepted) throw new InvalidDataException("Unexpected session packet.");
+            StreamTrace.Write($"connect viewer approved_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2}");
+            accepted = true; status.Text = "Αναμονή εικόνας…";
+            lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
+            homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
+            peerLabel.Text="● "+DeviceDirectory.Format(s.PeerId??hostId);viewerMode=0;RefreshToolButtons(viewButtons,0);
+            UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
+            StartClipboard(s);
+            var slot=new LatestDesktopFrame(); latestDesktop=slot;
+            int presentPosted=0;
+            slot.FrameAvailable=()=>{
+                if(presentationSuspended||Interlocked.Exchange(ref presentPosted,1)!=0)return;
+                try{
+                    BeginInvoke((Action)(()=>{
+                        Interlocked.Exchange(ref presentPosted,0);
+                        if(session==s&&ReferenceEquals(latestDesktop,slot)&&!presentationSuspended)
+                            PresentLatestDesktop();
+                    }));
+                }catch(InvalidOperationException){Interlocked.Exchange(ref presentPosted,0);}
+            };
+            try { await Task.Run(()=>DesktopStream.RunViewerAsync(s,slot,text=>ReceiveClipboardAsync(s,text),monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitorButtons(monitors);},s.Token))); }
+            finally { slot.Dispose(); }
+            return;
         }
     }
 
@@ -1187,7 +1087,7 @@ internal sealed class RemoteForm : Form
         receivedFrames=0;lastStatsAt=now;
         if(age>(session?.StreamV4==true?7500:3500)) { status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s"; StreamTrace.Write($"viewer no frame for {age}ms"); }
         else if(screen.Image is Image image) {
-            status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · {(latestDesktop?.VideoActive==true?"H.264":"JPEG")}";
+            status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · H.264";
             StreamTrace.Write($"pipeline render {image.Width}x{image.Height} fps={fps:F1} age={age}ms bytes={lastImageBytes} "+
                 $"painted={screen.RenderDraw.Count} render_wait_ms={screen.RenderWait.Take()} render_ms={screen.RenderDraw.Take()}");
         }
@@ -1200,24 +1100,10 @@ internal sealed class RemoteForm : Form
         accepted = true; listening = false; lock(inputGate)inputSession=s; UpdateButtons();
         Text = "FlameSupport — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
-        pendingFrames = 0; frameSentAt.Clear(); ackDelayMs = 0; lastFrameAt = 0; lastCaptureAt = 0; captureCostMs = 0; idleCaptures = 0; adaptiveLevel=1;lastAdaptAt=Environment.TickCount64;queuedBytes=0;frameSizes.Clear(); lastAckAt = Environment.TickCount64;
-        fastCapture = s.StreamV3 ? null : new FastCapture();
         ShowAccessNotice();
         StreamTrace.Write($"host windows_client_animations={RemotePointer.ClientAnimationsEnabled() switch {true=>"on",false=>"off",_=>"unknown"}}");
         await SafeSend(new Packet("approved"));
         if(session==s){StartClipboard(s);_=directory.CreditAuthenticatedAsync(s);}
-        if (session == s && !s.StreamV3) { lastCaptureTrace=lastAckTrace=0; StreamTrace.Write("legacy host stream started"); _=RunHostCaptureAsync(s); }
-    }
-
-    async Task RunHostCaptureAsync(Session s)
-    {
-        // Unlike WM_TIMER, this clock keeps scheduling while window animations or input are active.
-        try {
-            while(session==s && !s.Token.IsCancellationRequested) {
-                _=CaptureAsync();
-                await Task.Delay(20,s.Token);
-            }
-        } catch(OperationCanceledException) { }
     }
 
     void StartClipboard(Session s)
@@ -1357,63 +1243,6 @@ internal sealed class RemoteForm : Form
         if(notice!=null&&!notice.IsDisposed){notice.Close();notice.Dispose();}
         RefreshTray();
     }
-    async Task CaptureAsync()
-    {
-        if (!accepted || session is not { Host: true } s || fastCapture is not FastCapture capture) return;
-        long now = Environment.TickCount64;
-        // A stalled capture/send must not bypass the watchdog.
-        if ((capturing && now-lastCaptureAt>10000) ||
-            (pendingFrames>0 && now-lastAckAt>10000)) {
-            StreamTrace.Write($"host watchdog capturing={capturing} captureAge={now-lastCaptureAt}ms ackAge={now-lastAckAt}ms pending={pendingFrames}");
-            End("Η μετάδοση εικόνας διακόπηκε λόγω καθυστέρησης.");
-            return;
-        }
-        if (capturing) return;
-        // At most two independent frames in flight; overlap capture and round-trip delay.
-        if (s.BinaryFrames && pendingFrames >= (s.StreamV2 ? 2 : 1)) return;
-        // Use hysteresis to avoid resizing on individual slow frames.
-        if(requestedQuality==0 && now-lastAdaptAt>=3000 && ackDelayMs>0){
-            if(ackDelayMs>220||captureCostMs>85)adaptiveLevel=Math.Max(0,adaptiveLevel-1);
-            else if(ackDelayMs<120&&captureCostMs<45)adaptiveLevel=Math.Min(2,adaptiveLevel+1);
-            lastAdaptAt=now;
-        }
-        var profile=StreamProfile.Select(requestedQuality,adaptiveLevel,s.StreamV2);
-        int interval=s.BinaryFrames?Math.Max(profile.Interval,captureCostMs+5):200;
-        if(idleCaptures>=8)interval=Math.Max(interval,85);
-        if (now - lastCaptureAt < interval) return;
-        capturing = true;
-        lastCaptureAt = now;
-        try {
-            var b = bounds;
-            bool force=StreamProfile.NeedsRefresh(now,lastFrameAt);
-            // Complete JPEGs avoid dependent patches and periodic refresh makes
-            // a stationary desktop distinguishable from a stalled stream.
-            var data=await Task.Run(()=>capture.Capture(b,profile,false,s.StreamV2,force));
-            if (session != s || !accepted) return;
-            int cost = (int)Math.Min(500,Environment.TickCount64-now);
-            captureCostMs = captureCostMs == 0 ? cost : (captureCostMs * 3 + cost) / 4;
-            if (data == null) { idleCaptures = Math.Min(20,idleCaptures+1); return; }
-            if(now-lastCaptureTrace>=1000){lastCaptureTrace=now;StreamTrace.Write($"host capture={cost}ms bytes={data[0].Jpeg.Length} pending={pendingFrames} state={WindowState}");}
-            idleCaptures=0;
-            lastFrameAt = Environment.TickCount64;
-            if (s.BinaryFrames)
-            {
-                if (frameSentAt.Count == 0) lastAckAt = lastFrameAt;
-                int bytes=data.Sum(f=>f.Jpeg.Length);frameSizes.Enqueue(bytes);queuedBytes+=bytes;
-                frameSentAt.Enqueue(lastFrameAt); pendingFrames = frameSentAt.Count;
-                long sendStart=Environment.TickCount64;
-                await Task.Run(async () => {
-                    if(s.StreamV2)await s.SendPatchAsync(data[0],false);
-                    else await s.SendFrameAsync(data[0].Jpeg);
-                });
-                long sendMs=Environment.TickCount64-sendStart;
-                if(sendMs>200)StreamTrace.Write($"host slow send={sendMs}ms bytes={bytes}");
-            }
-            else await SafeSend(new Packet("frame", Image: Convert.ToBase64String(data[0].Jpeg)));
-        } catch(Exception ex) { if (session == s) { StreamTrace.Write("host capture error "+ex.GetType().Name); End("Σφάλμα μετάδοσης: "+ex.Message); } }
-        finally { if(session==s)capturing = false; }
-    }
-
     async Task Pointer(MouseEventArgs e, string type)
     {
         if (!CanControl || screen.Image == null || (session?.MultiMonitor==true&&presentedMonitorEpoch!=requestedMonitorEpoch)) return;
@@ -1485,14 +1314,12 @@ internal sealed class RemoteForm : Form
     {
         var s = session; session = null; accepted = false; listening=false;
         timer.Stop(); clipboardTimer.Stop(); clipboardBridge?.Dispose(); clipboardBridge=null;
-        keyboardSend=Task.CompletedTask; capturing=false;
+        keyboardSend=Task.CompletedTask;
         SetMonitorButtons([]);displayedCursor=-1;screen.Cursor=Cursors.Default;
         lock(inputGate){inputSession=null;ReleaseInput();}
         if(s!=null)disconnecting=Task.WhenAll(disconnecting,s.CloseGracefullyAsync());
         latestDesktop?.Dispose(); latestDesktop=null;
-        HideAccessNotice(); pendingFrames = 0; frameSentAt.Clear();
-        var capture = fastCapture; fastCapture = null;
-        if(capture != null) _ = Task.Run(capture.Dispose);
+        HideAccessNotice();
         if (fullscreen) ToggleFullscreen();
         if (s is {Host:false} && WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
         Text = "FlameSupport"; TopMost = false; listening = false;

@@ -1,5 +1,4 @@
 using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 
 internal static class StreamChecks {
 [STAThread] public static void Main(){
@@ -32,16 +31,11 @@ using(var buffer=new NativeDesktopBuffer(64,48)){
     buffer.Image.SetPixel(63,47,Color.Blue);
     var raw=buffer.Pixels;
     Check(raw.Length==64*48*4&&raw[2]==255&&raw[0]==0&&raw[^4]==255&&raw[^2]==0,"native DIB shared top-down pixels");
-    byte[] jpegNative=FastCapture.Encode(buffer.Image,85,true);
-    using var jpegStream=new MemoryStream(jpegNative);
-    using var decoded=Image.FromStream(jpegStream);
-    Check(decoded.Width==64&&decoded.Height==48,"native DIB JPEG encoding");
 }
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),0)==new Rectangle(0,119,1000,562),"fit geometry");
 Check(ViewerBox.ImageBounds(new Size(1920,1080),new Size(1920,1080),1)==new Rectangle(0,0,1920,1080),"native image geometry");
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),2)==new Rectangle(0,0,1000,800),"stretch geometry");
 Check(ViewerBox.RemotePoint(new Point(500,400),new Rectangle(0,0,1000,800))==new Point(5000,5000),"stretch pointer coordinates");
-Check(FastCapture.ParallelRegions(3,200000,4)&&!FastCapture.ParallelRegions(1,200000,4)&&!FastCapture.ParallelRegions(3,10000,4),"bounded parallel patch encoding");
 Check(AccessSettings.ParseIds("123 456 789\n987-654-321\n123456789",null).SequenceEqual(new[]{"123456789","987654321"}),"multiple allowed IDs");
 try{AccessSettings.ParseIds("123456789","123456789");throw new Exception("self allowed");}catch(ArgumentException){}
 Check(AccessSettings.TryRead(new AccessSettings("123456789","key","abcdefghijkl"),out var migrated)&&migrated.Count==1&&migrated["123456789"]=="key","legacy pinned peer migration");
@@ -95,23 +89,16 @@ Check(RemoteForm.TrayState(false,true,false,true,false)=="Ενεργή εξερ�
 Check(RemoteForm.TrayState(false,false,false,true,true)=="Διαθέσιμο για σύνδεση","tray returns to idle after disconnect");
 Check(RemoteForm.TrayState(false,false,true,true,false)=="Πρόσβαση σε παύση","tray paused status");
 Check(RemoteForm.TrayState(false,false,false,false,false)=="Πρόσβαση απενεργοποιημένη","tray disabled status");
-Check(FastCapture.ParallelDegree(8)==4&&FastCapture.ParallelDegree(2)==1,"bounded CPU parallelism");
-var big=new Rectangle(16,32,1600,912);
-var bands=FastCapture.SplitLargePatch([big],8);
-Check(bands.Count==4&&bands.Sum(r=>r.Width*r.Height)==big.Width*big.Height&&bands.All(r=>big.Contains(r))&&bands.Zip(bands.Skip(1)).All(pair=>pair.First.Bottom==pair.Second.Top),"large patch bands cover exactly the original region");
-Check(FastCapture.SplitLargePatch([new Rectangle(0,0,64,64)],8).Count==1,"small patch unchanged");
 var fullHd=new Size(1920,1080);
 var balancedSize=new Size(1600,900);
 var speedSize=new Size(1280,720);
 Size[] profileSizes=[balancedSize,speedSize,balancedSize,fullHd];
 Check(Enumerable.Range(0,profileSizes.Length).All(mode=>Enumerable.Range(0,3).All(level=>{
     var expected=profileSizes[mode];
-    var jpegProfile=StreamProfile.SelectV3(mode,level,fullHd);
     var avc=VideoSpec.Select(mode,level,450,fullHd);
     int expectedFps=mode==3?30:60;
-    return new Size(jpegProfile.Width,jpegProfile.Height)==expected&&jpegProfile.Interval==1000/expectedFps
-        &&new Size(avc.Width,avc.Height)==expected&&avc.Fps==expectedFps;
-})), "Speed, Balanced and Auto target 60 FPS; Detail keeps 1080p at 30 FPS on both codecs");
+    return new Size(avc.Width,avc.Height)==expected&&avc.Fps==expectedFps;
+})), "Speed, Balanced and Auto target 60 FPS; Detail keeps 1080p at 30 FPS");
 var smallDisplay=new Size(1024,576);
 Check(VirtualDesktop.ForMode(1,new Size(3840,2160))==speedSize
     &&VirtualDesktop.ForMode(2,new Size(3840,2160))==balancedSize
@@ -167,8 +154,6 @@ var autoLow=VideoSpec.Select(0,0,0);
 var autoHigh=VideoSpec.Select(0,2,0);
 Check(autoLow.Bitrate<autoHigh.Bitrate&&(autoLow with {Bitrate=autoHigh.Bitrate})==autoHigh,
     "Auto changes bitrate without changing canvas or encoder tuning");
-Check(StreamProfile.SelectV3(1,1).Quality==82&&StreamProfile.SelectV3(2,1).Quality==90&&StreamProfile.SelectV3(3,1).Quality==95,
-    "JPEG profiles preserve the improved compression quality");
 var videoPacket=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2);
 Check(VideoWire.Read(videoPacket)==(new Size(1280,720),2),"H264 packet dimensions and generation");
 var moreVideo=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2,true);
@@ -186,7 +171,7 @@ Check(!waitForProbe.IsCompleted,"pending H264 probe gets a chance to finish");
 slowProbe.SetResult(true);
 Check(waitForProbe.GetAwaiter().GetResult(),"probe completing during authentication selects H264");
 Check(!MfVideo.WaitForProbeAsync(Task.FromResult(false),TimeSpan.Zero,CancellationToken.None).GetAwaiter().GetResult(),
-    "unavailable H264 leaves JPEG negotiable");
+    "unavailable H264 is reported to the handshake");
 var stalledProbe=new TaskCompletionSource<bool>();
 Check(!MfVideo.WaitForProbeAsync(stalledProbe.Task,TimeSpan.Zero,CancellationToken.None).GetAwaiter().GetResult(),
     "stalled H264 probe does not block authentication");
@@ -204,40 +189,17 @@ if(h264Available||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         "Media Foundation H264 Balanced 900p30 retry roundtrip");
     Check(Task.Run(()=>MfVideo.Probe(videoDetail)).GetAwaiter().GetResult(),
         "Media Foundation H264 Detail 1080p30 roundtrip");
-}else Console.WriteLine("SKIP Media Foundation H264 unavailable; JPEG fallback remains active");
+}else Console.WriteLine("SKIP Media Foundation H264 unavailable on this machine");
 using(var ready=new LatestDesktopFrame()){
     int signals=0;ready.FrameAvailable=()=>signals++;
     ready.Publish(new Bitmap(2,2),1);
     ready.Publish(new Bitmap(3,3),2);
     var newestReady=ready.Take()!.Value;using(newestReady.Image)Check(signals==2&&newestReady.Image.Width==3,"immediate presentation signal keeps latest frame");
 }
-const int w=641,h=359;
-var old=new byte[w*h*4];var next=new byte[old.Length];
-Check(FastCapture.Changes(next,old,w,h,true,true).Count==0,"idle skips encoding");
-Check(FastCapture.Changes(next,old,w,h,false,true).Single()==new Rectangle(0,0,w,h),"quality change refreshes full image");
-next[0]=next[^1]=1;
-var sparse=FastCapture.Changes(next,old,w,h,true,true);
-Check(sparse.Count==2 && sparse.Any(r=>r.Contains(0,0)) && sparse.Any(r=>r.Contains(w-1,h-1)),"distant changes and partial edge tiles");
-Check(FastCapture.Changes(next,old,w,h,true,false).Count==1,"legacy single patch");
-var random=new Random(42);
-for(int i=0;i<80;i++){
-    Array.Clear(next);
-    var points=Enumerable.Range(0,i+1).Select(_=>new Point(random.Next(w),random.Next(h))).ToList();
-    foreach(var pt in points)next[4*(pt.Y*w+pt.X)]=1;
-    var changes=FastCapture.Changes(next,old,w,h,true,true);
-    if(changes.Count>12||points.Any(pt=>!changes.Any(r=>r.Contains(pt))))throw new Exception("lost change");
-}
-Check(Enumerable.Range(0,4).All(mode=>new[]{true,false}.All(modern=>{
-    var jpegProfile=StreamProfile.Select(mode,1,modern);
-    return jpegProfile.Width==1280&&jpegProfile.Height==720;
-})), "legacy JPEG presets keep the same virtual canvas");
-using var image=new Bitmap(1920,1080,PixelFormat.Format32bppRgb);
-var bits=image.LockBits(new Rectangle(0,0,image.Width,image.Height),ImageLockMode.WriteOnly,image.PixelFormat);
-try{var raw=new byte[bits.Stride*image.Height];random.NextBytes(raw);Marshal.Copy(raw,0,bits.Scan0,raw.Length);}
-finally{image.UnlockBits(bits);}
-var jpeg=FastCapture.Encode(image,91,true);
-Check(jpeg.Length>490000,"large JPEG retained");
-var packet=new byte[jpeg.Length+1];packet[0]=0xF1;jpeg.CopyTo(packet,1);
+var largeVideoPayload=new byte[600_000];
+new Random(42).NextBytes(largeVideoPayload);
+largeVideoPayload[0]=0;largeVideoPayload[1]=0;largeVideoPayload[2]=0;largeVideoPayload[3]=1;largeVideoPayload[4]=0x65;
+var packet=VideoWire.Pack(largeVideoPayload,fullHd,3);
 using var assembler=new ImageParts();
 byte[]? received=null;
 foreach(var part in ImageParts.Split(packet)){
@@ -245,23 +207,8 @@ foreach(var part in ImageParts.Split(packet)){
     received=assembler.Add(part);
 }
 Check(received!=null&&packet.SequenceEqual(received),"exact reassembly");
-using(var detailCanvas=new DesktopCanvas()){
-    var decodedDetail=detailCanvas.Apply(packet,true)??throw new InvalidOperationException("Detail JPEG failed to decode.");
-    using var detailImage=decodedDetail.Image;
-    Check(detailImage.Size==fullHd,"viewer accepts a full 1080p JPEG frame");
-}
-Check(FastCapture.Encode(image,70,false).Length<=350000,"legacy fallback compression");
-Check(FastCapture.Encode(image,84,true,260000).Length<=260000,"single-message JPEG budget");
-Check(FastCapture.RegionBudget(260000,100,200)==130000,"dirty area budget");
-Check(FastCapture.RegionBudget(260000,1,10000)==12000,"small patch budget floor");
-Check(FastCapture.NextQuality(84,800000,260000)==48,"large JPEG skips repeated small quality steps");
-Check(FastCapture.InitialQuality(88,260000,64,240000,260000)==64,"reuse successful compression quality");
-Check(FastCapture.InitialQuality(88,260000,64,100000,260000)==88,"recover quality on simpler content");
-var congested=StreamProfile.SelectV3(2,1);
-Check(congested.CongestionBudget(450)<congested.ByteBudget&&congested.CongestionBudget(50)==congested.ByteBudget,"adaptive byte budget");
-Check(StreamProfile.NeedsRefresh(5000,0)&&!StreamProfile.NeedsRefresh(5999,5000)&&StreamProfile.NeedsRefresh(6000,5000),"periodic independent refresh");
-Check(StreamProfile.Select(2,1,true).Quality>StreamProfile.Select(1,1,true).Quality,"JPEG quality profiles keep their focus");
-Check(StreamProfile.SelectV3(0,2).Interval<=33,"fast auto capture interval");
+Check(!VideoWire.IsVideo(0xF1)&&!VideoWire.IsVideo(0xF2)&&!VideoWire.IsVideo(0xF3),
+    "legacy JPEG markers are rejected by the H264 stream");
 var flow=new DesktopFrameWindow();
 for(int i=0;i<4;i++)flow.Add(1000+i,100000);
 Check(!flow.CanCapture&&flow.Pending==4,"bounded frame window");

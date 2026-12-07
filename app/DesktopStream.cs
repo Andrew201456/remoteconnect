@@ -12,7 +12,6 @@ internal sealed class LatestDesktopFrame : IDisposable
     bool closed;
     internal int TakeReplacedCount()=>Interlocked.Exchange(ref replaced,0);
     internal Action? FrameAvailable;
-    internal volatile bool VideoActive;
     CursorSnapshot? cursor;
     internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
     internal void SetCursor(int kind,int epoch)=>Volatile.Write(ref cursor,new CursorSnapshot(kind,epoch));
@@ -158,7 +157,7 @@ internal static class DesktopStream
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
         var flow=new DesktopFrameWindow();
-        int mode=initialMode,videoEnabled=s.VideoH264?1:0,videoRestart=0;
+        int mode=initialMode,videoRestart=0;
         var selection=new MonitorSelection(0,0);
         if(s.MultiMonitor)await s.SendAsync(new Packet("monitors",Monitors:displays.Select((r,i)=>new MonitorInfo(i,r.Width,r.Height)).ToArray())).ConfigureAwait(false);
         async Task Read()
@@ -186,9 +185,9 @@ internal static class DesktopStream
                         lastLog=now;
                         StreamTrace.Write($"pipeline host ack count={acknowledgments.Count} ack_rtt_ms={acknowledgments.Take()} pending={flow.Pending}");
                     }
-                }else if(packet.Type=="videoFallback"&&s.VideoH264){
-                    if(packet.Quality!=VideoWire.RetryFps)Interlocked.Exchange(ref videoEnabled,0);
-                    else if(!requestedVideoRestart){
+                }else if(packet.Type=="videoFallback"){
+                    if(packet.Quality!=VideoWire.RetryFps)throw new IOException("Το άλλο PC δεν μπόρεσε να αποκωδικοποιήσει το H.264.");
+                    if(!requestedVideoRestart){
                         requestedVideoRestart=true;
                         Interlocked.Exchange(ref videoRestart,1);
                     }
@@ -209,13 +208,11 @@ internal static class DesktopStream
         }
         async Task Send()
         {
-            using var capture=new FastCapture();
             using var video=new MfDesktopCapture();
-            bool usedVideo=false;
             var pacer=new CapturePacer();
             using var captureWait=new CaptureWait(token);
             bool videoAt60=true;
-            long lastFrame=0,lastKeyframe=0,lastAdapt=Environment.TickCount64;
+            long lastAdapt=Environment.TickCount64;
             long reportAt=lastAdapt;
             long sentBytes=0;
             TimingSamples setup=default,copy=default,prepare=default,encode=default,queue=default,send=default;
@@ -242,30 +239,23 @@ internal static class DesktopStream
                     }
                 }
                 int selected=Volatile.Read(ref mode);
-                if(selected!=previousMode){previousMode=selected;adaptive=1;lastFrame=0;}
+                if(selected!=previousMode){previousMode=selected;adaptive=1;}
                 if(selected==0&&now-lastAdapt>=1800&&flow.Delay>0){
                     if(flow.Delay>260||cost>75)adaptive=Math.Max(0,adaptive-1);
                     else if(flow.Delay<160&&cost<45)adaptive=Math.Min(2,adaptive+1);
                     lastAdapt=now;
                 }
-                bool useVideo=Volatile.Read(ref videoEnabled)!=0;
-                if(usedVideo&&!useVideo){video.Reset();lastFrame=0;}
-                usedVideo=useVideo;
-                if(useVideo&&Interlocked.Exchange(ref videoRestart,0)!=0){
+                if(Interlocked.Exchange(ref videoRestart,0)!=0){
                     StreamTrace.Write("H264 host retry at 30 FPS requested by viewer");
                     videoAt60=false;
-                    video.Reset();lastFrame=0;
+                    video.Reset();
                 }
                 var current=Volatile.Read(ref selection);
                 Rectangle desktop=displays[current.Index];
-                var profile=StreamProfile.SelectV3(selected,adaptive,desktop.Size);
-                profile=profile with {ByteBudget=profile.CongestionBudget(flow.Delay)};
-                var videoSpec=useVideo?VideoSpec.Select(selected,adaptive,flow.Delay,desktop.Size):default;
-                if(useVideo&&!videoAt60)videoSpec=videoSpec with {Fps=30};
-                int maximum=useVideo?videoSpec.Fps:CapturePacer.MaxFps(selected);
-                int fps=pacer.TargetFps(maximum,now,flow.Delay,cost);
+                var videoSpec=VideoSpec.Select(selected,adaptive,flow.Delay,desktop.Size);
+                if(!videoAt60)videoSpec=videoSpec with {Fps=VideoWire.RetryFps};
+                int fps=pacer.TargetFps(videoSpec.Fps,now,flow.Delay,cost);
                 long period=(Stopwatch.Frequency+fps-1)/fps;
-                if(!useVideo)period=Math.Max(period,(long)profile.Interval*Stopwatch.Frequency/1000);
                 if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})){
                     await captureWait.WaitAsync().ConfigureAwait(false);continue;
                 }
@@ -274,51 +264,49 @@ internal static class DesktopStream
                     await captureWait.WaitAsync(pacer.Remaining(captureStarted)).ConfigureAwait(false);continue;
                 }
                 bool switched=current.Epoch!=sentEpoch;
-                bool keyframe=switched||lastFrame==0||now-lastKeyframe>=5000;
-                List<CapturedFrame>? frames=null;
-                if(useVideo){
-                    try{
-                        frames=video.Capture(desktop,videoSpec,current.Epoch);
-                    }catch(Exception ex) when(videoSpec.Fps>30){
-                        StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
-                        videoAt60=false;
-                        video.Reset();lastFrame=0;
-                        continue;
-                    }catch(Exception ex){
-                        StreamTrace.Write("H264 capture fallback: "+ex.GetType().Name+" "+ex.Message);
-                        Interlocked.Exchange(ref videoEnabled,0);usedVideo=false;useVideo=false;
-                        video.Reset();lastFrame=0;keyframe=true;
+                List<VideoFrame>? frames;
+                try{
+                    frames=video.Capture(desktop,videoSpec,current.Epoch);
+                }catch(Exception ex) when(videoSpec.Fps>VideoWire.RetryFps){
+                    StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
+                    videoAt60=false;
+                    video.Reset();
+                    continue;
+                }catch(Exception ex){
+                    StreamTrace.Write("H264 capture failed: "+ex.GetType().Name+" "+ex.Message);
+                    try {
+                        await s.SendAsync(new Packet("videoError")).WaitAsync(TimeSpan.FromSeconds(1),token).ConfigureAwait(false);
+                    }catch(Exception sendError){
+                        StreamTrace.Write("H264 error notification: "+sendError.GetType().Name);
                     }
+                    throw new IOException("Αποτυχία κωδικοποίησης H.264 σε αυτό το PC.",ex);
                 }
-                if(!useVideo)frames=capture.Capture(desktop,profile,s.StreamV4,true,keyframe||(!s.StreamV4&&StreamProfile.NeedsRefresh(now,lastFrame)));
                 cost=(int)Math.Min(500,Stopwatch.GetElapsedTime(captureStarted).TotalMilliseconds);
                 if(frames==null)continue;
                 token.ThrowIfCancellationRequested();
-                var timing=useVideo?video.Timing:capture.Timing;
+                var timing=video.Timing;
                 long readyAt=Stopwatch.GetTimestamp();
                 // At most one prepared batch plus the batch being written to the socket.
                 // All batches are sent in capture order, so patch dependencies stay intact.
                 if(outgoing!=null)await outgoing.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 while(!flow.CanCapture){if(flow.Expired(Environment.TickCount64))throw new IOException("Frame acknowledgment timeout.");await captureWait.WaitAsync().ConfigureAwait(false);}
-                int size=frames.Sum(f=>f.Jpeg.Length);lastFrame=Environment.TickCount64;
-                if(frames[0].Full)lastKeyframe=lastFrame;
+                int size=frames.Sum(f=>f.Bytes.Length);
                 long sendStarted=Stopwatch.GetTimestamp();
-                flow.Add(lastFrame,size,sendStarted);
+                flow.Add(Environment.TickCount64,size,sendStarted);
                 sentEpoch=current.Epoch;
                 outgoing=Transmit(frames,size,timing,readyAt,sendStarted,switched,current);
             }
             if(outgoing!=null)await outgoing.ConfigureAwait(false);
             if(cursorOutgoing!=null)await cursorOutgoing.ConfigureAwait(false);
-            async Task Transmit(List<CapturedFrame> frames,int size,CaptureTiming timing,long readyAt,long started,
+            async Task Transmit(List<VideoFrame> frames,int size,CaptureTiming timing,long readyAt,long started,
                 bool switched,MonitorSelection current)
             {
                 if(switched&&s.MultiMonitor)await s.SendAsync(new Packet("monitorChanged",Monitor:current.Index,MonitorEpoch:current.Epoch)).ConfigureAwait(false);
                 for(int i=0;i<frames.Count;i++)
-                    await s.SendPatchAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
+                    await s.SendVideoAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
                 double sendMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                string codec=frames[0].VideoGeneration>0?"h264-mf-sync":"jpeg";
-                string backend=$"{timing.Backend}/{codec}";
+                string backend=$"{timing.Backend}/h264-mf-sync";
                 if(lastBackend!=null&&backend!=lastBackend)Report(Environment.TickCount64);
                 lastBackend=backend;
                 setup.Add(timing.SetupMs);
@@ -356,9 +344,8 @@ internal static class DesktopStream
     internal static async Task RunViewerAsync(Session s,LatestDesktopFrame slot,Func<string,Task> clipboard,Func<MonitorInfo[],Task> monitors)
     {
         using var parts=new ImageParts();
-        using var canvas=new DesktopCanvas();
         using var video=new MfVideoDecoder();
-        bool videoFailed=false,retriedVideo=false;
+        bool retriedVideo=false;
         int missingVideo=0,rejectedGeneration=-1;
         using var clip=new ClipboardWire();
         long lastLog=Environment.TickCount64;
@@ -369,7 +356,7 @@ internal static class DesktopStream
         using var cpu=new StreamCpuMeter();
         cpu.Sample();
         Task? pendingAck=null;
-        bool expectFull=false,listed=false;
+        bool listed=false;
         StreamTrace.Write("v3 background viewer started");
         while(!s.Token.IsCancellationRequested){
             if(pendingAck is {IsCompleted:true}){await pendingAck.ConfigureAwait(false);pendingAck=null;}
@@ -383,14 +370,15 @@ internal static class DesktopStream
                 var text=clip.Add(data);if(text!=null)await clipboard(text).ConfigureAwait(false);
                 continue;
             }
-            if(data[0]==(byte)'{'&&(s.MultiMonitor||s.CursorSync)){
+            if(data[0]==(byte)'{'){
                 var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(data)??throw new InvalidDataException();
+                if(packet.Type=="videoError")throw new IOException("Αποτυχία κωδικοποίησης H.264 στο άλλο PC.");
                 if(packet.Type=="cursor"&&s.CursorSync&&RemoteCursor.Valid(packet.CursorKind)){
                     slot.SetCursor(packet.CursorKind,packet.MonitorEpoch);
                 }else if(packet.Type=="monitors"&&s.MultiMonitor&&!listed&&MonitorInfo.Valid(packet.Monitors)){
                     listed=true;await monitors(packet.Monitors!).ConfigureAwait(false);
                 }else if(packet.Type=="monitorChanged"&&s.MultiMonitor&&listed&&packet.MonitorEpoch>=epoch){
-                    epoch=packet.MonitorEpoch;expectFull=true;
+                    epoch=packet.MonitorEpoch;
                 }else throw new InvalidDataException("Invalid monitor control.");
                 continue;
             }
@@ -401,42 +389,27 @@ internal static class DesktopStream
                     continue;
                 }
             }
-            if(expectFull&&data[0]!=0xF1&&!(s.VideoH264&&VideoWire.IsVideo(data[0])))throw new InvalidDataException("Monitor switch requires full frame.");
-            expectFull=false;
+            if(!VideoWire.IsVideo(data[0]))throw new InvalidDataException("Το άλλο PC δεν στέλνει H.264. Ενημέρωσε το FlameSupport και στα δύο PC.");
             long decodeStarted=Stopwatch.GetTimestamp();
             batchReceiveMs+=Stopwatch.GetElapsedTime(receivedAt,decodeStarted).TotalMilliseconds;
-            if(VideoWire.IsVideo(data[0])){
-                if(!s.VideoH264)throw new InvalidDataException("Video not negotiated.");
-                if(!videoFailed){
-                    int generation=0;
-                    try{
-                        generation=VideoWire.Read(data).Generation;
-                        if(generation!=rejectedGeneration){
-                            var image=video.Decode(data);
-                            batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
-                            if(image!=null){missingVideo=0;slot.VideoActive=true;slot.Publish(image,data.Length,epoch);}
-                            else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");
-                        }
-                    }catch(Exception ex){
-                        slot.VideoActive=false;video.Dispose();
-                        bool retry=!retriedVideo&&generation>0;
-                        retriedVideo=true;
-                        videoFailed=!retry;
-                        rejectedGeneration=generation;
-                        missingVideo=0;
-                        StreamTrace.Write($"H264 viewer {(retry?"retry at 30 FPS":"fallback")}: {ex.GetType().Name} {ex.Message}");
-                        // Older hosts treat the same request as ordinary JPEG fallback.
-                        await s.SendAsync(new Packet("videoFallback",Quality:retry?VideoWire.RetryFps:0)).ConfigureAwait(false);
-                    }
+            int generation=VideoWire.Read(data).Generation;
+            if(generation!=rejectedGeneration){
+                try{
+                    var image=video.Decode(data);
+                    batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
+                    if(image!=null){missingVideo=0;slot.Publish(image,data.Length,epoch);}
+                    else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");
+                }catch(Exception ex){
+                    StreamTrace.Write($"H264 viewer {(retriedVideo?"failed":"retry at 30 FPS")}: {ex.GetType().Name} {ex.Message}");
+                    if(retriedVideo)throw new IOException("Αποτυχία αποκωδικοποίησης H.264 σε αυτό το PC.",ex);
+                    retriedVideo=true;
+                    rejectedGeneration=generation;
+                    missingVideo=0;
+                    video.Dispose();
+                    await s.SendAsync(new Packet("videoFallback",Quality:VideoWire.RetryFps)).ConfigureAwait(false);
                 }
-                // One ACK per ordered batch, even when an encoder outputs several access units.
-                if(data[0]==VideoWire.MoreMarker)continue;
-            }else{
-                var frame=canvas.Apply(data,s.StreamV4);
-                batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
-                if(frame==null)continue;
-                slot.VideoActive=false;slot.Publish(frame.Value.Image,frame.Value.Bytes,epoch);
             }
+            if(data[0]==VideoWire.MoreMarker)continue;
             // ACK is sent even if the viewer window is minimized or not repainting.
             if(pendingAck!=null)await pendingAck.ConfigureAwait(false);
             pendingAck=s.SendAsync(new Packet("frameAck"));
@@ -447,7 +420,7 @@ internal static class DesktopStream
             lastArrival=receivedAt;
             long now=Environment.TickCount64;
             if(now-lastLog>=1000){
-                StreamTrace.Write($"pipeline viewer codec={(VideoWire.IsVideo(data[0])?"h264":"jpeg")} count={receive.Count} window_ms={now-lastLog} "+
+                StreamTrace.Write($"pipeline viewer codec=h264 count={receive.Count} window_ms={now-lastLog} "+
                     $"receive_ms={receive.Take()} decode_ms={decode.Take()} arrival_gap_ms={arrivalGap.Take()} "+
                     $"replaced_frames={slot.TakeReplacedCount()} process_cpu_pct={cpu.Sample()}");
                 lastLog=now;
@@ -455,42 +428,6 @@ internal static class DesktopStream
         }
         if(pendingAck!=null)await pendingAck.ConfigureAwait(false);
     }
-}
-
-internal sealed class DesktopCanvas : IDisposable
-{
-    Bitmap? canvas;
-    int batchBytes;
-    internal (Bitmap Image,int Bytes)? Apply(byte[] data,bool patches)
-    {
-        if(data.Length<2)throw new InvalidDataException();
-        if(data[0]==0xF1){
-            using var stream=new MemoryStream(data,1,data.Length-1,false);
-            using var source=Image.FromStream(stream,false,true);
-            if(source.Width<1||source.Height<1||source.Width>1920||source.Height>1200)throw new InvalidDataException("Invalid desktop size.");
-            var next=new Bitmap(source);
-            if(!patches)return (next,data.Length);
-            canvas?.Dispose();canvas=next;batchBytes=0;
-            return ((Bitmap)canvas.Clone(),data.Length);
-        }
-        if(!patches||canvas==null||data.Length<10||data[0] is not (0xF2 or 0xF3))throw new InvalidDataException("Unexpected desktop frame.");
-        int x=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(1));
-        int y=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(3));
-        int w=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(5));
-        int h=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(7));
-        if(w<1||h<1||x+w>canvas.Width||y+h>canvas.Height)throw new InvalidDataException("Invalid patch.");
-        using(var stream=new MemoryStream(data,9,data.Length-9,false))
-        using(var source=Image.FromStream(stream,false,true)){
-            if(source.Width!=w||source.Height!=h)throw new InvalidDataException("Invalid patch size.");
-            using var g=Graphics.FromImage(canvas);g.DrawImageUnscaled(source,x,y);
-        }
-        batchBytes+=data.Length;
-        if(batchBytes>8*1024*1024)throw new InvalidDataException("Patch batch too large.");
-        if(data[0]==0xF3)return null;
-        int bytes=batchBytes;batchBytes=0;
-        return ((Bitmap)canvas.Clone(),bytes);
-    }
-    public void Dispose(){canvas?.Dispose();canvas=null;}
 }
 
 internal sealed record MonitorSelection(int Index,int Epoch);

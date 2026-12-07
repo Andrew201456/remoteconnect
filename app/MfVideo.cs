@@ -4,6 +4,8 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using SharpMediaFoundationInterop.Transforms.H264;
 
+internal sealed record VideoFrame(byte[] Bytes,Size Size,int Generation);
+
 internal enum EncoderTuning { Default, Balanced, Speed }
 
 internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitrate,EncoderTuning Tuning=EncoderTuning.Default)
@@ -226,7 +228,7 @@ internal sealed class MfDesktopCapture:IDisposable
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
 
-    internal List<CapturedFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch)
+    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch)
     {
         long started=Stopwatch.GetTimestamp();
         var frameSize=new Size(requested.Width,requested.Height);
@@ -269,11 +271,11 @@ internal sealed class MfDesktopCapture:IDisposable
         if(!encoder!.ProcessInput(nv12!,timestamp))throw new IOException("H264 input rejected.");
         lastEncode=now;
         (current,previous)=(previous,current);
-        var frames=new List<CapturedFrame>(2);
+        var frames=new List<VideoFrame>(2);
         var bytes=output!;
         for(int i=0;i<4&&encoder.ProcessOutput(ref bytes,out uint count);i++){
             if(count<5)continue;
-            frames.Add(new CapturedFrame(bytes.AsSpan(0,(int)count).ToArray(),new Rectangle(Point.Empty,size),true,generation));
+            frames.Add(new VideoFrame(bytes.AsSpan(0,(int)count).ToArray(),size,generation));
         }
         output=bytes;
         if(frames.Count==0){

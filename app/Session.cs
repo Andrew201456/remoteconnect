@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 
 internal sealed record Packet(string Type, string? PublicKey = null, string? Challenge = null,
-    string? Signature = null, string? EphemeralKey = null, string? Image = null, int X = 0, int Y = 0,
+    string? Signature = null, string? EphemeralKey = null, int X = 0, int Y = 0,
     int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0, bool StreamV3 = false, bool StreamV4 = false, bool ClipboardText = false, bool MultiMonitor = false, int Monitor = 0, int MonitorEpoch = 0, MonitorInfo[]? Monitors = null, bool CursorSync = false, int CursorKind = 0, bool VideoH264 = false);
 
 internal sealed class Identity : IDisposable
@@ -107,33 +107,10 @@ internal sealed class Session : IDisposable
         if(!Authenticated||!ClipboardText)throw new InvalidOperationException();
         foreach(var part in ClipboardWire.Split(text))await SendPayloadAsync(part).ConfigureAwait(false);
     }
-    public Task SendFrameAsync(byte[] jpeg)
+    public Task SendVideoAsync(VideoFrame frame,bool more)
     {
-        var payload = new byte[jpeg.Length + 1];
-        payload[0] = 0xF1;
-        jpeg.CopyTo(payload, 1);
-        return SendPayloadAsync(payload);
-    }
-    public Task SendPatchAsync(CapturedFrame frame,bool more)
-    {
-        if(frame.VideoGeneration>0){
-            if(!VideoH264)throw new InvalidOperationException("Video not negotiated.");
-            return SendImageAsync(VideoWire.Pack(frame.Jpeg,frame.Region.Size,frame.VideoGeneration,more));
-        }
-        if (frame.Full) {
-            if(!StreamV2)return SendFrameAsync(frame.Jpeg);
-            var full=new byte[frame.Jpeg.Length+1];full[0]=0xF1;frame.Jpeg.CopyTo(full,1);
-            return SendImageAsync(full);
-        }
-        var r = frame.Region;
-        var payload = new byte[9 + frame.Jpeg.Length];
-        payload[0] = more ? (byte)0xF3 : (byte)0xF2;
-        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(1), (ushort)r.X);
-        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(3), (ushort)r.Y);
-        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(5), (ushort)r.Width);
-        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(7), (ushort)r.Height);
-        frame.Jpeg.CopyTo(payload, 9);
-        return SendImageAsync(payload);
+        if(!VideoH264||!Authenticated)throw new InvalidOperationException("Video not negotiated.");
+        return SendImageAsync(VideoWire.Pack(frame.Bytes,frame.Size,frame.Generation,more));
     }
     async Task SendImageAsync(byte[] payload)
     {

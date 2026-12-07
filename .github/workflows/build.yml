@@ -1,7 +1,7 @@
 name: Build FlameSupport Windows installer
 on:
   push:
-    branches: [main]
+    branches: [main, codex/avc-444]
     paths:
       - 'app/**'
       - 'installer/**'
