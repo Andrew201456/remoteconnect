@@ -10,13 +10,13 @@ internal readonly record struct StreamProfile(int Width,int Height,int Quality,i
     };
     internal static bool NeedsRefresh(long now,long lastFrameAt) => lastFrameAt==0 || now-lastFrameAt>=1000;
     internal static StreamProfile SelectV3(int mode,int adaptiveLevel) => mode switch {
-        1 => new(VirtualDesktop.Width,VirtualDesktop.Height,75,33,125000),
-        2 => new(VirtualDesktop.Width,VirtualDesktop.Height,84,33,200000),
-        3 => new(VirtualDesktop.Width,VirtualDesktop.Height,91,33,320000),
+        1 => new(VirtualDesktop.Width,VirtualDesktop.Height,82,33,150000),
+        2 => new(VirtualDesktop.Width,VirtualDesktop.Height,90,33,240000),
+        3 => new(VirtualDesktop.Width,VirtualDesktop.Height,94,33,320000),
         _ => adaptiveLevel switch {
-            0 => new(VirtualDesktop.Width,VirtualDesktop.Height,74,33,130000),
-            2 => new(VirtualDesktop.Width,VirtualDesktop.Height,86,33,260000),
-            _ => new(VirtualDesktop.Width,VirtualDesktop.Height,82,33,200000)
+            0 => new(VirtualDesktop.Width,VirtualDesktop.Height,80,33,150000),
+            2 => new(VirtualDesktop.Width,VirtualDesktop.Height,92,33,270000),
+            _ => new(VirtualDesktop.Width,VirtualDesktop.Height,88,33,215000)
         }
     };
     public static StreamProfile Select(int mode,int adaptiveLevel,bool modern) =>

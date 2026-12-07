@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 
 internal static class Theme
@@ -79,7 +80,12 @@ internal sealed class Surface : TableLayoutPanel
 internal sealed class ActionButton : Button
 {
     internal bool Quiet;
+    const int HoverDurationMs=130;
     bool pressed;
+    System.Windows.Forms.Timer? hoverTimer;
+    float hoverAmount,hoverFrom,hoverTo;
+    long hoverStarted;
+    internal float HoverAmount=>hoverAmount;
 
     internal ActionButton()
     {
@@ -93,8 +99,71 @@ internal sealed class ActionButton : Button
         MinimumSize=new Size(0,34);
     }
 
-    protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);Invalidate();}
-    protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);Invalidate();}
+    protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);SetHover(Enabled);}
+    protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);SetHover(false);}
+
+    protected override void OnEnabledChanged(EventArgs e)
+    {
+        base.OnEnabledChanged(e);
+        if(!Enabled)ResetHover();
+        Invalidate();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if(!Visible)ResetHover();
+    }
+
+    void SetHover(bool isHovered)
+    {
+        float target=isHovered?1:0;
+        if(target==hoverTo)return;
+        if(hoverTimer?.Enabled==true)AdvanceHover();
+        hoverFrom=hoverAmount;
+        hoverTo=target;
+        hoverStarted=Stopwatch.GetTimestamp();
+        if(SystemInformation.HighContrast){
+            hoverAmount=target;
+            Invalidate();
+            return;
+        }
+
+        if(hoverTimer==null){
+            hoverTimer=new System.Windows.Forms.Timer{Interval=15};
+            hoverTimer.Tick+=(_,_)=>AdvanceHover();
+        }
+        hoverTimer.Start();
+    }
+
+    void AdvanceHover()
+    {
+        float t=Math.Clamp((float)(Stopwatch.GetElapsedTime(hoverStarted).TotalMilliseconds/HoverDurationMs),0,1);
+        hoverAmount=hoverFrom+(hoverTo-hoverFrom)*t*t*(3-2*t);
+        if(t>=1)hoverTimer?.Stop();
+        Invalidate();
+    }
+
+    void ResetHover()
+    {
+        hoverTimer?.Stop();
+        hoverAmount=hoverFrom=hoverTo=0;
+        pressed=false;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if(disposing){
+            hoverTimer?.Dispose();
+            hoverTimer=null;
+        }
+        base.Dispose(disposing);
+    }
+
+    static Color Blend(Color from,Color to,float t)=>Color.FromArgb(
+        (int)Math.Round(from.R+(to.R-from.R)*t),
+        (int)Math.Round(from.G+(to.G-from.G)*t),
+        (int)Math.Round(from.B+(to.B-from.B)*t));
     protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);pressed=e.Button==MouseButtons.Left;Invalidate();}
     protected override void OnMouseUp(MouseEventArgs e){pressed=false;base.OnMouseUp(e);Invalidate();}
     protected override void OnMouseCaptureChanged(EventArgs e){pressed=false;base.OnMouseCaptureChanged(e);Invalidate();}
@@ -110,20 +179,24 @@ internal sealed class ActionButton : Button
         var background=Parent?.BackColor??Theme.Night;
         g.Clear(background);
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        bool hot=Enabled&&ClientRectangle.Contains(PointToClient(System.Windows.Forms.Cursor.Position));
+        float hover=Enabled?hoverAmount:0;
         bool primary=BackColor==Theme.Accent;
         bool selected=BackColor==Theme.Selected;
         var fillColor=Quiet?background:BackColor;
         if(!Enabled&&!Quiet)fillColor=Theme.Card;
-        else if(hot)fillColor=pressed?ControlPaint.Dark(fillColor,.10f):ControlPaint.Light(fillColor,.13f);
+        else if(Enabled){
+            var highlight=primary?Color.FromArgb(255,195,139):Color.FromArgb(70,57,46);
+            fillColor=Blend(fillColor,highlight,hover);
+            if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
+        }
 
         using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),5);
-        if(!Quiet||hot){
+        if(!Quiet||hover>0){
             using var fill=new SolidBrush(fillColor);
             g.FillPath(fill,shape);
         }
         if(Focused&&ShowFocusCues||!Quiet&&!primary){
-            Color line=Focused&&ShowFocusCues||selected?Theme.Accent:Theme.Line;
+            Color line=Focused&&ShowFocusCues||selected?Theme.Accent:Blend(Theme.Line,Theme.Accent,hover*.65f);
             using var border=new Pen(line);
             g.DrawPath(border,shape);
         }

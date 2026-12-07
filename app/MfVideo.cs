@@ -9,7 +9,7 @@ internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitra
     internal static VideoSpec Select(int mode,int adaptive,long delay)
     {
         int level=mode==0?adaptive+1:mode;
-        int target=level switch {1=>2_400_000,2=>3_200_000,_=>4_000_000};
+        int target=level switch {1=>2_800_000,2=>4_200_000,_=>6_000_000};
         int bitrate=delay>=400?target/2:delay>=220?target*3/4:target;
         return new VideoSpec(VirtualDesktop.Width,VirtualDesktop.Height,30,Math.Max(1_500_000,bitrate),level==1);
     }
@@ -93,7 +93,7 @@ internal sealed class RealtimeMfEncoder(uint width,uint height,uint fps,uint bit
 
 internal static class MfVideo
 {
-    static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(()=>Probe(VirtualDesktop.Size,2_400_000,roundtrip:false)));
+    static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(()=>Probe(VirtualDesktop.Size,VideoSpec.Select(1,1,0).Bitrate,roundtrip:false)));
     static readonly Lazy<Task<bool>> decoderReady=new(()=>Task.Run(ProbeDecoder));
 
     // Check each role independently and leave the handshake free to proceed.
@@ -240,7 +240,7 @@ internal sealed class MfDesktopCapture:IDisposable
                 capture=new NativeDesktopBuffer(size.Width,size.Height);
                 capture.WritablePixels.Clear();
             }
-            capture.CopyDesktop(desktop,target,false);
+            capture.CopyDesktop(desktop,target,true);
             capture.Pixels.CopyTo(current!);
         }
         long copied=Stopwatch.GetTimestamp();

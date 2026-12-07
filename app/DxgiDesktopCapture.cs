@@ -1,3 +1,5 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -103,19 +105,28 @@ internal sealed class DxgiDesktopCapture : IDisposable
 
     internal static unsafe void CopyPixels(nint input,int pitch,Size source,Size canvas,Rectangle target,Span<byte> destination)
     {
-        for(int y=0;y<target.Height;y++){
-            byte* row=(byte*)input+(y*source.Height/target.Height)*pitch;
-            int pixelOffset=(target.Top+y)*canvas.Width+target.Left;
-            var output=destination.Slice(pixelOffset*4,target.Width*4);
-            if(source.Width==target.Width){
-                new ReadOnlySpan<byte>(row,output.Length).CopyTo(output);
-                continue;
+        if(source==target.Size){
+            for(int y=0;y<source.Height;y++){
+                byte* row=(byte*)input+y*pitch;
+                int pixelOffset=(target.Top+y)*canvas.Width+target.Left;
+                new ReadOnlySpan<byte>(row,source.Width*4).CopyTo(destination.Slice(pixelOffset*4,source.Width*4));
             }
+            return;
+        }
 
-            var pixels=System.Runtime.InteropServices.MemoryMarshal.Cast<byte,uint>(output);
-            var sourcePixels=(uint*)row;
-            for(int x=0;x<pixels.Length;x++)
-                pixels[x]=sourcePixels[x*source.Width/target.Width];
+        // Wrap the mapped source and existing destination memory without allocating another frame.
+        // Prefilter downscaled desktops so thin glyph strokes survive the conversion to 720p.
+        fixed(byte* output=destination){
+            using var sourceBitmap=new Bitmap(source.Width,source.Height,pitch,PixelFormat.Format32bppRgb,input);
+            using var targetBitmap=new Bitmap(canvas.Width,canvas.Height,canvas.Width*4,PixelFormat.Format32bppRgb,(nint)output);
+            using var graphics=Graphics.FromImage(targetBitmap);
+            using var edges=new ImageAttributes();
+            edges.SetWrapMode(WrapMode.TileFlipXY);
+            graphics.CompositingMode=CompositingMode.SourceCopy;
+            graphics.InterpolationMode=source.Width>target.Width||source.Height>target.Height
+                ?InterpolationMode.HighQualityBicubic:InterpolationMode.Bilinear;
+            graphics.PixelOffsetMode=PixelOffsetMode.Half;
+            graphics.DrawImage(sourceBitmap,target,0,0,source.Width,source.Height,GraphicsUnit.Pixel,edges);
         }
     }
 

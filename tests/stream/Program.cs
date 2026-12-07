@@ -73,16 +73,32 @@ Check(VirtualDesktop.ToDesktopPoint(new Point(500,0),sideDisplay)==sideDisplay.L
     "pointer maps the padded image to the selected display bounds");
 unsafe{
     uint[] sourcePixels=[1,2,3,4];
-    var surface=new byte[4*4*4];
+    var surface=new byte[6*4*4];
     fixed(uint* sourcePtr=sourcePixels)
-        DxgiDesktopCapture.CopyPixels((nint)sourcePtr,16,new Size(4,1),new Size(4,4),
-            new Rectangle(1,1,2,1),surface);
+        DxgiDesktopCapture.CopyPixels((nint)sourcePtr,16,new Size(4,1),new Size(6,4),
+            new Rectangle(1,1,4,1),surface);
     var copied=System.Runtime.InteropServices.MemoryMarshal.Cast<byte,uint>(surface);
-    Check(copied[5]==1&&copied[6]==3&&copied[4]==0&&copied[7]==0,"DXGI scaled copy preserves canvas padding");
+    Check(copied[7]==1&&copied[10]==4&&copied[6]==0&&copied[11]==0,
+        "DXGI native-sized pixels are copied without resampling or changing canvas padding");
+
+    uint[] checkerboard=Enumerable.Range(0,64)
+        .Select(index=>(index/8+index%8)%2==0?0xff000000u:0xffffffffu).ToArray();
+    var downscaled=new byte[6*6*4];
+    fixed(uint* sourcePtr=checkerboard)
+        DxgiDesktopCapture.CopyPixels((nint)sourcePtr,32,new Size(8,8),new Size(6,6),new Rectangle(1,1,4,4),downscaled);
+    var blended=System.Runtime.InteropServices.MemoryMarshal.Cast<byte,uint>(downscaled);
+    Check((blended[14]&255) is >55 and <200&&(blended[15]&255) is >55 and <200,
+        "downscaled DXGI pixels preserve fine alternating detail instead of point sampling");
+    Check(blended[0]==0&&blended[12]==0&&blended[17]==0&&blended[35]==0,
+        "resampling only updates the desktop content rectangle");
 }
 var speed=VideoSpec.Select(1,1,0);
-Check(speed==new VideoSpec(1280,720,30,2400000,true)&&speed.FrameIntervalMs==34,"H264 Speed profile and 30 FPS cap");
-Check(VideoSpec.Select(1,1,450).Bitrate==1500000&&VideoSpec.Select(3,1,450).Bitrate==2000000,"H264 bitrate tiers");
+Check(speed==new VideoSpec(1280,720,30,2800000,true)&&speed.FrameIntervalMs==34,"H264 Speed profile and 30 FPS cap");
+Check(VideoSpec.Select(2,1,0).Bitrate==4200000&&VideoSpec.Select(3,1,0).Bitrate==6000000,
+    "higher 720p profiles preserve more encoded detail");
+Check(VideoSpec.Select(1,1,450).Bitrate==1500000&&VideoSpec.Select(3,1,450).Bitrate==3000000,"H264 bitrate tiers");
+Check(StreamProfile.SelectV3(1,1).Quality==82&&StreamProfile.SelectV3(2,1).Quality==90&&StreamProfile.SelectV3(3,1).Quality==94,
+    "JPEG profiles preserve the improved compression quality");
 var videoPacket=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2);
 Check(VideoWire.Read(videoPacket)==(new Size(1280,720),2),"H264 packet dimensions and generation");
 var moreVideo=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2,true);
@@ -236,10 +252,33 @@ static IEnumerable<Control> Children(Control root){
         foreach(var child in Children(c))yield return child;
     }
 }
+static void WaitForHover(ActionButton button,float expected)
+{
+    long stop=Environment.TickCount64+1_500;
+    while(button.HoverAmount!=expected&&Environment.TickCount64<stop){
+        Application.DoEvents();
+        Thread.Sleep(5);
+    }
+    Check(button.HoverAmount==expected,expected==1?"hover animates into its highlight":"hover fades back to rest");
+}
+
 form.Show();
 Application.DoEvents();
 if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     var profile=Children(form).OfType<Button>().Single(b=>b.Name=="ProfileButton");
+    if(!SystemInformation.HighContrast){
+        var hoverButton=(ActionButton)profile;
+        var enter=typeof(ActionButton).GetMethod("OnMouseEnter",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+        var leave=typeof(ActionButton).GetMethod("OnMouseLeave",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+        hoverButton.Enabled=false;
+        hoverButton.Enabled=true;
+        enter.Invoke(hoverButton,[EventArgs.Empty]);
+        Check(hoverButton.HoverAmount==0,"hover starts at the resting color");
+        WaitForHover(hoverButton,1);
+        leave.Invoke(hoverButton,[EventArgs.Empty]);
+        Check(hoverButton.HoverAmount==1,"hover exit starts at its current color");
+        WaitForHover(hoverButton,0);
+    }
     var qualityMenu=profile.ContextMenuStrip
         ??throw new InvalidOperationException("The profile button has no menu.");
     for(int repeat=0;repeat<4;repeat++){

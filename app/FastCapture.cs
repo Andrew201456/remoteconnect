@@ -29,7 +29,6 @@ internal sealed class FastCapture : IDisposable
             var target=VirtualDesktop.Content(desktop.Size);
             bool newDesktop=lastDesktop!=desktop;
             lastDesktop=desktop;
-            bool highQualityScale=profile.Quality>=84;
             if ((bitmap == null && native==null) || w != width || h != height)
             {
                 bitmap?.Dispose();bitmap=null;
@@ -60,7 +59,7 @@ internal sealed class FastCapture : IDisposable
                     usedDxgi=dxgi.TryCopy(VirtualDesktop.Size,target,native.WritablePixels);
                     if(!usedDxgi){
                         if(dxgi.IsActive&&hasPrevious&&!force)return null;
-                        if(!dxgi.IsActive||!hasPrevious)native.CopyDesktop(desktop,target,highQualityScale);
+                        if(!dxgi.IsActive||!hasPrevious)native.CopyDesktop(desktop,target,true);
                         else cachedDxgi=true;
                     }
                 }catch(Exception ex){
@@ -70,7 +69,7 @@ internal sealed class FastCapture : IDisposable
                     StreamTrace.Write("capture DIB copy fallback "+ex.GetType().Name);
                 }
             }
-            if(native==null)CaptureFallback(desktop,target,highQualityScale,w,h);
+            if(native==null)CaptureFallback(desktop,target,w,h);
             long copied=Stopwatch.GetTimestamp();
             // Compare the native pixel memory directly. A static desktop needs
             // neither a managed screenshot copy nor a JPEG encode.
@@ -126,7 +125,7 @@ internal sealed class FastCapture : IDisposable
         }
     }
 
-    void CaptureFallback(Rectangle desktop,Rectangle target,bool highQualityScale,int w,int h)
+    void CaptureFallback(Rectangle desktop,Rectangle target,int w,int h)
     {
             // Scale during the screen copy instead of allocating a full-resolution screenshot.
             using (var graphics = Graphics.FromImage(bitmap!))
@@ -140,7 +139,7 @@ internal sealed class FastCapture : IDisposable
                     // Preserve text when downscaling; exact copies need no resampling.
                     bool exact=desktop.Size==target.Size;
                     if(!exact){
-                        SetStretchBltMode(dest,highQualityScale?4:3);
+                        SetStretchBltMode(dest,4);
                         SetBrushOrgEx(dest,target.X,target.Y,IntPtr.Zero);
                     }
                     bool Copy(uint rop) => exact
