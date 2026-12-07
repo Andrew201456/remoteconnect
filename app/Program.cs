@@ -342,8 +342,18 @@ internal sealed class RemoteForm : Form
         UpdateButtons();
         bool restart=false;
         try{
-            restart=await Updater.CheckAsync(text=>update.Text=text,cancel.Token);
-            if(!restart&&!closeAfterCancel)MessageBox.Show(this,update.Text,"FlameSupport");
+            update.Text="Έλεγχος…";
+            var release=await Updater.CheckAsync(cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            if(release==null){
+                if(!closeAfterCancel)MessageBox.Show(this,"Έχεις την τελευταία έκδοση.","FlameSupport",
+                    MessageBoxButtons.OK,MessageBoxIcon.Information);
+            }else if(!closeAfterCancel && MessageBox.Show(this,Updater.ConfirmationText(release.Version),
+                "FlameSupport — Ενημέρωση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2)==DialogResult.Yes){
+                cancel.Token.ThrowIfCancellationRequested();
+                restart=await Updater.InstallAsync(release,text=>update.Text=text,cancel.Token);
+            }
         }catch(Exception ex){
             if(!closeAfterCancel)MessageBox.Show(this,"Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,
                 "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);

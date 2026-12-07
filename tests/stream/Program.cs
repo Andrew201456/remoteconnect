@@ -82,6 +82,8 @@ try{
     string json=System.Text.Json.JsonSerializer.Serialize(new {draft=false,prerelease=false,tag_name="v1.0.25",assets=new[]{new{name="RemoteConnect.exe",browser_download_url="https://github.com/Andrew201456/remoteconnect/releases/download/v1.0.25/RemoteConnect.exe",size=3,digest="sha256:"+hash}}});
     var release=Updater.Parse(json,new Version(1,0,24,0))!;
     Check(release.Version==new Version(1,0,25,0),"new release");
+    Check(Updater.ConfirmationText(release.Version).Contains("v1.0.25")&&
+          Updater.ConfirmationText(release.Version).Contains("Θέλεις"),"update confirmation shows exact release version");
     var renamed=Updater.Parse(json.Replace("RemoteConnect.exe","FlameSupport.exe"),new Version(1,0,24,0))!;
     Check(renamed.Url.AbsolutePath.EndsWith("/FlameSupport.exe"),"renamed update asset");
     Check(Updater.Parse(json,release.Version)==null&&Updater.Parse(json,new Version(1,0,26,0))==null,"no downgrade");

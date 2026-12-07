@@ -55,12 +55,18 @@ internal static class Updater
         return Process.Start(info)??throw new IOException("Αποτυχία εκκίνησης.");
     }
 
-    public static async Task<bool> CheckAsync(Action<string> report,CancellationToken token)
+    internal static string ConfirmationText(Version version)=>
+        $"Υπάρχει μια νέα διαθέσιμη ενημέρωση (v{version.ToString(3)}).\n\nΘέλεις να την εγκαταστήσεις;";
+
+    public static async Task<Release?> CheckAsync(CancellationToken token)
     {
-        report("Έλεγχος…");
         string json=await Http.GetStringAsync("https://api.github.com/repos/"+Repo+"/releases/latest",token);
-        var release=Parse(json,Current);
-        if(release==null){report("Έχεις την τελευταία έκδοση.");return false;}
+        return Parse(json,Current);
+    }
+
+    public static async Task<bool> InstallAsync(Release release,Action<string> report,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         string target=Environment.ProcessPath!;
         string stage=target+".rc-"+Guid.NewGuid().ToString("N")+".exe";
         bool started=false,created=false;
