@@ -76,9 +76,10 @@ internal sealed class FastCapture : IDisposable
                 bool full=region.Width==w && region.Height==h;
                 using var crop=full?null:captured.Clone(region,PixelFormat.Format32bppRgb);
                 int budget=modern?RegionBudget(profile.ByteBudget,region.Width*region.Height,dirtyArea):0;
-                int quality=full&&modern?InitialQuality(profile.Quality,budget,previousFullQuality,previousFullBytes,previousFullBudget):profile.Quality;
+                bool large=modern&&regions.Count==1&&(long)region.Width*region.Height*2>=(long)w*h;
+                int quality=large?InitialQuality(profile.Quality,budget,previousFullQuality,previousFullBytes,previousFullBudget):profile.Quality;
                 var encoded=EncodeWithQuality(crop??captured,quality,modern,budget);
-                if(full&&modern){
+                if(large){
                     previousFullQuality=encoded.Quality;previousFullBytes=encoded.Bytes.Length;previousFullBudget=budget;
                 }
                 frames.Add(new CapturedFrame(encoded.Bytes,region,full));

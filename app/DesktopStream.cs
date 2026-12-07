@@ -34,14 +34,18 @@ internal sealed class DesktopFrameWindow
     readonly Queue<(long At,int Bytes)> queue=new();
     int bytes;
     long delay;
-    internal bool CanCapture {get{lock(gate)return queue.Count<4&&bytes<420000&&(delay<220||queue.Count<2);}}
+    // Small desktop patches are latency-bound, not bandwidth-bound. Permit
+    // more of them in flight without allowing a large stale image queue.
+    internal bool CanCapture {get{lock(gate)return WindowAllows(queue.Count,bytes,delay);}}
+    internal static bool WindowAllows(int count,int bytes,long delay)=>bytes<420000&&
+        (bytes<96000?count<6:count<4&&(delay<220||count<2));
     internal int Pending {get{lock(gate)return queue.Count;}}
-    internal bool CanPrepare(bool sending)=>!sending||Delay<120;
+    internal bool CanPrepare(bool sending){lock(gate)return !sending||delay<120||bytes<96000;}
     internal long Delay {get{lock(gate)return delay;}}
     internal void Add(long at,int size)
     {
         lock(gate){
-            if(queue.Count>=4||bytes>=420000)throw new InvalidOperationException("Frame window full.");
+            if(queue.Count>=6||bytes>=420000)throw new InvalidOperationException("Frame window full.");
             queue.Enqueue((at,size));bytes+=size;
         }
     }
@@ -137,7 +141,7 @@ internal static class DesktopStream
                 var profile=StreamProfile.SelectV3(selected,adaptive);
                 profile=profile with {ByteBudget=profile.CongestionBudget(flow.Delay)};
                 if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})||now-lastCapture<profile.Interval){
-                    await Task.Delay(5,token).ConfigureAwait(false);continue;
+                    await Task.Delay(2,token).ConfigureAwait(false);continue;
                 }
                 lastCapture=now;
                 var current=Volatile.Read(ref selection);
@@ -145,13 +149,13 @@ internal static class DesktopStream
                 bool keyframe=switched||lastFrame==0||now-lastKeyframe>=5000;
                 var frames=capture.Capture(displays[current.Index],profile,s.StreamV4,true,keyframe||(!s.StreamV4&&StreamProfile.NeedsRefresh(now,lastFrame)));
                 cost=(int)Math.Min(500,Environment.TickCount64-now);
-                if(frames==null){await Task.Delay(5,token).ConfigureAwait(false);continue;}
+                if(frames==null){await Task.Delay(2,token).ConfigureAwait(false);continue;}
                 token.ThrowIfCancellationRequested();
                 // At most one prepared batch plus the batch being written to the socket.
                 // All batches are sent in capture order, so patch dependencies stay intact.
                 if(outgoing!=null)await outgoing.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                while(!flow.CanCapture){if(flow.Expired(Environment.TickCount64))throw new IOException("Frame acknowledgment timeout.");await Task.Delay(5,token).ConfigureAwait(false);}
+                while(!flow.CanCapture){if(flow.Expired(Environment.TickCount64))throw new IOException("Frame acknowledgment timeout.");await Task.Delay(2,token).ConfigureAwait(false);}
                 int size=frames.Sum(f=>f.Jpeg.Length);lastFrame=Environment.TickCount64;
                 if(frames[0].Full)lastKeyframe=lastFrame;
                 flow.Add(lastFrame,size);

@@ -32,6 +32,14 @@ Check(ViewerBox.ImageBounds(new Size(1920,1080),new Size(1920,1080),1)==new Rect
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),2)==new Rectangle(0,0,1000,800),"stretch geometry");
 Check(ViewerBox.RemotePoint(new Point(500,400),new Rectangle(0,0,1000,800))==new Point(5000,5000),"stretch pointer coordinates");
 Check(FastCapture.ParallelRegions(3,200000,4)&&!FastCapture.ParallelRegions(1,200000,4)&&!FastCapture.ParallelRegions(3,10000,4),"bounded parallel patch encoding");
+Check(AccessSettings.ParseIds("123 456 789\n987-654-321\n123456789",null).SequenceEqual(new[]{"123456789","987654321"}),"multiple allowed IDs");
+try{AccessSettings.ParseIds("123456789","123456789");throw new Exception("self allowed");}catch(ArgumentException){}
+Check(AccessSettings.TryRead(new AccessSettings("123456789","key","abcdefghijkl"),out var migrated)&&migrated.Count==1&&migrated["123456789"]=="key","legacy pinned peer migration");
+Check(AccessSettings.TryRead(new AccessSettings("","", "abcdefghijkl"),out var unrestricted)&&unrestricted.Count==0,"legacy unrestricted migration");
+Check(!AccessSettings.TryRead(new AccessSettings("123456789","key","abcdefghijkl",new()),out _),"invalid migration cannot widen access");
+Check(AccessSettings.TryRead(new AccessSettings("123456789","key","abcdefghijkl",new(){{"123456789","key"},{"987654321","key2"}}),out var multi)&&multi.Count==2,"multiple pinned peers");
+Check(DesktopFrameWindow.WindowAllows(4,4000,400)&&!DesktopFrameWindow.WindowAllows(6,6000,400),"small patches high RTT pipeline");
+Check(!DesktopFrameWindow.WindowAllows(2,200000,400)&&!DesktopFrameWindow.WindowAllows(4,400000,100),"large frame backlog bounded");
 const int w=641,h=359;
 var old=new byte[w*h*4];var next=new byte[old.Length];
 Check(FastCapture.Changes(next,old,w,h,true,true).Count==0,"idle skips encoding");

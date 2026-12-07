@@ -125,11 +125,14 @@ internal sealed class RemoteForm : Form
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Color.FromArgb(8,15,26),Margin=Padding.Empty};
     readonly Label peerLabel=new(){AutoSize=true,Margin=new Padding(3,10,8,0),ForeColor=Color.White};
     readonly Label remoteStats=new(){AutoSize=false,Size=new Size(220,32),TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Light,Margin=new Padding(4,2,0,0)};
-    readonly ComboBox remoteQuality=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=148,AccessibleName="Ποιότητα απομακρυσμένης εικόνας"};
-    readonly ComboBox viewMode=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=195,AccessibleName="Μέγεθος προβολής"};
-    readonly ComboBox monitorSelect=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=200,AccessibleName="Επιλογή οθόνης",Visible=false};
+    readonly FlowLayoutPanel qualityButtons=new(){AutoSize=true,WrapContents=false,Margin=new Padding(5,0,5,0)};
+    readonly FlowLayoutPanel viewButtons=new(){AutoSize=true,WrapContents=false,Margin=new Padding(5,0,5,0)};
+    readonly Label monitorLabel=new(){AutoSize=true,Margin=new Padding(4,10,5,0),ForeColor=Theme.Muted};
+    int viewerMode;
+    static readonly Color SelectedTool=Color.FromArgb(41,88,162);
+    static readonly Color IdleTool=Color.FromArgb(32,46,65);
     readonly ActionButton remoteStop=new(){Text="× Αποσύνδεση",AutoSize=true,BackColor=Color.FromArgb(182,46,57)};
-    bool syncingControls;
+
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];
     int requestedMonitor,requestedMonitorEpoch,presentedMonitorEpoch=-1;
@@ -147,10 +150,10 @@ internal sealed class RemoteForm : Form
     Control? homePanel,sessionBar;
     readonly ActionButton fullscreenButton=new() { Text = "Πλήρης οθόνη (F11)", AutoSize = true, Visible = false };
     Rectangle bounds;
-    string allowedId = "", localPassword = "";
-    string? pinnedKey;
+    string localPassword="";
+    Dictionary<string,string> allowedPeers=new(StringComparer.Ordinal);
     const string RegistryPath = @"HKEY_CURRENT_USER\Software\RemoteConnect";
-    sealed record Saved(string Id, string PublicKey, string Password);
+
     static string Normalize(string s) => s.Replace(" ", "").Replace("-", "").Trim();
 
     public RemoteForm()
@@ -209,9 +212,7 @@ internal sealed class RemoteForm : Form
         try{if(Registry.GetValue(RegistryPath,"Quality",0) is int q && q is >=0 and <=3)savedMode=q;}catch{}
         quality.SelectedIndex=savedMode;
         quality.SelectedIndexChanged+=async (_,_)=>{
-            if(remoteQuality.SelectedIndex!=quality.SelectedIndex){
-                syncingControls=true;remoteQuality.SelectedIndex=quality.SelectedIndex;syncingControls=false;
-            }
+            RefreshToolButtons(qualityButtons,quality.SelectedIndex);
             try{Registry.SetValue(RegistryPath,"Quality",quality.SelectedIndex,RegistryValueKind.DWord);}catch{}
             if(CanControl && session?.StreamV2==true){
                 await SafeSend(new Packet("quality",Quality:quality.SelectedIndex));
@@ -225,18 +226,22 @@ internal sealed class RemoteForm : Form
         bottom.Controls.Add(status);sessionBar=bottom;
         var barHost=new Panel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,Margin=Padding.Empty};
         barHost.Controls.Add(bottom);barHost.Controls.Add(remoteBar);layout.Controls.Add(barHost,0,1);
-        foreach(var combo in new[]{remoteQuality,viewMode,monitorSelect}){
-            combo.FlatStyle=FlatStyle.Flat;combo.BackColor=Theme.Field;combo.ForeColor=Color.White;combo.Margin=new Padding(3,7,3,3);
+        foreach(var entry in new[]{"Fit","100%","Stretch"}.Select((name,index)=>(name,index))){
+            var b=ToolButton(entry.name,entry.index);
+            monitorTips.SetToolTip(b,new[]{"Προσαρμογή στο παράθυρο","Πραγματικό μέγεθος εικόνας","Πλήρης κάλυψη"}[entry.index]);
+            b.Click+=(_,_)=>{viewerMode=entry.index;RefreshToolButtons(viewButtons,viewerMode);ConfigureViewport();if(CanControl)screen.Focus();};
+            viewButtons.Controls.Add(b);
         }
-        remoteQuality.Items.AddRange(Modes);remoteQuality.SelectedIndex=savedMode;
-        remoteQuality.SelectedIndexChanged+=(_,_)=>{if(!syncingControls&&remoteQuality.SelectedIndex>=0)quality.SelectedIndex=remoteQuality.SelectedIndex;};
-        viewMode.Items.AddRange(new object[]{"Προσαρμογή στο παράθυρο","100% εικόνας","Πλήρης κάλυψη"});
-        viewMode.SelectedIndex=0;
-        viewMode.SelectedIndexChanged+=(_,_)=>{ConfigureViewport();if(CanControl)screen.Focus();};
-        monitorSelect.SelectedIndexChanged+=async (_,_)=>{if(!syncingControls&&monitorSelect.SelectedIndex>=0)await SelectMonitorAsync(monitorSelect.SelectedIndex);};
+        foreach(var entry in new[]{"Auto","Speed","Balanced","Full HD"}.Select((name,index)=>(name,index))){
+            var b=ToolButton(entry.name,entry.index);
+            monitorTips.SetToolTip(b,Modes[entry.index]);
+            b.Click+=(_,_)=>{quality.SelectedIndex=entry.index;if(CanControl)screen.Focus();};
+            qualityButtons.Controls.Add(b);
+        }
+        RefreshToolButtons(viewButtons,viewerMode);RefreshToolButtons(qualityButtons,savedMode);
         remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
         status.TextChanged+=(_,_)=>remoteStats.Text=status.Text;
-        foreach(Control control in new Control[]{peerLabel,monitorSelect,monitorBar,viewMode,remoteQuality,fullscreenButton,remoteStop,remoteStats})remoteBar.Controls.Add(control);
+        foreach(Control control in new Control[]{peerLabel,monitorBar,monitorLabel,viewButtons,qualityButtons,fullscreenButton,remoteStop,remoteStats})remoteBar.Controls.Add(control);
         viewport.Controls.Add(screen);layout.Controls.Add(viewport,0,2);
         viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
         update.BackColor=Theme.Night;update.Padding=new Padding(1,3,1,3);
@@ -301,6 +306,8 @@ internal sealed class RemoteForm : Form
             if(appTray!=null){appTray.Visible=false;appTray.Dispose();appTray=null;}
             appTrayMenu?.Dispose();activeNoticeItem=null;identity.Dispose(); };
     }
+    static ActionButton ToolButton(string text,int index)=>new(){Text=text,Tag=index,AutoSize=true,Padding=new Padding(7,3,7,3),Margin=new Padding(2),MinimumSize=new Size(0,36),BackColor=IdleTool,Font=new Font("Segoe UI",9,FontStyle.Bold)};
+    static void RefreshToolButtons(FlowLayoutPanel group,int index){foreach(var b in group.Controls.OfType<ActionButton>())b.BackColor=b.Tag is int n&&n==index?SelectedTool:IdleTool;}
     void InitializeAppTray()
     {
         if(appTray!=null)return;
@@ -323,25 +330,29 @@ internal sealed class RemoteForm : Form
     void LoadSettings()
     {
         try {
-            var stored = Registry.GetValue(RegistryPath,"PrivateSettingsV3",null) as byte[];
-            if(stored == null || stored.Length==0) return;
-            var bytes = ProtectedData.Unprotect(stored,null,DataProtectionScope.CurrentUser);
+            var stored=Registry.GetValue(RegistryPath,"PrivateSettingsV3",null) as byte[];
+            if(stored==null||stored.Length==0)return;
+            var bytes=ProtectedData.Unprotect(stored,null,DataProtectionScope.CurrentUser);
             try {
-                var value = System.Text.Json.JsonSerializer.Deserialize<Saved>(bytes);
-                if(value != null && ((value.Id=="" && value.PublicKey=="") || (DeviceDirectory.ValidId(value.Id) && value.PublicKey.Length>0)) && value.Password.Length is >=12 and <=256) {
-                    allowedId=value.Id; pinnedKey=value.PublicKey; localPassword=value.Password;
-                    targetId.Text=DeviceDirectory.Format(allowedId);
-                }
-            } finally { CryptographicOperations.ZeroMemory(bytes); }
-        } catch { status.Text="Οι τοπικές ρυθμίσεις χρειάζονται επαναφορά."; }
+                var value=System.Text.Json.JsonSerializer.Deserialize<AccessSettings>(bytes);
+                if(value==null||!AccessSettings.TryRead(value,out var peers))throw new InvalidDataException();
+                allowedPeers=peers;localPassword=value.Password;
+                if(peers.Count==1)targetId.Text=DeviceDirectory.Format(peers.Keys.First());
+            }finally{CryptographicOperations.ZeroMemory(bytes);}
+        }catch{allowedPeers.Clear();localPassword="";status.Text="Οι τοπικές ρυθμίσεις χρειάζονται επαναφορά.";}
     }
-    void SaveSettings(string id,string key,string password)
+    void SaveSettings(Dictionary<string,string> peers,string password)
     {
-        var bytes=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Saved(id,key,password));
-        try { Registry.SetValue(RegistryPath,"PrivateSettingsV3",ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser),RegistryValueKind.Binary); }
-        finally { CryptographicOperations.ZeroMemory(bytes); }
-        allowedId=id; pinnedKey=key; localPassword=password; targetId.Text=DeviceDirectory.Format(id);
+        // Preserve the legacy first pinned peer so a downgrade stays restricted.
+        var first=peers.FirstOrDefault();
+        var value=new AccessSettings(first.Key??"",first.Value??"",password,peers);
+        var bytes=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value);
+        try{Registry.SetValue(RegistryPath,"PrivateSettingsV3",ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser),RegistryValueKind.Binary);}
+        finally{CryptographicOperations.ZeroMemory(bytes);}
+        allowedPeers=new Dictionary<string,string>(peers,StringComparer.Ordinal);localPassword=password;
     }
+    string OnlineStatus()=>allowedPeers.Count==0?"Online":allowedPeers.Count==1
+        ?"Online • Μόνο "+DeviceDirectory.Format(allowedPeers.Keys.First()):$"Online • {allowedPeers.Count} επιτρεπόμενα ID";
     void UpdateButtons()
     {
         bool idle=!busy&&(session==null||listening);
@@ -356,7 +367,7 @@ internal sealed class RemoteForm : Form
         quality.Enabled=idle||(CanControl&&session?.StreamV2==true);
         stop.Visible=session!=null&&!listening;
         fullscreenButton.Visible=CanControl;
-        remoteQuality.Enabled=CanControl&&session?.StreamV2==true;
+        qualityButtons.Enabled=CanControl&&session?.StreamV2==true;
         resume.Visible=paused&&Configured&&session==null&&!busy;
     }
     async Task RegisterAsync()
@@ -413,36 +424,61 @@ internal sealed class RemoteForm : Form
     {
         if(busy||(session!=null&&!listening))return;
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
-        try {
-            using var form=new Form {Text="Ρυθμίσεις",ClientSize=new Size(440,340),
+        try{
+            using var form=new Form{Text="FlameSupport — Ρυθμίσεις",ClientSize=new Size(490,510),
                 StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
-                MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=BackColor,ForeColor=ForeColor};
-            var box=new FlowLayoutPanel {Dock=DockStyle.Fill,Padding=new Padding(22),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
-            var pass=new TextBox {Width=370,UseSystemPasswordChar=true,MaxLength=256,PlaceholderText="Νέος κωδικός (12+ χαρακτήρες)"};
-            var show=new CheckBox {Text="Εμφάνιση κωδικού",AutoSize=true};
+                MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Color.White};
+            var box=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(22),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
+            var pass=new TextBox{Width=420,Text=localPassword,UseSystemPasswordChar=true,MaxLength=256,PlaceholderText="Κωδικός (12+ χαρακτήρες)"};
+            var show=new CheckBox{Text="Εμφάνιση κωδικού",AutoSize=true};
             show.CheckedChanged+=(_,_)=>pass.UseSystemPasswordChar=!show.Checked;
-            var save=new ActionButton {Text="Αποθήκευση",AutoSize=true,BackColor=Color.RoyalBlue,FlatStyle=FlatStyle.Flat};
-            var remove=new ActionButton {Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Color.FromArgb(128,45,58),FlatStyle=FlatStyle.Flat};
+            var any=new CheckBox{Text="Να επιτρέπεται οποιοδήποτε ID με τον σωστό κωδικό",AutoSize=true,Checked=allowedPeers.Count==0};
+            var ids=new TextBox{Multiline=true,ScrollBars=ScrollBars.Vertical,Width=420,Height=110,MaxLength=1024,BackColor=Theme.Field,ForeColor=Color.White,
+                Text=string.Join(Environment.NewLine,allowedPeers.Keys.Select(DeviceDirectory.Format)),Enabled=!any.Checked};
+            any.CheckedChanged+=(_,_)=>ids.Enabled=!any.Checked;
+            var hint=new Label{Text="Ένα ID ανά γραμμή. Έως 16 υπολογιστές.",AutoSize=true,ForeColor=Theme.Muted};
+            var save=new ActionButton{Text="Αποθήκευση",AutoSize=true,BackColor=Theme.Blue};
+            var remove=new ActionButton{Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Color.FromArgb(128,45,58)};
             box.Controls.Add(Theme.Caption("Πρόσβαση σε αυτό το PC",15,true));
-            box.Controls.Add(new Label {Text=allowedId.Length>0?"Πρόσβαση μόνο από "+DeviceDirectory.Format(allowedId):Configured?"Η πρόσβαση με κωδικό είναι ενεργή.":"Κωδικός αυτού του PC",AutoSize=true});
-            var field=Theme.Input(pass,"Νέος κωδικός");field.Dock=DockStyle.None;field.AutoSize=false;field.Size=new Size(380,49);save.BackColor=Theme.Blue;box.Controls.Add(field);box.Controls.Add(show);box.Controls.Add(save);box.Controls.Add(remove);
-            form.Controls.Add(box);form.AcceptButton=save;
-            save.Click+=(_,_)=>{
-                if(pass.Text.Trim().Length<12){MessageBox.Show(form,"Χρειάζονται τουλάχιστον 12 χαρακτήρες.");return;}
-                if(MessageBox.Show(form,"Όποιος γνωρίζει το ID και τον κωδικό θα μπορεί να χειρίζεται αυτό το PC χωρίς νέα αποδοχή όσο η εφαρμογή είναι ανοιχτή. Ενεργοποίηση;",
+            box.Controls.Add(Theme.Caption("Κωδικός πρόσβασης",10,true));
+            var field=Theme.Input(pass,"Κωδικός πρόσβασης");field.Dock=DockStyle.None;field.AutoSize=false;field.Size=new Size(420,49);
+            box.Controls.Add(field);box.Controls.Add(show);
+            box.Controls.Add(Theme.Caption("Επιτρεπόμενα ID",12,true));box.Controls.Add(any);box.Controls.Add(ids);box.Controls.Add(hint);
+            box.Controls.Add(save);box.Controls.Add(remove);form.Controls.Add(box);form.AcceptButton=save;
+            bool saving=false;
+            form.FormClosing+=(_,e)=>{if(saving)e.Cancel=true;};
+            save.Click+=async (_,_)=>{
+                if(saving)return;
+                string password=pass.Text;
+                if(password.Trim().Length<12){MessageBox.Show(form,"Χρειάζονται τουλάχιστον 12 χαρακτήρες.");return;}
+                string[] selected;
+                try{selected=any.Checked?[]:AccessSettings.ParseIds(ids.Text,directory.Id);}
+                catch(ArgumentException ex){MessageBox.Show(form,ex.Message);return;}
+                if(MessageBox.Show(form,any.Checked
+                    ?"Οποιοδήποτε ID με τον σωστό κωδικό θα έχει πρόσβαση χωρίς νέα αποδοχή. Συνέχεια;"
+                    :$"Μόνο τα {selected.Length} επιλεγμένα ID με τον σωστό κωδικό θα έχουν πρόσβαση. Συνέχεια;",
                     "Πρόσβαση με κωδικό",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-                try{SaveSettings("","",pass.Text);paused=false;form.Close();}
-                catch(Exception ex){MessageBox.Show(form,ex.Message);}
+                saving=true;box.Enabled=false;save.Text="Έλεγχος ID…";
+                try{
+                    var peers=new Dictionary<string,string>(StringComparer.Ordinal);
+                    // Resolve and pin every new peer. Existing trusted keys are not silently changed.
+                    foreach(var id in selected){
+                        if(allowedPeers.TryGetValue(id,out var key))peers.Add(id,key);
+                        else peers.Add(id,await directory.LookupAsync(id));
+                    }
+                    SaveSettings(peers,password);paused=false;saving=false;form.Close();
+                }catch(Exception ex){MessageBox.Show(form,"Δεν αποθηκεύτηκαν οι αλλαγές. "+ex.Message);}
+                finally{saving=false;if(!form.IsDisposed){box.Enabled=true;save.Text="Αποθήκευση";}}
             };
             remove.Click+=(_,_)=>{
                 try{
                     Registry.SetValue(RegistryPath,"PrivateSettingsV3",Array.Empty<byte>(),RegistryValueKind.Binary);
-                    allowedId="";pinnedKey=null;localPassword="";paused=true;form.Close();
+                    allowedPeers.Clear();localPassword="";paused=true;form.Close();
                 }catch(Exception ex){MessageBox.Show(form,ex.Message);}
             };
             form.ShowDialog(this);
         }finally{busy=false;UpdateButtons();}
-        status.Text=Configured?(paused?"Πρόσβαση σε παύση":"Online"):"Εισερχόμενη πρόσβαση κλειστή";
+        status.Text=Configured?(paused?"Πρόσβαση σε παύση":OnlineStatus()):"Εισερχόμενη πρόσβαση κλειστή";
         _=ListenAsync();
     }
     async Task JoinAsync()
@@ -491,7 +527,7 @@ internal sealed class RemoteForm : Form
                 }
             }
             if(session!=current)return;
-            if(asHost){hostFailures=0;nextListenAt=0;status.Text=allowedId.Length>0?"Online • Μόνο "+DeviceDirectory.Format(allowedId):"Online";}
+            if(asHost){hostFailures=0;nextListenAt=0;status.Text=OnlineStatus();}
             if(!asHost)_=Expire(current,TimeSpan.FromSeconds(60),true);
             await ReadLoop(current,password,hostId);
             if(session==current)End(!asHost&&!accepted?"Δεν έγινε σύνδεση. Έλεγξε τον κωδικό.":"Η σύνδεση τερματίστηκε.");
@@ -538,12 +574,12 @@ internal sealed class RemoteForm : Form
                 if(helloSent||!notice.StartsWith("paired:",StringComparison.Ordinal))throw new InvalidDataException();
                 var peer=notice[7..];
                 if(!DeviceDirectory.ValidId(peer)||peer==directory.Id||(!s.Host&&peer!=hostId))throw new CryptographicException();
-                if(s.Host&&allowedId.Length!=0&&peer!=allowedId)throw new CryptographicException();
+                if(s.Host&&allowedPeers.Count!=0&&!allowedPeers.ContainsKey(peer))throw new CryptographicException("Το ID δεν επιτρέπεται.");
                 helloSent=true;listening=false;UpdateButtons();
                 _=Expire(s,TimeSpan.FromSeconds(30),true);
                 expectedKey=await directory.LookupAsync(peer);
                 if(session!=s)return;
-                if(peer==allowedId&&expectedKey!=pinnedKey)throw new CryptographicException();
+                if(allowedPeers.TryGetValue(peer,out var pinnedKey)&&expectedKey!=pinnedKey)throw new CryptographicException("Η ταυτότητα του PC άλλαξε.");
                 s.PeerId=peer;
                 await s.SendHandshakeAsync(new Packet("hello", PublicKey: identity.PublicKey, Challenge: s.Challenge, EphemeralKey: s.EphemeralKey));
                 continue;
@@ -686,7 +722,7 @@ internal sealed class RemoteForm : Form
                     accepted = true; status.Text = "Αναμονή εικόνας…";
                     lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
                     homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
-                    peerLabel.Text="● "+DeviceDirectory.Format(s.PeerId??hostId);viewMode.SelectedIndex=0;
+                    peerLabel.Text="● "+DeviceDirectory.Format(s.PeerId??hostId);viewerMode=0;RefreshToolButtons(viewButtons,0);
                     UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
                     StartClipboard(s);
                     if(s.StreamV3) {
@@ -716,28 +752,26 @@ internal sealed class RemoteForm : Form
         foreach(Control item in monitorBar.Controls.Cast<Control>().ToArray()){monitorTips.SetToolTip(item,null);item.Dispose();}
         monitorBar.Controls.Clear();remoteMonitors=monitors;
         requestedMonitor=0;requestedMonitorEpoch=0;presentedMonitorEpoch=-1;
-        syncingControls=true;monitorSelect.Items.Clear();
+        monitorLabel.Text="";
         foreach(var monitor in monitors){
             int index=monitor.Index;
-            monitorSelect.Items.Add($"Οθόνη {index+1}{(index==0?" *":"")} · {monitor.Width}×{monitor.Height}");
-            var button=new ActionButton{Text=$"Οθόνη {index+1}{(index==0?"*":"")}",AutoSize=true,Padding=new Padding(6,3,6,3),Margin=new Padding(2),Tag=index,AccessibleName=$"Οθόνη {index+1}"};
+            var button=ToolButton($"Οθόνη {index+1}{(index==0?"*":"")}",index);
+            button.AccessibleName=$"Οθόνη {index+1}";
             monitorTips.SetToolTip(button,$"Οθόνη {index+1} · {monitor.Width}×{monitor.Height}"+(index==0?" · Κύρια":""));
             button.Click+=async (_,_)=>await SelectMonitorAsync(index);
             monitorBar.Controls.Add(button);
         }
-        monitorSelect.SelectedIndex=monitors.Length>0?0:-1;syncingControls=false;
-        monitorSelect.Visible=CanControl&&monitors.Length>0;
-        monitorBar.Visible=CanControl&&monitors.Length>1;RefreshMonitorButtons();
+        monitorBar.Visible=CanControl&&monitors.Length>0;RefreshMonitorButtons();
     }
     void RefreshMonitorButtons(){
-        foreach(var button in monitorBar.Controls.OfType<ActionButton>())
-            button.BackColor=button.Tag is int index&&index==requestedMonitor?Theme.Blue:Theme.Line;
+        RefreshToolButtons(monitorBar,requestedMonitor);
+        monitorLabel.Text=requestedMonitor>=0&&requestedMonitor<remoteMonitors.Length
+            ? $"{remoteMonitors[requestedMonitor].Width}×{remoteMonitors[requestedMonitor].Height}" : "";
     }
     async Task SelectMonitorAsync(int index)
     {
         if(!CanControl||session is not {MultiMonitor:true} active||index<0||index>=remoteMonitors.Length||index==requestedMonitor)return;
         requestedMonitor=index;requestedMonitorEpoch++;
-        syncingControls=true;monitorSelect.SelectedIndex=index;syncingControls=false;
         int epoch=requestedMonitorEpoch;
         latestMove=null;displayedCursor=-1;screen.Cursor=Cursors.Default;RefreshMonitorButtons();
         var previous=screen.Image;screen.Image=null;previous?.Dispose();screen.Invalidate();
@@ -893,7 +927,7 @@ internal sealed class RemoteForm : Form
         mainLayout.SuspendLayout();
         homePanel.Visible=!remote;
         sessionBar.Visible=!remote;remoteBar.Visible=remote;
-        fullscreenButton.Text=fullscreen?"Έξοδος F11":"Fullscreen F11";
+        fullscreenButton.Text=fullscreen?"↙ Έξοδος F11":"⛶ Fullscreen";
         mainLayout.AutoScroll=!remote;
         mainLayout.Padding=remote?Padding.Empty:new Padding(22);
         screen.Margin=Padding.Empty;
@@ -903,7 +937,7 @@ internal sealed class RemoteForm : Form
     }
     void ConfigureViewport()
     {
-        int mode=Math.Max(0,viewMode.SelectedIndex);
+        int mode=viewerMode;
         screen.ViewMode=mode;
         if(mode==1&&CanControl&&screen.Image is Image image){
             viewport.AutoScroll=true;
