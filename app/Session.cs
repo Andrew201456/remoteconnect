@@ -6,7 +6,7 @@ using System.Text.Json;
 
 internal sealed record Packet(string Type, string? PublicKey = null, string? Challenge = null,
     string? Signature = null, string? EphemeralKey = null, string? Image = null, int X = 0, int Y = 0,
-    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0, bool StreamV3 = false);
+    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0, bool StreamV3 = false, bool StreamV4 = false);
 
 internal sealed class Identity : IDisposable
 {
@@ -55,12 +55,14 @@ internal sealed class Session : IDisposable
     public string? PeerKey, PeerChallenge, PeerId;
     public bool Authenticated;
     public bool BinaryFrames;
-    public bool DeltaFrames, StreamV2, StreamV3;
+    public bool DeltaFrames, StreamV2, StreamV3, StreamV4;
+    int disposed, closing;
     public Session(string room, bool host)
     {
         Host = host;
         Room = room;
         Token = cancel.Token;
+        Socket.Options.CollectHttpResponseDetails=true;
     }
     public byte[] Transcript(bool signerIsHost, string ownPublicKey)
     {
@@ -127,9 +129,11 @@ internal sealed class Session : IDisposable
     }
     async Task SendPayloadAsync(byte[] plain)
     {
+        if(Volatile.Read(ref closing)!=0)throw new OperationCanceledException();
         await sending.WaitAsync(Token).ConfigureAwait(false);
         try
         {
+            if(Volatile.Read(ref closing)!=0)throw new OperationCanceledException();
             if (plain.Length > 500_000) throw new InvalidDataException("Packet too large.");
             var b = new byte[36 + plain.Length];
             BinaryPrimitives.WriteInt64BigEndian(b, ++sent);
@@ -166,8 +170,20 @@ internal sealed class Session : IDisposable
         received = seq;
         return plain;
     }
+    public async Task CloseGracefullyAsync()
+    {
+        if(Interlocked.Exchange(ref closing,1)!=0)return;
+        try{
+            using var timeout=new CancellationTokenSource(900);
+            await sending.WaitAsync(timeout.Token).ConfigureAwait(false);
+            try{if(Socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                await Socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,"Session ended",timeout.Token).ConfigureAwait(false);}
+            finally{sending.Release();}
+        }catch{}finally{Dispose();}
+    }
     public void Dispose()
     {
+        if(Interlocked.Exchange(ref disposed,1)!=0)return;
         cancel.Cancel();
         Socket.Abort();
         Socket.Dispose();

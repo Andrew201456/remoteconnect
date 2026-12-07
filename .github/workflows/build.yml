@@ -6,6 +6,7 @@ on:
       - 'app/**'
       - 'installer/**'
       - 'tests/**'
+      - 'worker/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 permissions:
@@ -23,6 +24,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test relay and reconnection
+        run: node --test tests/direct.mjs
       - name: Test screen updates and updater
         run: dotnet run --project tests/stream/StreamTests.csproj -c Release
       - name: Publish FlameSupport and legacy updater bridge

@@ -5,13 +5,13 @@ const source=readFileSync(new URL('../worker/index.js',import.meta.url),'utf8')
  .replace('import { DurableObject } from "cloudflare:workers";','class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env}}')
  .replace('return new Response(null,{status:101,webSocket:client});','return {status:101};');
 const {Directory,Room}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
-globalThis.WebSocketPair=class {constructor(){return [{},{messages:[],send(m){this.messages.push(m)}}]}};
+globalThis.WebSocketPair=class {constructor(){return [{},{readyState:1,messages:[],send(m){this.messages.push(m)},serializeAttachment(a){this.attachment=a},deserializeAttachment(){return this.attachment},close(){this.readyState=3}}]}};
 function storage(){
  const map=new Map();
  return {get:k=>map.get(k),put:(k,v)=>map.set(k,v),transaction(fn){return fn(this)}};
 }
 test('signed direct routing, persistent IDs, replay rejection, exclusivity and relay',async()=>{
- const sockets={},ctx={storage:storage(),getWebSockets:r=>sockets[r]?[sockets[r]]:[],acceptWebSocket:(s,[r])=>sockets[r]=s,getTags:s=>[s===sockets.host?'host':'viewer']};
+ const sockets={},ctx={storage:storage(),getWebSockets:r=>r?(sockets[r]?[sockets[r]]:[]):Object.values(sockets),acceptWebSocket:(s,[r])=>sockets[r]=s,getTags:s=>[s===sockets.host?'host':'viewer']};
  const room=new Room(ctx),names=[];
  const dir=new Directory({storage:storage()},{ROOMS:{idFromName:n=>n,get:n=>({fetch:req=>{names.push(n);return room.fetch(req)}})}});
  async function device(){
@@ -43,7 +43,20 @@ test('signed direct routing, persistent IDs, replay rejection, exclusivity and r
  assert(names.every(n=>n==='direct:'+a.id));
  const packet=new ArrayBuffer(100);await room.webSocketMessage(sockets.viewer,packet);
  assert.equal(sockets.host.messages.at(-1),packet);
- delete sockets.viewer;
- for(let i=0;i<4;i++){assert.equal(await call(b,'viewer'),101);delete sockets.viewer;}
+ const oldViewer=sockets.viewer;oldViewer.close();
+ await room.webSocketClose(oldViewer);
+ assert.equal(sockets.host.readyState,3);
+ assert.equal(await call(a,'host'),101);
+ assert.equal(await call(b,'viewer'),101);
+ await room.webSocketClose(oldViewer);
+ assert.equal(sockets.host.readyState,1);
+ assert.equal(sockets.viewer.readyState,1);
+ for(let i=0;i<10;i++){
+   const prev=sockets.viewer;prev.close();await room.webSocketClose(prev);
+   assert.equal(await call(a,'host'),101);
+   assert.equal(await call(b,'viewer'),101);
+ }
+ sockets.viewer.close();await room.webSocketClose(sockets.viewer);
+ assert.equal(await call(a,'host'),101);
  assert.equal(await call(b,'viewer'),429);
 });

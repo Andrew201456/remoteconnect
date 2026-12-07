@@ -63,6 +63,9 @@ internal sealed class RemoteForm : Form
     readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
     readonly System.Windows.Forms.Timer listener = new() { Interval = 1600 };
     readonly HashSet<int> heldKeys = new(), heldButtons = new();
+    readonly object inputGate=new();
+    Session? inputSession;
+    bool minimizing;
     Session? session;
     bool accepted, capturing, moving, busy, listening, paused, closing;
     MouseEventArgs? latestMove;
@@ -166,7 +169,11 @@ internal sealed class RemoteForm : Form
         Controls.Add(layout);
         ResumeLayout(true);
         fullscreenButton.Click += (_,_) => ToggleFullscreen();
-        Resize += (_,_) => { if(WindowState!=FormWindowState.Minimized) { ApplyViewerLayout(); PresentLatestDesktop(); screen.Invalidate(); } };
+        Resize += (_,_) => {
+            bool minimized=WindowState==FormWindowState.Minimized;
+            if(minimized!=minimizing){minimizing=minimized;StreamTrace.Write("window "+(minimized?"minimized":"restored"));}
+            if(!minimized) { ApplyViewerLayout(); PresentLatestDesktop(); screen.Invalidate(); }
+        };
         LoadSettings();
         UpdateButtons();
         Shown += async (_,_) => await RegisterAsync();
@@ -339,11 +346,20 @@ internal sealed class RemoteForm : Form
         try {
             if(directory.Id==null||(asHost&&!Configured))return;
             bounds=Screen.PrimaryScreen?.Bounds??throw new Exception("No display.");
-            current=new Session("direct/"+hostId,asHost);
-            session=current;accepted=false;listening=asHost;UpdateButtons();
-            status.Text=asHost?"Ενεργοποίηση πρόσβασης…":"Σύνδεση…";
-            using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(current.Token)){
-                deadline.CancelAfter(TimeSpan.FromSeconds(15));await directory.ConnectAsync(current,hostId,deadline.Token);
+            for(int attempt=0;;attempt++){
+                current=new Session("direct/"+hostId,asHost);
+                session=current;accepted=false;listening=asHost;UpdateButtons();
+                status.Text=asHost?"Ενεργοποίηση πρόσβασης…":"Σύνδεση…";
+                try{
+                    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(current.Token);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(15));await directory.ConnectAsync(current,hostId,deadline.Token);
+                    break;
+                }catch(WebSocketException) when(session==current && attempt<3 &&
+                    current.Socket.HttpStatusCode is System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.BadGateway or System.Net.HttpStatusCode.ServiceUnavailable){
+                    await Task.Delay(700*(attempt+1),current.Token);
+                    if(session!=current)return;
+                    current.Dispose();
+                }
             }
             if(session!=current)return;
             if(asHost)status.Text=allowedId.Length>0?"Online • Μόνο "+DeviceDirectory.Format(allowedId):"Online";
@@ -351,7 +367,10 @@ internal sealed class RemoteForm : Form
             await ReadLoop(current,password,hostId);
             if(session==current)End(!asHost&&!accepted?"Δεν έγινε σύνδεση. Έλεγξε τον κωδικό.":"Η σύνδεση τερματίστηκε.");
         } catch(Exception ex) {
-            if(session==current)End(!asHost&&ex is WebSocketException?"Το PC δεν είναι διαθέσιμο. Έλεγξε το ID ή δοκίμασε αργότερα.":ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message);
+            if(session==current)End(current?.Socket.HttpStatusCode==System.Net.HttpStatusCode.TooManyRequests
+                ?"Πολλές συνδέσεις. Δοκίμασε ξανά σε λίγα λεπτά."
+                :!asHost&&ex is WebSocketException?"Το PC δεν είναι διαθέσιμο. Έλεγξε το ID ή δοκίμασε αργότερα."
+                :ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message);
         }
     }
     async Task Expire(Session s,TimeSpan delay,bool onlyUnapproved)
@@ -402,7 +421,7 @@ internal sealed class RemoteForm : Form
                 {
                     s.EstablishKeys(password, identity.PublicKey);
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
-                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex,StreamV3:true));
+                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex,StreamV3:true,StreamV4:true));
                 }
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
@@ -474,15 +493,18 @@ internal sealed class RemoteForm : Form
                 s.DeltaFrames = p.BinaryFrames && p.DeltaFrames;
                 s.StreamV2=s.DeltaFrames&&p.StreamV2;
                 s.StreamV3=s.StreamV2&&p.StreamV3;
+                s.StreamV4=s.StreamV3&&p.StreamV4;
                 if(s.Host)requestedQuality=s.StreamV2?Math.Clamp(p.Quality,0,3):0;
                 s.Authenticated = true;
                 if(s.Host){
-                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3));
+                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4));
                     if(session==s)await ApproveAsync();
                     if(session==s && accepted && s.StreamV3) {
                         Rectangle desktop=bounds; int mode=requestedQuality;
-                        await Task.Run(()=>DesktopStream.RunHostAsync(s,desktop,mode,packet=>
-                            InvokeAsync(()=>{if(session==s&&accepted)ApplyInput(packet);},s.Token)));
+                        await Task.Run(()=>DesktopStream.RunHostAsync(s,desktop,mode,packet=>{
+                            lock(inputGate){if(inputSession==s&&!s.Token.IsCancellationRequested)ApplyInput(packet);}
+                            return Task.CompletedTask;
+                        }));
                         return;
                     }
                 }
@@ -570,7 +592,7 @@ internal sealed class RemoteForm : Form
     async Task ApproveAsync()
     {
         if (session is not { Host: true, Authenticated: true } s || accepted) return;
-        accepted = true; listening = false; UpdateButtons();
+        accepted = true; listening = false; lock(inputGate)inputSession=s; UpdateButtons();
         Text = "FlameSupport — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
         pendingFrames = 0; frameSentAt.Clear(); ackDelayMs = 0; lastFrameAt = 0; lastCaptureAt = 0; captureCostMs = 0; idleCaptures = 0; adaptiveLevel=1;lastAdaptAt=Environment.TickCount64;queuedBytes=0;frameSizes.Clear(); lastAckAt = Environment.TickCount64;
@@ -793,7 +815,9 @@ internal sealed class RemoteForm : Form
     void End(string message)
     {
         var s = session; session = null; accepted = false;
-        timer.Stop(); capturing=false; ReleaseInput(); s?.Dispose();
+        timer.Stop(); capturing=false;
+        lock(inputGate){inputSession=null;ReleaseInput();}
+        if(s!=null)_=s.CloseGracefullyAsync();
         latestDesktop?.Dispose(); latestDesktop=null;
         HideAccessNotice(); pendingFrames = 0; frameSentAt.Clear();
         var capture = fastCapture; fastCapture = null;
@@ -805,6 +829,13 @@ internal sealed class RemoteForm : Form
         screen.Visible = false; UpdateButtons(); ApplyViewerLayout();
         var im = screen.Image; screen.Image = null; im?.Dispose();
         status.Text = message;
+        if(s is {Host:true}&&!paused&&!closing&&!busy)_=ReconnectListenerAsync();
+    }
+
+    async Task ReconnectListenerAsync()
+    {
+        await Task.Delay(750);
+        if(!closing&&!paused&&!busy&&session==null)await ListenAsync();
     }
 
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);

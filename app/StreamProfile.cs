@@ -2,9 +2,9 @@ internal readonly record struct StreamProfile(int Width,int Height,int Quality,i
 {
     internal static bool NeedsRefresh(long now,long lastFrameAt) => lastFrameAt==0 || now-lastFrameAt>=1000;
     internal static StreamProfile SelectV3(int mode,int adaptiveLevel) => mode switch {
-        1 => new(1280,800,72,33,125000),
-        2 => new(1920,1200,84,40,260000),
-        3 => new(1920,1200,91,40,420000),
+        1 => new(1280,800,75,25,125000),
+        2 => new(1920,1200,88,30,260000),
+        3 => new(1920,1200,94,33,420000),
         _ => adaptiveLevel switch {
             0 => new(1280,800,74,55,130000),
             2 => new(1920,1200,88,33,300000),

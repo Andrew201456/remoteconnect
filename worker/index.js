@@ -16,7 +16,7 @@ async function verify(req, key) {
 export default {
   async fetch(req,env) {
     const path=new URL(req.url).pathname;
-    if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:4,ok:true});
+    if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:5,ok:true});
     if(!path.startsWith("/v2/")) return fail(404);
     return env.DIRECTORY.get(env.DIRECTORY.idFromName("private-v2")).fetch(req);
   }
@@ -90,22 +90,26 @@ export class Directory extends DurableObject {
 export class Room extends DurableObject {
   async fetch(req) {
     const role=new URL(req.url).pathname.split("/").pop();
-    const host=this.ctx.getWebSockets("host")[0], viewer=this.ctx.getWebSockets("viewer")[0];
+    const host=this.live("host")[0], viewer=this.live("viewer")[0];
     if(role==="host"?host||viewer:!host||viewer) return fail(409);
     if(role==="viewer"){
       const now=Date.now();
       const allowed=await this.ctx.storage.transaction(async tx=>{
-        const attempts=((await tx.get("attempts"))||[]).filter(t=>t>now-300000);
-        if(attempts.length>=5)return false;
-        attempts.push(now);await tx.put("attempts",attempts);return true;
+        const key="attempts:"+req.headers.get("X-Device");
+        const attempts=((await tx.get(key))||[]).filter(t=>t>now-300000);
+        const all=((await tx.get("attempts:all"))||[]).filter(t=>t>now-300000);
+        if(attempts.length>=12||all.length>=30)return false;
+        attempts.push(now);all.push(now);await tx.put(key,attempts);await tx.put("attempts:all",all);return true;
       });
       if(!allowed)return fail(429);
       // Another request or disconnect can run while the transaction awaits storage.
-      if(this.ctx.getWebSockets("host")[0]!==host||this.ctx.getWebSockets("viewer").length)return fail(409);
+      if(this.live("host")[0]!==host||this.live("viewer").length)return fail(409);
     }
     const [client,server]=Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server,[role]);
+    server.serializeAttachment({pair:null});
     if(role==="viewer"){
+      const pair=crypto.randomUUID();host.serializeAttachment({pair});server.serializeAttachment({pair});
       const path=new URL(req.url).pathname;
       const direct=path.startsWith("/v2/direct/");
       server.send(direct?"paired:"+path.split("/")[3]:"paired");
@@ -113,16 +117,20 @@ export class Room extends DurableObject {
     }
     return new Response(null,{status:101,webSocket:client});
   }
+  live(role){return this.ctx.getWebSockets(role).filter(s=>s.readyState===1);}
   async webSocketMessage(ws,message){
     const role=this.ctx.getTags(ws)[0];
     if(!(message instanceof ArrayBuffer)||message.byteLength<37||message.byteLength>(role==="viewer"?4096:524288)){
       ws.close(1008,"Invalid message");return;
     }
-    const peer=this.ctx.getWebSockets(role==="host"?"viewer":"host")[0];
+    const pair=ws.deserializeAttachment()?.pair;
+    const peer=pair?this.live(role==="host"?"viewer":"host").find(s=>s.deserializeAttachment()?.pair===pair):null;
     if(peer){try{peer.send(message);}catch{peer.close(1011,"Disconnected");}}
   }
   async webSocketClose(ws){
-    for(const peer of this.ctx.getWebSockets())if(peer!==ws){try{peer.close(1000,"Session ended");}catch{}}
+    const pair=ws.deserializeAttachment()?.pair;
+    if(!pair)return;
+    for(const peer of this.ctx.getWebSockets())if(peer!==ws&&peer.deserializeAttachment()?.pair===pair){try{peer.close(1000,"Session ended");}catch{}}
   }
   async webSocketError(ws){try{ws.close(1011,"Connection error");}catch{} await this.webSocketClose(ws);}
 }

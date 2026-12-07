@@ -84,7 +84,7 @@ internal static class DesktopStream
         async Task Send()
         {
             using var capture=new FastCapture();
-            long lastFrame=0,lastCapture=0,lastLog=0,lastAdapt=Environment.TickCount64;
+            long lastFrame=0,lastCapture=0,lastLog=0,lastKeyframe=0,lastAdapt=Environment.TickCount64;
             int adaptive=1,cost=0,previousMode=initialMode;
             StreamTrace.Write("v3 background host started");
             while(!token.IsCancellationRequested){
@@ -102,14 +102,17 @@ internal static class DesktopStream
                     await Task.Delay(5,token).ConfigureAwait(false);continue;
                 }
                 lastCapture=now;
-                var frames=capture.Capture(desktop,profile,false,true,StreamProfile.NeedsRefresh(now,lastFrame));
+                bool keyframe=lastFrame==0||now-lastKeyframe>=2000;
+                var frames=capture.Capture(desktop,profile,s.StreamV4,true,s.StreamV4?keyframe:StreamProfile.NeedsRefresh(now,lastFrame));
                 cost=(int)Math.Min(500,Environment.TickCount64-now);
                 if(frames==null){await Task.Delay(5,token).ConfigureAwait(false);continue;}
                 token.ThrowIfCancellationRequested();
-                var frame=frames[0];lastFrame=Environment.TickCount64;
-                flow.Add(lastFrame,frame.Jpeg.Length);
-                await s.SendPatchAsync(frame,false).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
-                if(now-lastLog>=1000){lastLog=now;StreamTrace.Write($"v3 capture={cost}ms send={Environment.TickCount64-lastFrame}ms bytes={frame.Jpeg.Length} pending={flow.Pending}");}
+                int size=frames.Sum(f=>f.Jpeg.Length);lastFrame=Environment.TickCount64;
+                if(frames[0].Full)lastKeyframe=lastFrame;
+                flow.Add(lastFrame,size);
+                for(int i=0;i<frames.Count;i++)
+                    await s.SendPatchAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
+                if(now-lastLog>=1000){lastLog=now;StreamTrace.Write($"v{(s.StreamV4?4:3)} capture={cost}ms send={Environment.TickCount64-lastFrame}ms bytes={size} pending={flow.Pending}");}
             }
         }
         var reader=Read();
@@ -124,6 +127,7 @@ internal static class DesktopStream
     internal static async Task RunViewerAsync(Session s,LatestDesktopFrame slot)
     {
         using var parts=new ImageParts();
+        using var canvas=new DesktopCanvas();
         long lastLog=Environment.TickCount64;
         int count=0;
         StreamTrace.Write("v3 background viewer started");
@@ -133,13 +137,10 @@ internal static class DesktopStream
             if(message.Value.Type!=WebSocketMessageType.Binary)throw new InvalidDataException();
             byte[]? data=s.OpenPayload(message.Value.Data);
             if(data[0] is 0xF4 or 0xF5){data=parts.Add(data);if(data==null)continue;}
-            if(data.Length<2||data[0]!=0xF1)throw new InvalidDataException("Unexpected desktop frame.");
             long start=Environment.TickCount64;
-            using(var stream=new MemoryStream(data,1,data.Length-1,false))
-            using(var source=Image.FromStream(stream,false,true)){
-                if(source.Width<1||source.Height<1||source.Width>1920||source.Height>1200)throw new InvalidDataException("Invalid desktop size.");
-                slot.Publish(new Bitmap(source),data.Length);
-            }
+            var frame=canvas.Apply(data,s.StreamV4);
+            if(frame==null)continue;
+            slot.Publish(frame.Value.Image,frame.Value.Bytes);
             // ACK is sent even if the viewer window is minimized or not repainting.
             await s.SendAsync(new Packet("frameAck")).ConfigureAwait(false);
             count++;
@@ -147,4 +148,40 @@ internal static class DesktopStream
             if(now-lastLog>=1000){StreamTrace.Write($"v3 received fps={count*1000.0/(now-lastLog):F1} decode+ack={now-start}ms");lastLog=now;count=0;}
         }
     }
+}
+
+internal sealed class DesktopCanvas : IDisposable
+{
+    Bitmap? canvas;
+    int batchBytes;
+    internal (Bitmap Image,int Bytes)? Apply(byte[] data,bool patches)
+    {
+        if(data.Length<2)throw new InvalidDataException();
+        if(data[0]==0xF1){
+            using var stream=new MemoryStream(data,1,data.Length-1,false);
+            using var source=Image.FromStream(stream,false,true);
+            if(source.Width<1||source.Height<1||source.Width>1920||source.Height>1200)throw new InvalidDataException("Invalid desktop size.");
+            var next=new Bitmap(source);
+            if(!patches)return (next,data.Length);
+            canvas?.Dispose();canvas=next;batchBytes=0;
+            return (new Bitmap(canvas),data.Length);
+        }
+        if(!patches||canvas==null||data.Length<10||data[0] is not (0xF2 or 0xF3))throw new InvalidDataException("Unexpected desktop frame.");
+        int x=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(1));
+        int y=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(3));
+        int w=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(5));
+        int h=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(7));
+        if(w<1||h<1||x+w>canvas.Width||y+h>canvas.Height)throw new InvalidDataException("Invalid patch.");
+        using(var stream=new MemoryStream(data,9,data.Length-9,false))
+        using(var source=Image.FromStream(stream,false,true)){
+            if(source.Width!=w||source.Height!=h)throw new InvalidDataException("Invalid patch size.");
+            using var g=Graphics.FromImage(canvas);g.DrawImageUnscaled(source,x,y);
+        }
+        batchBytes+=data.Length;
+        if(batchBytes>8*1024*1024)throw new InvalidDataException("Patch batch too large.");
+        if(data[0]==0xF3)return null;
+        int bytes=batchBytes;batchBytes=0;
+        return (new Bitmap(canvas),bytes);
+    }
+    public void Dispose(){canvas?.Dispose();canvas=null;}
 }
