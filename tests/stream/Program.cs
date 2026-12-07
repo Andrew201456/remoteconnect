@@ -59,11 +59,23 @@ var bands=FastCapture.SplitLargePatch([big],8);
 Check(bands.Count==4&&bands.Sum(r=>r.Width*r.Height)==big.Width*big.Height&&bands.All(r=>big.Contains(r))&&bands.Zip(bands.Skip(1)).All(pair=>pair.First.Bottom==pair.Second.Top),"large patch bands cover exactly the original region");
 Check(FastCapture.SplitLargePatch([new Rectangle(0,0,64,64)],8).Count==1,"small patch unchanged");
 Check(StreamProfile.SelectV3(1,1).Interval==33&&StreamProfile.SelectV3(2,1).Interval==33,"30 fps capture targets");
-Check(Enumerable.Range(0,4).All(mode=>Enumerable.Range(0,3).All(level=>{
+Check(Enumerable.Range(0,3).All(mode=>Enumerable.Range(0,3).All(level=>{
     var jpegProfile=StreamProfile.SelectV3(mode,level);
     var avc=VideoSpec.Select(mode,level,0);
     return jpegProfile.Width==1280&&jpegProfile.Height==720&&avc.Width==1280&&avc.Height==720;
-})), "all modern stream presets keep a 1280 by 720 canvas");
+})), "Auto, Speed and Balanced retain the 1280 by 720 canvas");
+var fullHd=new Size(1920,1080);
+var hdSource=new Size(1600,900);
+Check(VirtualDesktop.ForMode(3,fullHd)==fullHd&&VirtualDesktop.ForMode(3,new Size(3840,2160))==fullHd
+    &&VirtualDesktop.ForMode(3,hdSource)==hdSource,"Detail uses 1080p or the smaller desktop size");
+Check(VirtualDesktop.Content(fullHd,fullHd)==new Rectangle(Point.Empty,fullHd),
+    "Detail captures a Full HD monitor without resampling");
+var profileDetail=StreamProfile.SelectV3(3,1,fullHd);
+var videoDetail=VideoSpec.Select(3,1,0,fullHd);
+Check(new Size(profileDetail.Width,profileDetail.Height)==fullHd&&new Size(videoDetail.Width,videoDetail.Height)==fullHd,
+    "Detail actually sets 1080p on JPEG and H264");
+Check(ViewerBox.ImageBounds(new Size(1920,1080),new Size(1280,720),0)==new Rectangle(320,180,1280,720),
+    "fit centers a small frame without adding a blurry enlargement");
 Check(VirtualDesktop.Content(new Size(3840,2160))==new Rectangle(0,0,1280,720),"4K fits the 720p canvas");
 Check(VirtualDesktop.Content(new Size(1920,1200))==new Rectangle(64,0,1152,720),"16:10 display fits without stretching");
 Check(VirtualDesktop.Content(new Size(1080,1920))==new Rectangle(437,0,405,720),"portrait display is centered");
@@ -94,10 +106,10 @@ unsafe{
 }
 var speed=VideoSpec.Select(1,1,0);
 Check(speed==new VideoSpec(1280,720,30,2800000,true)&&speed.FrameIntervalMs==34,"H264 Speed profile and 30 FPS cap");
-Check(VideoSpec.Select(2,1,0).Bitrate==4200000&&VideoSpec.Select(3,1,0).Bitrate==6000000,
+Check(VideoSpec.Select(2,1,0).Bitrate==4200000&&VideoSpec.Select(3,1,0).Bitrate==8000000,
     "higher 720p profiles preserve more encoded detail");
-Check(VideoSpec.Select(1,1,450).Bitrate==1500000&&VideoSpec.Select(3,1,450).Bitrate==3000000,"H264 bitrate tiers");
-Check(StreamProfile.SelectV3(1,1).Quality==82&&StreamProfile.SelectV3(2,1).Quality==90&&StreamProfile.SelectV3(3,1).Quality==94,
+Check(VideoSpec.Select(1,1,450).Bitrate==1500000&&VideoSpec.Select(3,1,450).Bitrate==4000000,"H264 bitrate tiers");
+Check(StreamProfile.SelectV3(1,1).Quality==82&&StreamProfile.SelectV3(2,1).Quality==90&&StreamProfile.SelectV3(3,1).Quality==95,
     "JPEG profiles preserve the improved compression quality");
 var videoPacket=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2);
 Check(VideoWire.Read(videoPacket)==(new Size(1280,720),2),"H264 packet dimensions and generation");
@@ -123,6 +135,8 @@ if(h264Available||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         "720p H264 encoder probe produces output without a local decoder");
     Check(Task.Run(()=>MfVideo.Probe(new Size(speed.Width,speed.Height),speed.Bitrate)).GetAwaiter().GetResult(),
         "Media Foundation H264 Speed 720p roundtrip");
+    Check(Task.Run(()=>MfVideo.Probe(fullHd,videoDetail.Bitrate)).GetAwaiter().GetResult(),
+        "Media Foundation H264 Detail 1080p roundtrip");
 }else Console.WriteLine("SKIP Media Foundation H264 unavailable; JPEG fallback remains active");
 using(var ready=new LatestDesktopFrame()){
     int signals=0;ready.FrameAvailable=()=>signals++;
@@ -164,6 +178,11 @@ foreach(var part in ImageParts.Split(packet)){
     received=assembler.Add(part);
 }
 Check(received!=null&&packet.SequenceEqual(received),"exact reassembly");
+using(var detailCanvas=new DesktopCanvas()){
+    var decodedDetail=detailCanvas.Apply(packet,true)??throw new InvalidOperationException("Detail JPEG failed to decode.");
+    using var detailImage=decodedDetail.Image;
+    Check(detailImage.Size==fullHd,"viewer accepts a full 1080p JPEG frame");
+}
 Check(FastCapture.Encode(image,70,false).Length<=350000,"legacy fallback compression");
 Check(FastCapture.Encode(image,84,true,260000).Length<=260000,"single-message JPEG budget");
 Check(FastCapture.RegionBudget(260000,100,200)==130000,"dirty area budget");

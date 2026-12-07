@@ -1,32 +1,46 @@
-// The virtual canvas is a stream size. Windows display modes stay untouched.
+// Sizes on the wire do not change the host's display mode.
 internal static class VirtualDesktop
 {
     internal const int Width=1280,Height=720;
     internal static readonly Size Size=new(Width,Height);
+    internal static readonly Size DetailSize=new(1920,1080);
 
-    internal static Rectangle Content(Size source)
+    internal static Size ForMode(int mode,Size source=default)
+    {
+        if(mode!=3)return Size;
+        if(source.Width<1||source.Height<1)return DetailSize;
+
+        // Keep the 16:9 canvas compatible with existing viewers and use even
+        // dimensions. Smaller screens use a smaller canvas instead of 1080p upscaling.
+        int units=Math.Clamp(Math.Max(source.Width/16,source.Height/9),80,120)&~1;
+        return new Size(units*16,units*9);
+    }
+
+    internal static Rectangle Content(Size source,Size canvas=default)
     {
         if(source.Width<1||source.Height<1)throw new ArgumentOutOfRangeException(nameof(source));
-        int width=Width,height=Height;
-        if((long)source.Width*Height>(long)source.Height*Width)
-            height=Math.Max(1,(int)((long)source.Height*Width/source.Width));
+        if(canvas.IsEmpty)canvas=Size;
+        int width=canvas.Width,height=canvas.Height;
+        if((long)source.Width*height>(long)source.Height*width)
+            height=Math.Max(1,(int)((long)source.Height*width/source.Width));
         else
-            width=Math.Max(1,(int)((long)source.Width*Height/source.Height));
-        return new Rectangle((Width-width)/2,(Height-height)/2,width,height);
+            width=Math.Max(1,(int)((long)source.Width*height/source.Height));
+        return new Rectangle((canvas.Width-width)/2,(canvas.Height-height)/2,width,height);
     }
 
     internal static Point ToDesktopPoint(Point normalized,Rectangle desktop)
     {
-        var content=Content(desktop.Size);
+        double aspect=desktop.Width/(double)desktop.Height;
+        double visibleWidth=Math.Min(1,aspect*9/16);
+        double visibleHeight=Math.Min(1,16/(aspect*9));
         return new Point(
-            desktop.Left+Scale(normalized.X,Width,content.X,content.Width,desktop.Width),
-            desktop.Top+Scale(normalized.Y,Height,content.Y,content.Height,desktop.Height));
+            desktop.Left+Scale(normalized.X,visibleWidth,desktop.Width),
+            desktop.Top+Scale(normalized.Y,visibleHeight,desktop.Height));
 
-        static int Scale(int value,int canvas,int offset,int visible,int physical)
+        static int Scale(int value,double visible,int physical)
         {
-            double frame=Math.Round(value*canvas/10_000.0);
-            double contentPixel=Math.Clamp(frame-offset,0,visible-1);
-            return (int)Math.Round(contentPixel*(physical-1)/Math.Max(1,visible-1));
+            double within=(value/10_000.0-(1-visible)/2)/visible;
+            return (int)Math.Round(Math.Clamp(within,0,1)*(physical-1));
         }
     }
 }

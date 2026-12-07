@@ -168,28 +168,29 @@ internal static class DesktopStream
                 bool useVideo=Volatile.Read(ref videoEnabled)!=0;
                 if(usedVideo&&!useVideo){video.Reset();lastFrame=0;}
                 usedVideo=useVideo;
-                var profile=StreamProfile.SelectV3(selected,adaptive);
+                var current=Volatile.Read(ref selection);
+                Rectangle desktop=displays[current.Index];
+                var profile=StreamProfile.SelectV3(selected,adaptive,desktop.Size);
                 profile=profile with {ByteBudget=profile.CongestionBudget(flow.Delay)};
-                var videoSpec=useVideo?VideoSpec.Select(selected,adaptive,flow.Delay):default;
+                var videoSpec=useVideo?VideoSpec.Select(selected,adaptive,flow.Delay,desktop.Size):default;
                 int interval=useVideo?videoSpec.FrameIntervalMs:profile.Interval;
                 if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})||now-lastCapture<interval){
                     await Task.Delay(2,token).ConfigureAwait(false);continue;
                 }
                 lastCapture=now;
-                var current=Volatile.Read(ref selection);
                 bool switched=current.Epoch!=sentEpoch;
                 bool keyframe=switched||lastFrame==0||now-lastKeyframe>=5000;
                 List<CapturedFrame>? frames=null;
                 if(useVideo){
                     try{
-                        frames=video.Capture(displays[current.Index],videoSpec,current.Epoch);
+                        frames=video.Capture(desktop,videoSpec,current.Epoch);
                     }catch(Exception ex){
                         StreamTrace.Write("H264 capture fallback: "+ex.GetType().Name+" "+ex.Message);
                         Interlocked.Exchange(ref videoEnabled,0);usedVideo=false;useVideo=false;
                         video.Reset();lastFrame=0;keyframe=true;
                     }
                 }
-                if(!useVideo)frames=capture.Capture(displays[current.Index],profile,s.StreamV4,true,keyframe||(!s.StreamV4&&StreamProfile.NeedsRefresh(now,lastFrame)));
+                if(!useVideo)frames=capture.Capture(desktop,profile,s.StreamV4,true,keyframe||(!s.StreamV4&&StreamProfile.NeedsRefresh(now,lastFrame)));
                 cost=(int)Math.Min(500,Environment.TickCount64-now);
                 if(frames==null){await Task.Delay(2,token).ConfigureAwait(false);continue;}
                 token.ThrowIfCancellationRequested();

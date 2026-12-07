@@ -6,12 +6,14 @@ using SharpMediaFoundationInterop.Transforms.H264;
 
 internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitrate,bool TuneForSpeed=false)
 {
-    internal static VideoSpec Select(int mode,int adaptive,long delay)
+    internal static VideoSpec Select(int mode,int adaptive,long delay,Size source=default)
     {
         int level=mode==0?adaptive+1:mode;
-        int target=level switch {1=>2_800_000,2=>4_200_000,_=>6_000_000};
+        var canvas=VirtualDesktop.ForMode(mode,source);
+        int target=mode==3&&canvas.Height>VirtualDesktop.Height?8_000_000:
+            level switch {1=>2_800_000,2=>4_200_000,_=>6_000_000};
         int bitrate=delay>=400?target/2:delay>=220?target*3/4:target;
-        return new VideoSpec(VirtualDesktop.Width,VirtualDesktop.Height,30,Math.Max(1_500_000,bitrate),level==1);
+        return new VideoSpec(canvas.Width,canvas.Height,30,Math.Max(1_500_000,bitrate),level==1);
     }
 
     internal int FrameIntervalMs => (1000+Fps-1)/Fps;
@@ -217,11 +219,12 @@ internal sealed class MfDesktopCapture:IDisposable
     internal List<CapturedFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch)
     {
         long started=Stopwatch.GetTimestamp();
-        var target=VirtualDesktop.Content(desktop.Size);
-        // Bitrate can change in place. A new monitor or encoder tune starts a new coded generation.
-        bool changed=encoder==null||spec.TuneForSpeed!=requested.TuneForSpeed||epoch!=monitorEpoch;
+        var frameSize=new Size(requested.Width,requested.Height);
+        var target=VirtualDesktop.Content(desktop.Size,frameSize);
+        // A new picture size, monitor or encoder tune starts a new coded generation.
+        bool changed=encoder==null||size!=frameSize||spec.TuneForSpeed!=requested.TuneForSpeed||epoch!=monitorEpoch;
         if(changed){
-            Reset();size=VirtualDesktop.Size;spec=requested;epoch=monitorEpoch;generation++;
+            Reset();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
             w=MfVideo.Align(size.Width);h=MfVideo.Align(size.Height);
             encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate,spec.TuneForSpeed);
             encoder.Start();

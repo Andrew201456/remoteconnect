@@ -49,7 +49,7 @@ internal sealed class ViewerBox : PictureBox
     {
         if(client.Width<1||client.Height<1||image.Width<1||image.Height<1)return Rectangle.Empty;
         if(mode==2)return new Rectangle(Point.Empty,client);
-        double scale=mode==1?1:Math.Min(client.Width/(double)image.Width,client.Height/(double)image.Height);
+        double scale=mode==1?1:Math.Min(1,Math.Min(client.Width/(double)image.Width,client.Height/(double)image.Height));
         int w=Math.Max(1,(int)Math.Round(image.Width*scale)),h=Math.Max(1,(int)Math.Round(image.Height*scale));
         return new Rectangle((client.Width-w)/2,(client.Height-h)/2,w,h);
     }
@@ -156,7 +156,7 @@ internal sealed class RemoteForm : Form
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];
     int requestedMonitor,requestedMonitorEpoch,presentedMonitorEpoch=-1;
-    static readonly string[] Modes=["Αυτόματη","Ταχύτητα","Ισορροπημένη","Υψηλή λεπτομέρεια"];
+    static readonly string[] Modes=["Αυτόματη","Ταχύτητα","Ισορροπημένη","Ευκρίνεια έως 1080p"];
     Form? accessNotice;
     NotifyIcon? appTray;
     ContextMenuStrip? appTrayMenu;
@@ -291,11 +291,11 @@ internal sealed class RemoteForm : Form
         barHost.Controls.Add(homeSession);barHost.Controls.Add(remoteBar);layout.Controls.Add(barHost,0,1);
         foreach(var entry in new[]{"Προσαρμογή","100%","Κάλυψη"}.Select((name,index)=>(name,index))){
             var b=ToolButton(entry.name,entry.index);
-            monitorTips.SetToolTip(b,new[]{"Προσαρμογή στο παράθυρο","Πραγματικό μέγεθος εικόνας","Πλήρης κάλυψη"}[entry.index]);
+            monitorTips.SetToolTip(b,new[]{"Προσαρμογή χωρίς μεγέθυνση","Πραγματικό μέγεθος εικόνας","Πλήρης κάλυψη"}[entry.index]);
             b.Click+=(_,_)=>{viewerMode=entry.index;RefreshToolButtons(viewButtons,viewerMode);ConfigureViewport();if(CanControl)screen.Focus();};
             viewButtons.Controls.Add(b);
         }
-        foreach(var entry in new[]{"Auto","Speed","Balanced","Detail"}.Select((name,index)=>(name,index))){
+        foreach(var entry in new[]{"Auto","Speed","Balanced","Detail 1080p"}.Select((name,index)=>(name,index))){
             var b=ToolButton(entry.name,entry.index);
             monitorTips.SetToolTip(b,Modes[entry.index]);
             b.Click+=async (_,_)=>await SetQualityAsync(entry.index);

@@ -25,8 +25,9 @@ internal sealed class FastCapture : IDisposable
         {
             if (disposed) return null;
             long started=Stopwatch.GetTimestamp();
-            const int w=VirtualDesktop.Width,h=VirtualDesktop.Height;
-            var target=VirtualDesktop.Content(desktop.Size);
+            int w=profile.Width,h=profile.Height;
+            var frameSize=new Size(w,h);
+            var target=VirtualDesktop.Content(desktop.Size,frameSize);
             bool newDesktop=lastDesktop!=desktop;
             lastDesktop=desktop;
             if ((bitmap == null && native==null) || w != width || h != height)
@@ -41,6 +42,7 @@ internal sealed class FastCapture : IDisposable
                 if(native==null)bitmap=new Bitmap(w,h,PixelFormat.Format32bppRgb);
                 pixels=native==null?new byte[stride*h]:null;
                 previous=new byte[stride*h];hasPrevious=false;
+                if(native!=null)native.WritablePixels.Clear();
                 previousFullQuality=previousFullBytes=previousFullBudget=0;
             }
             if(newDesktop){
@@ -56,7 +58,7 @@ internal sealed class FastCapture : IDisposable
             bool usedDxgi=false,cachedDxgi=false;
             if(native!=null){
                 try{
-                    usedDxgi=dxgi.TryCopy(VirtualDesktop.Size,target,native.WritablePixels);
+                    usedDxgi=dxgi.TryCopy(frameSize,target,native.WritablePixels);
                     if(!usedDxgi){
                         if(dxgi.IsActive&&hasPrevious&&!force)return null;
                         if(!dxgi.IsActive||!hasPrevious)native.CopyDesktop(desktop,target,true);
