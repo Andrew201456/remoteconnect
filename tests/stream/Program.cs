@@ -45,6 +45,18 @@ Check(RemoteForm.TrayState(false,true,false,true,false)=="Ενεργή εξερ�
 Check(RemoteForm.TrayState(false,false,false,true,true)=="Διαθέσιμο για σύνδεση","tray returns to idle after disconnect");
 Check(RemoteForm.TrayState(false,false,true,true,false)=="Πρόσβαση σε παύση","tray paused status");
 Check(RemoteForm.TrayState(false,false,false,false,false)=="Πρόσβαση απενεργοποιημένη","tray disabled status");
+Check(FastCapture.ParallelDegree(8)==4&&FastCapture.ParallelDegree(2)==1,"bounded CPU parallelism");
+var big=new Rectangle(16,32,1600,912);
+var bands=FastCapture.SplitLargePatch([big],8);
+Check(bands.Count==4&&bands.Sum(r=>r.Width*r.Height)==big.Width*big.Height&&bands.All(r=>big.Contains(r))&&bands.Zip(bands.Skip(1)).All(pair=>pair.First.Bottom==pair.Second.Top),"large patch bands cover exactly the original region");
+Check(FastCapture.SplitLargePatch([new Rectangle(0,0,64,64)],8).Count==1,"small patch unchanged");
+Check(StreamProfile.SelectV3(1,1).Interval==16&&StreamProfile.SelectV3(2,1).Interval==20,"responsive capture targets");
+using(var ready=new LatestDesktopFrame()){
+    int signals=0;ready.FrameAvailable=()=>signals++;
+    ready.Publish(new Bitmap(2,2),1);
+    ready.Publish(new Bitmap(3,3),2);
+    var newestReady=ready.Take()!.Value;using(newestReady.Image)Check(signals==2&&newestReady.Image.Width==3,"immediate presentation signal keeps latest frame");
+}
 const int w=641,h=359;
 var old=new byte[w*h*4];var next=new byte[old.Length];
 Check(FastCapture.Changes(next,old,w,h,true,true).Count==0,"idle skips encoding");

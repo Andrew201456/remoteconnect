@@ -6,6 +6,7 @@ internal sealed class LatestDesktopFrame : IDisposable
     readonly object gate=new();
     (Bitmap Image,int Bytes,int Epoch)? frame;
     bool closed;
+    internal Action? FrameAvailable;
     CursorSnapshot? cursor;
     internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
     internal void SetCursor(int kind,int epoch)=>Volatile.Write(ref cursor,new CursorSnapshot(kind,epoch));
@@ -16,6 +17,8 @@ internal sealed class LatestDesktopFrame : IDisposable
             frame?.Image.Dispose();
             frame=(image,bytes,epoch);
         }
+        // Never invoke a presentation callback while holding the frame lock.
+        FrameAvailable?.Invoke();
     }
     internal (Bitmap Image,int Bytes,int Epoch)? Take()
     {
@@ -23,7 +26,7 @@ internal sealed class LatestDesktopFrame : IDisposable
     }
     public void Dispose()
     {
-        lock(gate){closed=true;frame?.Image.Dispose();frame=null;}
+        lock(gate){closed=true;frame?.Image.Dispose();frame=null;FrameAvailable=null;}
     }
 }
 

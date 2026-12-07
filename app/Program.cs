@@ -95,6 +95,7 @@ internal sealed class RemoteForm : Form
     readonly object inputGate=new();
     Session? inputSession;
     bool minimizing;
+    volatile bool presentationSuspended;
     Session? session;
     bool accepted, capturing, moving, busy, listening, paused, closing;
     long nextListenAt,nextJoinAt;
@@ -259,9 +260,11 @@ internal sealed class RemoteForm : Form
         fullscreenButton.Click += (_,_) => ToggleFullscreen();
         Resize += (_,_) => {
             bool minimized=WindowState==FormWindowState.Minimized;
+            presentationSuspended=minimized||!Visible;
             if(minimized!=minimizing){minimizing=minimized;StreamTrace.Write("window "+(minimized?"minimized":"restored"));}
             if(!minimized) { ApplyViewerLayout(); PresentLatestDesktop(); screen.Invalidate(); }
         };
+        VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();};
         LoadSettings();
         UpdateButtons();
         Shown += async (_,_) => { InitializeAppTray(); await RegisterAsync(); };
@@ -772,6 +775,17 @@ internal sealed class RemoteForm : Form
                     StartClipboard(s);
                     if(s.StreamV3) {
                         var slot=new LatestDesktopFrame(); latestDesktop=slot;
+                        int presentPosted=0;
+                        slot.FrameAvailable=()=>{
+                            if(presentationSuspended||Interlocked.Exchange(ref presentPosted,1)!=0)return;
+                            try{
+                                BeginInvoke((Action)(()=>{
+                                    Interlocked.Exchange(ref presentPosted,0);
+                                    if(session==s&&ReferenceEquals(latestDesktop,slot)&&!presentationSuspended)
+                                        PresentLatestDesktop();
+                                }));
+                            }catch(InvalidOperationException){Interlocked.Exchange(ref presentPosted,0);}
+                        };
                         try { await Task.Run(()=>DesktopStream.RunViewerAsync(s,slot,text=>ReceiveClipboardAsync(s,text),monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitorButtons(monitors);},s.Token))); }
                         finally { slot.Dispose(); }
                         return;
@@ -833,7 +847,7 @@ internal sealed class RemoteForm : Form
 
     void PresentLatestDesktop()
     {
-        if(!CanControl || WindowState==FormWindowState.Minimized || latestDesktop?.Take() is not { } next)return;
+        if(!CanControl || !Visible || WindowState==FormWindowState.Minimized || latestDesktop?.Take() is not { } next)return;
         if(session?.MultiMonitor==true && next.Epoch!=requestedMonitorEpoch){next.Image.Dispose();return;}
         presentedMonitorEpoch=next.Epoch;
         var previous=screen.Image;bool changedSize=previous?.Size!=next.Image.Size;

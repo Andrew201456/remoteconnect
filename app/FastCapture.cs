@@ -57,6 +57,7 @@ internal sealed class FastCapture : IDisposable
             if(delta)regions=Changes(current,prior,w,h,compare,modern);
             else regions=compare && current.SequenceEqual(prior) ? [] : [new Rectangle(0,0,w,h)];
             if(regions.Count==0)return null;
+            if(compare&&delta&&modern)regions=SplitLargePatch(regions,Environment.ProcessorCount);
             var frames=new List<CapturedFrame>(regions.Count);
             int dirtyArea=regions.Sum(r=>r.Width*r.Height);
             if(lastQuality!=profile.Quality)previousFullQuality=previousFullBytes=previousFullBudget=0;
@@ -66,7 +67,7 @@ internal sealed class FastCapture : IDisposable
                 var crops=new Bitmap?[regions.Count];var encoded=new CapturedFrame[regions.Count];
                 try{
                     for(int i=0;i<regions.Count;i++)crops[i]=captured.Clone(regions[i],PixelFormat.Format32bppRgb);
-                    Parallel.For(0,regions.Count,new ParallelOptions{MaxDegreeOfParallelism=2},i=>{
+                    Parallel.For(0,regions.Count,new ParallelOptions{MaxDegreeOfParallelism=ParallelDegree(Environment.ProcessorCount)},i=>{
                         var r=regions[i];int budget=modern?RegionBudget(profile.ByteBudget,r.Width*r.Height,dirtyArea):0;
                         encoded[i]=new CapturedFrame(Encode(crops[i]!,profile.Quality,modern,budget),r,false);
                     });
@@ -166,7 +167,26 @@ internal sealed class FastCapture : IDisposable
 
     // Allocate the batch budget by dirty area, with room for JPEG headers and
     // crisp small text patches. Large partial frames are no longer unbounded.
-    internal static bool ParallelRegions(int count,int area,int processors)=>count>=2&&area>=180000&&processors>=4;
+    internal static int ParallelDegree(int processors)=>Math.Clamp(processors-1,1,4);
+    internal static bool ParallelRegions(int count,int area,int processors)=>count>=2&&area>=120000&&processors>=3;
+    // Large moving regions can be encoded in independent, ordered horizontal
+    // bands. Never split the initial frame or a forced refresh: callers only
+    // use this for changes against an established canvas.
+    internal static List<Rectangle> SplitLargePatch(List<Rectangle> regions,int processors)
+    {
+        if(regions.Count!=1||processors<4)return regions;
+        var r=regions[0];
+        if((long)r.Width*r.Height<480000||r.Height<128)return regions;
+        int n=Math.Min(ParallelDegree(processors),r.Height/64);
+        int step=Math.Max(64,(r.Height/n/16)*16);
+        var result=new List<Rectangle>(n);
+        for(int i=0,y=r.Y;i<n;i++){
+            int h=i==n-1?r.Bottom-y:step;
+            if(h<=0)return regions;
+            result.Add(new Rectangle(r.X,y,r.Width,h));y+=h;
+        }
+        return result;
+    }
     internal static int RegionBudget(int budget,int area,int totalArea)=>
         Math.Max(12000,(int)((long)budget*area/Math.Max(1,totalArea)));
 
