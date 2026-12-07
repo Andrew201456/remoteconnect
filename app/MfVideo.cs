@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Buffers.Binary;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -187,8 +188,11 @@ internal sealed class MfDesktopCapture:IDisposable
     byte[]? current,previous,nv12,output;
     long timestamp,lastEncode,nextDxgiAttempt,nextBitrateUpdate;
     bool produced,canUpdateBitrate;
+    internal CaptureTiming Timing { get; private set; }
+
     internal List<CapturedFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch)
     {
+        long started=Stopwatch.GetTimestamp();
         Size next=requested.Fit(desktop);
         // Keep bitrate changes stable for a running stream. Resolution or
         // quality/monitor changes are applied with a new coded generation.
@@ -208,13 +212,16 @@ internal sealed class MfDesktopCapture:IDisposable
             nextDxgiAttempt=now+5_000;
             dxgi.TryInitialize(desktop);
         }
-        if(!dxgi.TryCopy(size,current!)){
+        long copyStarted=Stopwatch.GetTimestamp();
+        bool usedDxgi=dxgi.TryCopy(size,current!);
+        if(!usedDxgi){
             // Help a codec that buffers its first sample, even if DXGI has gone idle.
             if(dxgi.IsActive&&produced&&missing==0)return null;
             capture??=new NativeDesktopBuffer(size.Width,size.Height);
             capture.CopyDesktop(desktop,false);
             capture.Pixels.CopyTo(current!);
         }
+        long copied=Stopwatch.GetTimestamp();
         if(canUpdateBitrate&&spec.Bitrate!=requested.Bitrate&&now>=nextBitrateUpdate){
             nextBitrateUpdate=now+2_000;
             canUpdateBitrate=encoder!.TrySetBitrate(requested.Bitrate);
@@ -223,6 +230,7 @@ internal sealed class MfDesktopCapture:IDisposable
         if(produced&&now-lastEncode<1000&&current!.AsSpan().SequenceEqual(previous))return null;
         MfVideo.ToNv12(current!,size,nv12!,w,h);
         timestamp+=10_000_000L/spec.Fps;
+        long encodeStarted=Stopwatch.GetTimestamp();
         if(!encoder!.ProcessInput(nv12!,timestamp))throw new IOException("H264 input rejected.");
         lastEncode=now;
         (current,previous)=(previous,current);
@@ -238,6 +246,11 @@ internal sealed class MfDesktopCapture:IDisposable
             return null;
         }
         missing=0;produced=true;
+        Timing=new CaptureTiming(usedDxgi?"dxgi-readback":"gdi-dib",
+            Stopwatch.GetElapsedTime(started,copyStarted).TotalMilliseconds,
+            Stopwatch.GetElapsedTime(copyStarted,copied).TotalMilliseconds,
+            Stopwatch.GetElapsedTime(copied,encodeStarted).TotalMilliseconds,
+            Stopwatch.GetElapsedTime(encodeStarted).TotalMilliseconds);
         return frames;
     }
     internal void Reset()

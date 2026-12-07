@@ -38,6 +38,14 @@ Check(AccessSettings.TryRead(new AccessSettings("123456789","key","abcdefghijkl"
 Check(AccessSettings.TryRead(new AccessSettings("","", "abcdefghijkl"),out var unrestricted)&&unrestricted.Count==0,"legacy unrestricted migration");
 Check(!AccessSettings.TryRead(new AccessSettings("123456789","key","abcdefghijkl",new()),out _),"invalid migration cannot widen access");
 Check(AccessSettings.TryRead(new AccessSettings("123456789","key","abcdefghijkl",new(){{"123456789","key"},{"987654321","key2"}}),out var multi)&&multi.Count==2,"multiple pinned peers");
+TimingSamples samples=default;
+samples.Add(2);samples.Add(6);
+Check(samples.Count==2&&samples.Mean==4&&samples.Max==6&&samples.Take()=="4.00/6.00"&&samples.Count==0,
+    "pipeline timing sample reports mean and spike and resets");
+var ackTimings=new DesktopFrameWindow();
+ackTimings.Add(100,50,1000);ackTimings.Add(120,50,1200);
+Check(ackTimings.Ack(130,out long firstStamp)==30&&firstStamp==1000
+    &&ackTimings.Ack(140,out long secondStamp)==20&&secondStamp==1200,"ACK timing preserves send order");
 Check(DesktopFrameWindow.WindowAllows(4,4000,400)&&!DesktopFrameWindow.WindowAllows(6,6000,400),"small patches high RTT pipeline");
 Check(!DesktopFrameWindow.WindowAllows(2,200000,400)&&!DesktopFrameWindow.WindowAllows(4,400000,100),"large frame backlog bounded");
 Check(RemoteForm.TrayState(true,false,false,true,false)=="Ενεργή εισερχόμενη σύνδεση","tray active host");
@@ -137,6 +145,7 @@ using(var slot=new LatestDesktopFrame()){
     var newest=slot.Take()!.Value;
     using(newest.Image)Check(newest.Image.Width==3&&newest.Bytes==20,"latest frame replaces obsolete image");
     Check(slot.Take()==null,"frame slot drained");
+    Check(newest.ReadyAt>0&&slot.TakeReplacedCount()==1&&slot.TakeReplacedCount()==0,"pipeline tracks replaced decoded frames");
     slot.SetCursor(1,7);Check(slot.CursorState is {Kind:1,Epoch:7},"cursor state independent of frames");
     Check(RemoteCursor.Valid(1)&&!RemoteCursor.Valid(99)&&RemoteCursor.Resolve(1)==Cursors.Hand,"cursor mapping");
     slot.Publish(new Bitmap(4,4),30,7);

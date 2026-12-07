@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Net.WebSockets;
@@ -41,6 +42,9 @@ internal sealed class ViewerBox : PictureBox
     }
     // Runtime viewer setting; not a WinForms designer-serialized property.
     internal int ViewMode;
+    internal long FrameReadyAt;
+    internal TimingSamples RenderWait,RenderDraw;
+
     internal static Rectangle ImageBounds(Size client,Size image,int mode)
     {
         if(client.Width<1||client.Height<1||image.Width<1||image.Height<1)return Rectangle.Empty;
@@ -55,6 +59,8 @@ internal sealed class ViewerBox : PictureBox
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Image is not Image image || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+        long readyAt=FrameReadyAt;
+        long started=readyAt==0?0:Stopwatch.GetTimestamp();
         var rect=ImageBounds(ClientSize,image.Size,ViewMode);
         int x=rect.X,y=rect.Y,w=rect.Width,h=rect.Height;
         if (w == image.Width && h == image.Height) e.Graphics.DrawImageUnscaled(image, x, y);
@@ -62,6 +68,11 @@ internal sealed class ViewerBox : PictureBox
             e.Graphics.InterpolationMode = InterpolationMode.Bilinear;
             e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
             e.Graphics.DrawImage(image, new Rectangle(x,y,w,h), 0,0,image.Width,image.Height,GraphicsUnit.Pixel);
+        }
+        if(started!=0){
+            RenderDraw.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            RenderWait.Add(Stopwatch.GetElapsedTime(readyAt,started).TotalMilliseconds);
+            FrameReadyAt=0;
         }
     }
     protected override bool IsInputKey(Keys keyData) => true;
@@ -562,6 +573,8 @@ internal sealed class RemoteForm : Form
             if(directory.Id==null||(asHost&&!Configured))return;
             bounds=Screen.PrimaryScreen?.Bounds??throw new Exception("No display.");
             var previousClose=disconnecting;
+            long relayStarted=Stopwatch.GetTimestamp();
+            string role=asHost?"host":"viewer";
             using var relayDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
             for(int attempt=0;;attempt++){
                 current=new Session("direct/"+hostId,asHost);
@@ -584,6 +597,7 @@ internal sealed class RemoteForm : Form
                 }
             }
             if(session!=current)return;
+            StreamTrace.Write($"connect {role} relay_open_ms={Stopwatch.GetElapsedTime(relayStarted).TotalMilliseconds:F2}");
             if(asHost){hostFailures=0;nextListenAt=0;status.Text=OnlineStatus();RefreshTray();}
             if(!asHost){
                 status.Text="Αναμονή απάντησης από το άλλο PC…";
@@ -634,6 +648,8 @@ internal sealed class RemoteForm : Form
         bool viewerVideoAvailable = false;
         Rectangle batchDirty = Rectangle.Empty;
         string? expectedKey=null;
+        string role=s.Host?"host":"viewer";
+        long relayOpenedAt=Stopwatch.GetTimestamp(),pairedAt=0;
         while (!s.Token.IsCancellationRequested)
         {
             var msg = await s.ReceiveAsync();
@@ -645,13 +661,17 @@ internal sealed class RemoteForm : Form
                 var peer=notice[7..];
                 if(!DeviceDirectory.ValidId(peer)||peer==directory.Id||(!s.Host&&peer!=hostId))throw new CryptographicException();
                 if(s.Host&&allowedPeers.Count!=0&&!allowedPeers.ContainsKey(peer))throw new CryptographicException("Το ID δεν επιτρέπεται.");
+                pairedAt=Stopwatch.GetTimestamp();
+                StreamTrace.Write($"connect {role} relay_pair_wait_ms={Stopwatch.GetElapsedTime(relayOpenedAt,pairedAt).TotalMilliseconds:F2}");
                 helloSent=true;listening=false;UpdateButtons();
                 if(s.Host){
                     status.Text="Έλεγχος ταυτότητας καλούντος…";
                     _=ExpirePendingConnection(s,TimeSpan.FromSeconds(25),"Ο καλών δεν ολοκλήρωσε τη σύνδεση.");
                 }else status.Text="Έλεγχος ταυτότητας του άλλου PC…";
+                long lookupStarted=Stopwatch.GetTimestamp();
                 expectedKey=await directory.LookupAsync(peer);
                 if(session!=s)return;
+                StreamTrace.Write($"connect {role} directory_ms={Stopwatch.GetElapsedTime(lookupStarted).TotalMilliseconds:F2}");
                 if(allowedPeers.TryGetValue(peer,out var pinnedKey)&&expectedKey!=pinnedKey)throw new CryptographicException("Η ταυτότητα του PC άλλαξε.");
                 s.PeerId=peer;
                 await s.SendHandshakeAsync(new Packet("hello", PublicKey: identity.PublicKey, Challenge: s.Challenge, EphemeralKey: s.EphemeralKey));
@@ -672,7 +692,9 @@ internal sealed class RemoteForm : Form
                 else if (handshake.Type == "proof" && s.PeerKey != null && handshake.Signature != null &&
                     Identity.Verify(Convert.FromBase64String(s.PeerKey), s.Transcript(!s.Host, identity.PublicKey), handshake.Signature))
                 {
+                    long keyStarted=Stopwatch.GetTimestamp();
                     s.EstablishKeys(password, identity.PublicKey);
+                    StreamTrace.Write($"connect {role} key_setup_ms={Stopwatch.GetElapsedTime(keyStarted).TotalMilliseconds:F2} handshake_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2}");
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
                     if(!s.Host){
                         viewerVideoAvailable=MfVideo.IsReady;
@@ -760,6 +782,7 @@ internal sealed class RemoteForm : Form
                 if(!s.Host)status.Text="Αναμονή για έναρξη προβολής…";
                 if(s.Host)requestedQuality=s.StreamV2?Math.Clamp(p.Quality,0,3):0;
                 s.Authenticated = true;
+                StreamTrace.Write($"connect {role} authenticated_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} video={(s.VideoH264?"h264":"jpeg")}");
                 if(s.Host){
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264));
                     if(session==s)await ApproveAsync();
@@ -800,6 +823,7 @@ internal sealed class RemoteForm : Form
             else
             {
                 if (p.Type == "approved" && !accepted) {
+                    StreamTrace.Write($"connect viewer approved_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2}");
                     accepted = true; status.Text = "Αναμονή εικόνας…";
                     lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
                     homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
@@ -884,6 +908,7 @@ internal sealed class RemoteForm : Form
         if(session?.MultiMonitor==true && next.Epoch!=requestedMonitorEpoch){next.Image.Dispose();return;}
         presentedMonitorEpoch=next.Epoch;
         var previous=screen.Image;bool changedSize=previous?.Size!=next.Image.Size;
+        screen.FrameReadyAt=next.ReadyAt;
         screen.Image=next.Image;previous?.Dispose();
         if(changedSize)ConfigureViewport();
         NoteFrame(next.Bytes);PresentRemoteCursor();
@@ -906,7 +931,8 @@ internal sealed class RemoteForm : Form
         if(age>(session?.StreamV4==true?7500:3500)) { status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s"; StreamTrace.Write($"viewer no frame for {age}ms"); }
         else if(screen.Image is Image image) {
             status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · {(latestDesktop?.VideoActive==true?"H.264":"JPEG")}";
-            StreamTrace.Write($"viewer {image.Width}x{image.Height} fps={fps:F1} age={age}ms bytes={lastImageBytes}");
+            StreamTrace.Write($"pipeline render {image.Width}x{image.Height} fps={fps:F1} age={age}ms bytes={lastImageBytes} "+
+                $"painted={screen.RenderDraw.Count} render_wait_ms={screen.RenderWait.Take()} render_ms={screen.RenderDraw.Take()}");
         }
         else status.Text="Αναμονή εικόνας…";
     }
@@ -1215,6 +1241,7 @@ internal sealed class RemoteForm : Form
         Text = "FlameSupport"; TopMost = false; listening = false;
         latestMove=null;if(s is {Host:false}&&!homeSize.IsEmpty){Size=homeSize;homeSize=Size.Empty;}
         screen.Visible = false; UpdateButtons(); ApplyViewerLayout();
+        screen.FrameReadyAt=0;screen.RenderWait=screen.RenderDraw=default;
         var im = screen.Image; screen.Image = null; im?.Dispose();
         status.Text = message;
         if(s is {Host:true}&&!paused&&!closing&&!busy)_=ReconnectListenerAsync();

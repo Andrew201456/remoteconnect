@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Buffers.Binary;
@@ -13,6 +14,7 @@ internal sealed class FastCapture : IDisposable
     int width, height, stride;
     bool hasPrevious, disposed;
     int lastQuality, previousFullQuality, previousFullBytes, previousFullBudget;
+    internal CaptureTiming Timing { get; private set; }
     static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(x => x.FormatID == ImageFormat.Jpeg.Guid);
 
     public List<CapturedFrame>? Capture(Rectangle desktop, StreamProfile profile, bool delta, bool modern, bool force = false)
@@ -20,6 +22,7 @@ internal sealed class FastCapture : IDisposable
         lock (gate)
         {
             if (disposed) return null;
+            long started=Stopwatch.GetTimestamp();
             double scale = Math.Min(1, Math.Min(profile.Width / (double)desktop.Width, profile.Height / (double)desktop.Height));
             int w = Math.Max(1, (int)(desktop.Width * scale)), h = Math.Max(1, (int)(desktop.Height * scale));
             if ((bitmap == null && native==null) || w != width || h != height)
@@ -36,6 +39,7 @@ internal sealed class FastCapture : IDisposable
                 previous=new byte[stride*h];hasPrevious=false;
                 previousFullQuality=previousFullBytes=previousFullBudget=0;
             }
+            long copyStarted=Stopwatch.GetTimestamp();
             if(native!=null){
                 try{native.CopyDesktop(desktop,scale<1&&profile.Interval>25);}
                 catch(Exception ex){
@@ -46,6 +50,7 @@ internal sealed class FastCapture : IDisposable
                 }
             }
             if(native==null)CaptureFallback(desktop,profile,scale,w,h);
+            long copied=Stopwatch.GetTimestamp();
             // Compare the native pixel memory directly. A static desktop needs
             // neither a managed screenshot copy nor a JPEG encode.
             ReadOnlySpan<byte> current=native!=null?native.Pixels:pixels!;
@@ -61,6 +66,7 @@ internal sealed class FastCapture : IDisposable
             var frames=new List<CapturedFrame>(regions.Count);
             int dirtyArea=regions.Sum(r=>r.Width*r.Height);
             if(lastQuality!=profile.Quality)previousFullQuality=previousFullBytes=previousFullBudget=0;
+            long encodeStarted=Stopwatch.GetTimestamp();
             if(ParallelRegions(regions.Count,dirtyArea,Environment.ProcessorCount)){
                 // Clone on the capture thread; independent bitmaps can be encoded
                 // concurrently without sharing a GDI+ image or changing frame order.
@@ -85,9 +91,15 @@ internal sealed class FastCapture : IDisposable
                 }
                 frames.Add(new CapturedFrame(encoded.Bytes,region,full));
             }
+            long encodedAt=Stopwatch.GetTimestamp();
             if(native!=null)current.CopyTo(prior);
             else (pixels,previous)=(previous,pixels);
             hasPrevious=true;lastQuality=profile.Quality;
+            Timing=new CaptureTiming(native==null?"gdi-fallback":"gdi-dib",
+                Stopwatch.GetElapsedTime(started,copyStarted).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(copyStarted,copied).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(copied,encodeStarted).TotalMilliseconds+Stopwatch.GetElapsedTime(encodedAt).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(encodeStarted,encodedAt).TotalMilliseconds);
             return frames;
         }
     }
