@@ -6,7 +6,7 @@ using System.Text.Json;
 
 internal sealed record Packet(string Type, string? PublicKey = null, string? Challenge = null,
     string? Signature = null, string? EphemeralKey = null, string? Image = null, int X = 0, int Y = 0,
-    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false);
+    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0);
 
 internal sealed class Identity : IDisposable
 {
@@ -55,7 +55,7 @@ internal sealed class Session : IDisposable
     public string? PeerKey, PeerChallenge, PeerId;
     public bool Authenticated;
     public bool BinaryFrames;
-    public bool DeltaFrames;
+    public bool DeltaFrames, StreamV2;
     public Session(string room, bool host)
     {
         Host = host;
@@ -104,18 +104,26 @@ internal sealed class Session : IDisposable
         jpeg.CopyTo(payload, 1);
         return SendPayloadAsync(payload);
     }
-    public Task SendPatchAsync(CapturedFrame frame)
+    public Task SendPatchAsync(CapturedFrame frame,bool more)
     {
-        if (frame.Full) return SendFrameAsync(frame.Jpeg);
+        if (frame.Full) {
+            if(!StreamV2)return SendFrameAsync(frame.Jpeg);
+            var full=new byte[frame.Jpeg.Length+1];full[0]=0xF1;frame.Jpeg.CopyTo(full,1);
+            return SendImageAsync(full);
+        }
         var r = frame.Region;
         var payload = new byte[9 + frame.Jpeg.Length];
-        payload[0] = 0xF2;
+        payload[0] = more ? (byte)0xF3 : (byte)0xF2;
         BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(1), (ushort)r.X);
         BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(3), (ushort)r.Y);
         BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(5), (ushort)r.Width);
         BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(7), (ushort)r.Height);
         frame.Jpeg.CopyTo(payload, 9);
-        return SendPayloadAsync(payload);
+        return SendImageAsync(payload);
+    }
+    async Task SendImageAsync(byte[] payload)
+    {
+        foreach(var part in ImageParts.Split(payload))await SendPayloadAsync(part);
     }
     async Task SendPayloadAsync(byte[] plain)
     {

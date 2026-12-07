@@ -10,15 +10,15 @@ internal sealed class FastCapture : IDisposable
     byte[]? pixels, previous;
     int width, height, stride;
     bool hasPrevious, disposed;
-    long lastFull;
+    int lastQuality;
     static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(x => x.FormatID == ImageFormat.Jpeg.Guid);
 
-    public CapturedFrame? Capture(Rectangle desktop, int maxWidth, int quality, bool delta)
+    public List<CapturedFrame>? Capture(Rectangle desktop, StreamProfile profile, bool delta, bool modern)
     {
         lock (gate)
         {
             if (disposed) return null;
-            double scale = Math.Min(1, Math.Min(maxWidth / (double)desktop.Width, 720.0 / desktop.Height));
+            double scale = Math.Min(1, Math.Min(profile.Width / (double)desktop.Width, profile.Height / (double)desktop.Height));
             int w = Math.Max(1, (int)(desktop.Width * scale)), h = Math.Max(1, (int)(desktop.Height * scale));
             if (bitmap == null || w != width || h != height)
             {
@@ -57,53 +57,65 @@ internal sealed class FastCapture : IDisposable
             }
             finally { bitmap.UnlockBits(data); }
 
-            // Compare raw pixels before invoking the expensive JPEG encoder.
-            // Compare whole rows first, then locate changed pixel bounds only on changed rows.
-            int minX=w,minY=h,maxX=-1,maxY=-1;
-            if (hasPrevious)
-            {
-                for (int y=0;y<h;y++)
-                {
-                    int offset=y*stride;
-                    var row=current.AsSpan(offset,stride);
-                    var old=prior.AsSpan(offset,stride);
-                    if(row.SequenceEqual(old))continue;
-                    int l=0,r=w-1;
-                    while(l<w&&BinaryPrimitives.ReadUInt32LittleEndian(row.Slice(l*4,4))==BinaryPrimitives.ReadUInt32LittleEndian(old.Slice(l*4,4)))l++;
-                    while(r>=l&&BinaryPrimitives.ReadUInt32LittleEndian(row.Slice(r*4,4))==BinaryPrimitives.ReadUInt32LittleEndian(old.Slice(r*4,4)))r--;
-                    if(l<=r){ minX=Math.Min(minX,l);maxX=Math.Max(maxX,r);minY=Math.Min(minY,y);maxY=y; }
+            var regions=Changes(current,prior,w,h,hasPrevious && lastQuality==profile.Quality,delta && modern);
+            if(regions.Count==0)return null;
+            if(!delta)regions=[new Rectangle(0,0,w,h)];
+            var frames=new List<CapturedFrame>();
+            foreach(var region in regions){
+                bool full=region.Width==w && region.Height==h;
+                using var crop=full?null:bitmap.Clone(region,PixelFormat.Format32bppRgb);
+                frames.Add(new CapturedFrame(Encode(crop??bitmap,profile.Quality,modern),region,full));
+            }
+            (pixels,previous)=(previous,pixels);
+            hasPrevious=true;lastQuality=profile.Quality;
+            return frames;
+        }
+    }
+
+    // Merge adjacent dirty tiles. Distant changes (e.g. caret and clock)
+    // should not force an otherwise unchanged desktop through the encoder.
+    internal static List<Rectangle> Changes(byte[] current,byte[] prior,int w,int h,bool compare,bool sparse)
+    {
+        var full=new Rectangle(0,0,w,h);
+        if(!compare)return [full];
+        const int tile=64;
+        var regions=new List<Rectangle>();
+        Rectangle bounds=Rectangle.Empty;
+        int area=0;
+        for(int y=0;y<h;y+=tile){
+            int height=Math.Min(tile,h-y),start=-1;
+            for(int x=0;x<w+tile;x+=tile){
+                bool dirty=false;
+                int len=Math.Min(tile,w-x)*4;
+                if(x<w)for(int row=y;row<y+height;row++){
+                    int i=(row*w+x)*4;
+                    if(!current.AsSpan(i,len).SequenceEqual(prior.AsSpan(i,len))){dirty=true;break;}
                 }
-                if(maxX<0)return null;
+                if(dirty){if(start<0)start=x;continue;}
+                if(start<0)continue;
+                var r=new Rectangle(start,y,Math.Min(x,w)-start,height);
+                start=-1;area+=r.Width*r.Height;
+                bounds=bounds.IsEmpty?r:Rectangle.Union(bounds,r);
+                int above=regions.FindLastIndex(v=>v.Bottom==y&&v.X==r.X&&v.Width==r.Width);
+                if(above>=0)regions[above]=Rectangle.Union(regions[above],r);
+                else regions.Add(r);
             }
-            long now=Environment.TickCount64;
-            bool full=!hasPrevious||!delta||now-lastFull>10000;
-            var region=new Rectangle(0,0,w,h);
-            if(!full)
-            {
-                // Expand to 16-pixel boundaries for stable JPEG blocks.
-                int left=minX/16*16, top=minY/16*16;
-                int right=Math.Min(w,((maxX+16)/16)*16), bottom=Math.Min(h,((maxY+16)/16)*16);
-                var changed=Rectangle.FromLTRB(left,top,right,bottom);
-                if((long)changed.Width*changed.Height<(long)w*h*65/100)region=changed;
-                else full=true;
-            }
-            Bitmap image=bitmap;
-            Bitmap? crop=null;
-            try
-            {
-                if(!full){crop=bitmap.Clone(region,PixelFormat.Format32bppRgb);image=crop;}
-                using var output=new MemoryStream();
-                using var parameters=new EncoderParameters(1);
-                parameters.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)quality);
-                image.Save(output,Jpeg,parameters);
-                if(output.Length>350000)return null;
-                // The caller disconnects on send failure; only successful capture advances the baseline.
-                (pixels,previous)=(previous,pixels);
-                hasPrevious=true;
-                if(full)lastFull=now;
-                return new CapturedFrame(output.ToArray(),region,full);
-            }
-            finally {crop?.Dispose();}
+        }
+        if(regions.Count==0)return [];
+        if(sparse&&regions.Count<=12&&area*4<bounds.Width*bounds.Height*3)return regions;
+        return [bounds];
+    }
+
+    internal static byte[] Encode(Bitmap image,int quality,bool modern)
+    {
+        using var output=new MemoryStream();
+        for(int q=quality;;q=Math.Max(1,q-12)){
+            output.SetLength(0);output.Position=0;
+            using var parameters=new EncoderParameters(1);
+            parameters.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)q);
+            image.Save(output,Jpeg,parameters);
+            // Modern receivers reassemble large images. Older ones need a smaller JPEG.
+            if(modern||output.Length<=350000||q==1)return output.ToArray();
         }
     }
 

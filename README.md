@@ -9,6 +9,11 @@ Use the updated RemoteConnect.exe on both Windows PCs and deploy Worker version 
 
 Existing restricted settings still require the previous peer identity. To switch to access from any PC with the password, explicitly save a fresh password in Settings. Do not reuse the old password. The host stores its password locally under Windows DPAPI. The viewer clears the password field on connection. Use only with permission.
 
+## Picture quality
+Update both PCs for live quality control. Choose before connecting or during a session. F8 opens the same menu in fullscreen. The viewer remembers the selection locally. Automatic adapts to acknowledgment delay and capture cost. Speed caps width at 1024, Balanced at 1600 and High at 1920. The source aspect ratio is preserved and small displays are never upscaled during capture. High uses more bandwidth.
+
+Separate changed areas can travel together without resending the intervening desktop. Large JPEG images travel in authenticated parts. The viewer acknowledges the final patch of each update. Older clients negotiate the original single-region format. No Worker update is needed for these stream changes.
+
 ## Cloudflare
 Existing Git-connected remoteconnect Worker, deploy command `npx wrangler deploy`. No ENROLLMENT_KEY required; an existing secret can be deleted. /health should return version 4. The server allocates unique IDs to signed Windows device identities transactionally, rate limits registrations and requests, and relays connections. Registration is public; this is not a private enrollment directory. Public keys, device IDs and rate-limit records (including hashed IP for registration) are stored. No passwords, screen frames or input are stored by the application backend. Cloudflare sees metadata and public handshake material. Observability disabled in configuration; not anonymous.
 
