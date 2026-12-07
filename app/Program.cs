@@ -215,7 +215,11 @@ internal sealed class RemoteForm : Form
         };
         LoadSettings();
         UpdateButtons();
-        Shown += async (_,_) => { InitializeAppTray(); await RegisterAsync(); };
+        Shown += async (_,_) => {
+            InitializeAppTray();
+            await CheckUpdatesAsync(automatic:true);
+            if(!closing&&!IsDisposed)await RegisterAsync();
+        };
         retry.Click += async (_,_) => await RegisterAsync();
         settings.Click += (_,_) => OpenSettings();
         join.Click += async (_,_) => await JoinAsync();
@@ -332,7 +336,7 @@ internal sealed class RemoteForm : Form
         finally { busy=false; UpdateButtons(); }
         _=ListenAsync();
     }
-    async Task CheckUpdatesAsync()
+    async Task CheckUpdatesAsync(bool automatic=false)
     {
         if(busy||closing||(session!=null&&!listening))return;
         using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
@@ -342,20 +346,21 @@ internal sealed class RemoteForm : Form
         UpdateButtons();
         bool restart=false;
         try{
-            update.Text="Έλεγχος…";
-            var release=await Updater.CheckAsync(cancel.Token);
+            update.Text="Έλεγχος για νέα έκδοση…";
+            // Fail open on an unavailable release service rather than block normal startup.
+            using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
+            check.CancelAfter(TimeSpan.FromSeconds(10));
+            var release=await Updater.CheckAsync(check.Token);
             cancel.Token.ThrowIfCancellationRequested();
             if(release==null){
-                if(!closeAfterCancel)MessageBox.Show(this,"Έχεις την τελευταία έκδοση.","FlameSupport",
+                if(!automatic&&!closeAfterCancel)MessageBox.Show(this,"Έχεις την τελευταία έκδοση.","FlameSupport",
                     MessageBoxButtons.OK,MessageBoxIcon.Information);
-            }else if(!closeAfterCancel && MessageBox.Show(this,Updater.ConfirmationText(release.Version),
-                "FlameSupport — Ενημέρωση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button2)==DialogResult.Yes){
-                cancel.Token.ThrowIfCancellationRequested();
+            }else if(!closeAfterCancel){
                 restart=await Updater.InstallAsync(release,text=>update.Text=text,cancel.Token);
             }
         }catch(Exception ex){
-            if(!closeAfterCancel)MessageBox.Show(this,"Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,
+            StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);
+            if(!automatic&&!closeAfterCancel)MessageBox.Show(this,"Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,
                 "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }finally{
             updateCancel=null;busy=false;update.Text=UpdateLabel;UpdateButtons();
@@ -940,7 +945,7 @@ internal sealed class RemoteForm : Form
         double w = im.Width * scale, h = im.Height * scale;
         int x = (int)Math.Clamp((e.X - (screen.ClientSize.Width - w) / 2) / w * 10000, 0, 10000);
         int y = (int)Math.Clamp((e.Y - (screen.ClientSize.Height - h) / 2) / h * 10000, 0, 10000);
-        int button = e.Button == MouseButtons.Left ? 1 : e.Button == MouseButtons.Right ? 2 : e.Button == MouseButtons.Middle ? 3 : 0;
+        int button = PointerButton(e.Button);
         if ((type == "down" || type == "up") && button == 0) return;
         await SafeSend(new Packet(type, X: x, Y: y, Button: button, Delta: e.Delta,MonitorEpoch:presentedMonitorEpoch));
     }
@@ -961,7 +966,7 @@ internal sealed class RemoteForm : Form
         var target=display??bounds;
         SetCursorPos(target.Left + (int)(p.X / 10000.0 * (target.Width - 1)), target.Top + (int)(p.Y / 10000.0 * (target.Height - 1)));
         if (p.Type == "wheel") mouse_event(0x0800, 0, 0, Math.Clamp(p.Delta, -1200, 1200), UIntPtr.Zero);
-        if ((p.Type is "down" or "up") && p.Button is >= 1 and <= 3)
+        if ((p.Type is "down" or "up") && p.Button is >= 1 and <= 5)
         {
             bool down = p.Type == "down";
             if (down) heldButtons.Add(p.Button); else heldButtons.Remove(p.Button);
@@ -969,10 +974,19 @@ internal sealed class RemoteForm : Form
         }
     }
 
+    internal static int PointerButton(MouseButtons button) => button switch {
+        MouseButtons.Left => 1, MouseButtons.Right => 2, MouseButtons.Middle => 3,
+        MouseButtons.XButton1 => 4, MouseButtons.XButton2 => 5, _ => 0
+    };
+    internal static (uint Flag,int Data) MouseButtonEvent(int button,bool up) => button switch {
+        1 => (up ? 4u : 2u,0), 2 => (up ? 16u : 8u,0), 3 => (up ? 64u : 32u,0),
+        4 => (up ? 0x0100u : 0x0080u,1), 5 => (up ? 0x0100u : 0x0080u,2),
+        _ => (0u,0)
+    };
     static void MouseButton(int button, bool up)
     {
-        uint flag = button switch { 1 => up ? 4u : 2u, 2 => up ? 16u : 8u, 3 => up ? 64u : 32u, _ => 0u };
-        if (flag != 0) mouse_event(flag, 0, 0, 0, UIntPtr.Zero);
+        var (flag,data)=MouseButtonEvent(button,up);
+        if (flag != 0) mouse_event(flag, 0, 0, data, UIntPtr.Zero);
     }
     static void Key(int key, bool up)
     {

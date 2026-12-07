@@ -55,8 +55,8 @@ internal static class Updater
         return Process.Start(info)??throw new IOException("Αποτυχία εκκίνησης.");
     }
 
-    internal static string ConfirmationText(Version version)=>
-        $"Υπάρχει μια νέα διαθέσιμη ενημέρωση (v{version.ToString(3)}).\n\nΘέλεις να την εγκαταστήσεις;";
+    internal static string DownloadText(Version version,long percent=0)=>
+        $"Λήψη νέας έκδοσης v{version.ToString(3)} · {percent}%";
 
     public static async Task<Release?> CheckAsync(CancellationToken token)
     {
@@ -71,7 +71,7 @@ internal static class Updater
         string stage=target+".rc-"+Guid.NewGuid().ToString("N")+".exe";
         bool started=false,created=false;
         try{
-            report("Λήψη "+release.Version.ToString(3)+"…");
+            report(DownloadText(release.Version));
             using var response=await Http.GetAsync(release.Url,HttpCompletionOption.ResponseHeadersRead,token);
             response.EnsureSuccessStatusCode();
             if(response.RequestMessage?.RequestUri?.Scheme!="https")throw new InvalidDataException();
@@ -85,7 +85,7 @@ internal static class Updater
                     if(total>release.Size)throw new InvalidDataException();
                     await output.WriteAsync(buffer.AsMemory(0,read),token);
                     long percent=total*100/release.Size;
-                    if(percent!=last){report("Λήψη "+release.Version.ToString(3)+" · "+percent+"%");last=percent;}
+                    if(percent!=last){report(DownloadText(release.Version,percent));last=percent;}
                 }
             }
             report("Έλεγχος αρχείου…");
