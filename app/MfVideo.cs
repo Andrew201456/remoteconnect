@@ -25,7 +25,7 @@ internal static class VideoWire
 {
     internal const byte Marker=0xF7,MoreMarker=0xF8;
     internal static bool IsVideo(byte marker)=>marker is Marker or MoreMarker;
-    internal const int Header=9;
+    internal const int Header=9,RetryFps=30;
     internal static bool ValidSize(Size s)=>s.Width>=2&&s.Height>=2&&s.Width<=1920&&s.Height<=1080&&s.Width%2==0&&s.Height%2==0;
     internal static byte[] Pack(byte[] data,Size size,int generation,bool more=false)
     {
@@ -99,15 +99,23 @@ internal static class MfVideo
     static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(()=>Probe(VideoSpec.Select(1,1,0) with {Fps=30},roundtrip:false)));
     static readonly Lazy<Task<bool>> decoderReady=new(()=>Task.Run(ProbeDecoder));
 
-    // Check each role independently and leave the handshake free to proceed.
+    // Start both checks while the app registers, before a session needs them.
     internal static void WarmUp()
     {
         _=decoderReady.Value;
         _=encoderReady.Value;
     }
-    internal static bool CanEncode=>ProbeSucceeded(encoderReady.Value);
-    internal static bool CanDecode=>ProbeSucceeded(decoderReady.Value);
-    internal static bool ProbeSucceeded(Task<bool> probe)=>probe.IsCompletedSuccessfully&&probe.Result;
+    static readonly TimeSpan ProbeWait=TimeSpan.FromMilliseconds(750);
+    internal static Task<bool> CanEncodeAsync(CancellationToken token)=>WaitForProbeAsync(encoderReady.Value,ProbeWait,token);
+    internal static Task<bool> CanDecodeAsync(CancellationToken token)=>WaitForProbeAsync(decoderReady.Value,ProbeWait,token);
+
+    internal static async Task<bool> WaitForProbeAsync(Task<bool> probe,TimeSpan timeout,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        try { return await probe.WaitAsync(timeout,token).ConfigureAwait(false); }
+        catch(TimeoutException) { return false; }
+        catch(Exception) when(probe.IsFaulted) { return false; }
+    }
     internal static int Align(int value)=>(value+15)&~15;
     internal static int Clamp(int value)=>Math.Clamp(value,0,255);
 

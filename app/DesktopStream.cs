@@ -158,7 +158,7 @@ internal static class DesktopStream
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
         var flow=new DesktopFrameWindow();
-        int mode=initialMode,videoEnabled=s.VideoH264?1:0;
+        int mode=initialMode,videoEnabled=s.VideoH264?1:0,videoRestart=0;
         var selection=new MonitorSelection(0,0);
         if(s.MultiMonitor)await s.SendAsync(new Packet("monitors",Monitors:displays.Select((r,i)=>new MonitorInfo(i,r.Width,r.Height)).ToArray())).ConfigureAwait(false);
         async Task Read()
@@ -166,6 +166,7 @@ internal static class DesktopStream
             long lastLog=Environment.TickCount64;
             TimingSamples acknowledgments=default;
             using var clip=new ClipboardWire();
+            bool requestedVideoRestart=false;
             while(!token.IsCancellationRequested){
                 var message=await s.ReceiveAsync().ConfigureAwait(false);
                 if(message==null)return;
@@ -185,7 +186,13 @@ internal static class DesktopStream
                         lastLog=now;
                         StreamTrace.Write($"pipeline host ack count={acknowledgments.Count} ack_rtt_ms={acknowledgments.Take()} pending={flow.Pending}");
                     }
-                }else if(packet.Type=="videoFallback"&&s.VideoH264)Interlocked.Exchange(ref videoEnabled,0);
+                }else if(packet.Type=="videoFallback"&&s.VideoH264){
+                    if(packet.Quality!=VideoWire.RetryFps)Interlocked.Exchange(ref videoEnabled,0);
+                    else if(!requestedVideoRestart){
+                        requestedVideoRestart=true;
+                        Interlocked.Exchange(ref videoRestart,1);
+                    }
+                }
                 else if(packet.Type=="quality") Interlocked.Exchange(ref mode,Math.Clamp(packet.Quality,0,3));
                 else if(packet.Type=="monitorSelect" && s.MultiMonitor){
                     var current=Volatile.Read(ref selection);
@@ -244,6 +251,11 @@ internal static class DesktopStream
                 bool useVideo=Volatile.Read(ref videoEnabled)!=0;
                 if(usedVideo&&!useVideo){video.Reset();lastFrame=0;}
                 usedVideo=useVideo;
+                if(useVideo&&Interlocked.Exchange(ref videoRestart,0)!=0){
+                    StreamTrace.Write("H264 host retry at 30 FPS requested by viewer");
+                    videoAt60=false;
+                    video.Reset();lastFrame=0;
+                }
                 var current=Volatile.Read(ref selection);
                 Rectangle desktop=displays[current.Index];
                 var profile=StreamProfile.SelectV3(selected,adaptive,desktop.Size);
@@ -346,7 +358,8 @@ internal static class DesktopStream
         using var parts=new ImageParts();
         using var canvas=new DesktopCanvas();
         using var video=new MfVideoDecoder();
-        bool videoFailed=false;int missingVideo=0;
+        bool videoFailed=false,retriedVideo=false;
+        int missingVideo=0,rejectedGeneration=-1;
         using var clip=new ClipboardWire();
         long lastLog=Environment.TickCount64;
         int epoch=0;
@@ -395,15 +408,25 @@ internal static class DesktopStream
             if(VideoWire.IsVideo(data[0])){
                 if(!s.VideoH264)throw new InvalidDataException("Video not negotiated.");
                 if(!videoFailed){
+                    int generation=0;
                     try{
-                        var image=video.Decode(data);
-                        batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
-                        if(image!=null){missingVideo=0;slot.VideoActive=true;slot.Publish(image,data.Length,epoch);}
-                        else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");
+                        generation=VideoWire.Read(data).Generation;
+                        if(generation!=rejectedGeneration){
+                            var image=video.Decode(data);
+                            batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
+                            if(image!=null){missingVideo=0;slot.VideoActive=true;slot.Publish(image,data.Length,epoch);}
+                            else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");
+                        }
                     }catch(Exception ex){
-                        videoFailed=true;slot.VideoActive=false;video.Dispose();
-                        StreamTrace.Write("H264 viewer fallback: "+ex.GetType().Name+" "+ex.Message);
-                        await s.SendAsync(new Packet("videoFallback")).ConfigureAwait(false);
+                        slot.VideoActive=false;video.Dispose();
+                        bool retry=!retriedVideo&&generation>0;
+                        retriedVideo=true;
+                        videoFailed=!retry;
+                        rejectedGeneration=generation;
+                        missingVideo=0;
+                        StreamTrace.Write($"H264 viewer {(retry?"retry at 30 FPS":"fallback")}: {ex.GetType().Name} {ex.Message}");
+                        // Older hosts treat the same request as ordinary JPEG fallback.
+                        await s.SendAsync(new Packet("videoFallback",Quality:retry?VideoWire.RetryFps:0)).ConfigureAwait(false);
                     }
                 }
                 // One ACK per ordered batch, even when an encoder outputs several access units.

@@ -275,7 +275,7 @@ internal sealed class RemoteForm : Form
         VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();};
         LoadSettings();
         UpdateButtons();
-        if(startServices)Shown += async (_,_) => { InitializeAppTray(); await RegisterAsync(); };
+        if(startServices)Shown += async (_,_) => { InitializeAppTray(); MfVideo.WarmUp(); await RegisterAsync(); };
         retry.Click += async (_,_) => await RegisterAsync();
         settings.Click += (_,_) => OpenSettings();
         join.Click += async (_,_) => await JoinAsync();
@@ -690,7 +690,6 @@ internal sealed class RemoteForm : Form
             status.Text="Σύνδεση στον server…";
             if(!await directory.RegisterAsync()) { status.Text="Αποτυχία εγγραφής. Πάτα Επανάληψη."; return; }
             ownId.Text=DeviceDirectory.Format(directory.Id!);
-            MfVideo.WarmUp();
             status.Text=Configured?"Online":"Online • Όρισε πρόσβαση στις Ρυθμίσεις.";
         } catch(Exception ex) { status.Text="Αδυναμία σύνδεσης: "+ex.Message; }
         finally { busy=false; UpdateButtons(); }
@@ -952,8 +951,9 @@ internal sealed class RemoteForm : Form
                     StreamTrace.Write($"connect {role} key_setup_ms={Stopwatch.GetElapsedTime(keyStarted).TotalMilliseconds:F2} handshake_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2}");
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
                     if(!s.Host){
-                        viewerVideoAvailable=MfVideo.CanDecode;
                         status.Text="Έλεγχος κωδικού στο άλλο PC…";
+                        viewerVideoAvailable=await MfVideo.CanDecodeAsync(s.Token);
+                        StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,
                             MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable));
@@ -1033,7 +1033,9 @@ internal sealed class RemoteForm : Form
                 s.ClipboardText=s.StreamV3&&p.ClipboardText;
                 s.MultiMonitor=s.StreamV3&&p.MultiMonitor;
                 s.CursorSync=s.StreamV3&&p.CursorSync;
-                s.VideoH264=s.StreamV4&&p.VideoH264&&(s.Host?MfVideo.CanEncode:viewerVideoAvailable);
+                s.VideoH264=s.StreamV4&&p.VideoH264&&(s.Host?await MfVideo.CanEncodeAsync(s.Token):viewerVideoAvailable);
+                if(!s.VideoH264)
+                    StreamTrace.Write($"H264 {role} not negotiated: stream_v4={s.StreamV4} peer_video={p.VideoH264}");
                 if(!s.Host)status.Text="Αναμονή για έναρξη προβολής…";
                 if(s.Host)requestedQuality=s.StreamV2?Math.Clamp(p.Quality,0,3):0;
                 s.Authenticated = true;

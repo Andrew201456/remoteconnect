@@ -181,10 +181,15 @@ using(var decodedRed=MfVideo.ToBitmap(yuv,new Size(4,4),16,16)){
     Check(color.R>240&&color.G<15&&color.B<15,"NV12 conversion and padded frame");
 }
 var slowProbe=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-Check(!MfVideo.ProbeSucceeded(slowProbe.Task),"pending H264 probe cannot delay authentication");
+var waitForProbe=MfVideo.WaitForProbeAsync(slowProbe.Task,TimeSpan.FromSeconds(2),CancellationToken.None);
+Check(!waitForProbe.IsCompleted,"pending H264 probe gets a chance to finish");
 slowProbe.SetResult(true);
-Check(MfVideo.ProbeSucceeded(slowProbe.Task),"completed H264 probe is ready for negotiation");
-Check(!MfVideo.ProbeSucceeded(Task.FromResult(false)),"unavailable H264 leaves JPEG negotiable");
+Check(waitForProbe.GetAwaiter().GetResult(),"probe completing during authentication selects H264");
+Check(!MfVideo.WaitForProbeAsync(Task.FromResult(false),TimeSpan.Zero,CancellationToken.None).GetAwaiter().GetResult(),
+    "unavailable H264 leaves JPEG negotiable");
+var stalledProbe=new TaskCompletionSource<bool>();
+Check(!MfVideo.WaitForProbeAsync(stalledProbe.Task,TimeSpan.Zero,CancellationToken.None).GetAwaiter().GetResult(),
+    "stalled H264 probe does not block authentication");
 bool h264Available=Task.Run(()=>MfVideo.Probe(new VideoSpec(64,64,30,500_000,EncoderTuning.Speed))).GetAwaiter().GetResult();
 if(h264Available||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     Check(h264Available,"Media Foundation H264 capability probe");
@@ -195,6 +200,8 @@ if(h264Available||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         "Media Foundation H264 Speed 720p60 roundtrip");
     Check(Task.Run(()=>MfVideo.Probe(balanced)).GetAwaiter().GetResult(),
         "Media Foundation H264 Balanced 900p60 roundtrip");
+    Check(Task.Run(()=>MfVideo.Probe(balanced with {Fps=VideoWire.RetryFps})).GetAwaiter().GetResult(),
+        "Media Foundation H264 Balanced 900p30 retry roundtrip");
     Check(Task.Run(()=>MfVideo.Probe(videoDetail)).GetAwaiter().GetResult(),
         "Media Foundation H264 Detail 1080p30 roundtrip");
 }else Console.WriteLine("SKIP Media Foundation H264 unavailable; JPEG fallback remains active");
