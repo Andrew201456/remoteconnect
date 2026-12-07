@@ -31,16 +31,16 @@ internal sealed class RemoteForm : Form
     readonly TextBox targetId = new() { Dock = DockStyle.Fill, PlaceholderText = "123 456 789" };
     readonly TextBox remotePassword = new() { Dock=DockStyle.Fill, PlaceholderText="Κωδικός άλλου PC", UseSystemPasswordChar=true, MaxLength=256 };
     const string UpdateLabel="Έλεγχος για ενημερώσεις";
-    readonly Button update=new(){Text=UpdateLabel,AutoSize=true,FlatStyle=FlatStyle.Flat,ForeColor=Color.FromArgb(145,207,255)};
+    readonly ActionButton update=new(){Text=UpdateLabel,AutoSize=true,FlatStyle=FlatStyle.Flat,ForeColor=Color.FromArgb(145,207,255)};
     readonly FlowLayoutPanel updates=new(){Dock=DockStyle.Fill,AutoSize=true};
     CancellationTokenSource? updateCancel;
     bool closeAfterCancel;
-    readonly Button settings = new() { Text = "Ρυθμίσεις", AutoSize = true };
-    readonly Button join = new() { Text = "Σύνδεση", AutoSize = true };
-    readonly Button copy = new() { Text = "Αντιγραφή", AutoSize = true };
-    readonly Button stop = new() { Text = "Αποσύνδεση", AutoSize = true, Visible = false };
-    readonly Button resume = new() { Text = "Ενεργοποίηση πρόσβασης", AutoSize = true, Visible = false };
-    readonly Button retry = new() { Text = "Επανάληψη", AutoSize = true, Visible = false };
+    readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
+    readonly ActionButton join=new() { Text = "Σύνδεση", AutoSize = true };
+    readonly ActionButton copy=new() { Text = "Αντιγραφή", AutoSize = true };
+    readonly ActionButton stop=new() { Text = "Αποσύνδεση", AutoSize = true, Visible = false };
+    readonly ActionButton resume=new() { Text = "Ενεργοποίηση πρόσβασης", AutoSize = true, Visible = false };
+    readonly ActionButton retry=new() { Text = "Επανάληψη", AutoSize = true, Visible = false };
     readonly Label status = new() { Text = "Σύνδεση στον server…", AutoSize = true, MaximumSize = new Size(380,0) };
     readonly ViewerBox screen = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(8,15,26), Visible = false };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
@@ -48,7 +48,8 @@ internal sealed class RemoteForm : Form
     readonly HashSet<int> heldKeys = new(), heldButtons = new();
     Session? session;
     bool accepted, capturing, moving, busy, listening, paused, closing;
-    int mouseTick;
+    MouseEventArgs? latestMove;
+    Size homeSize;
     int pendingFrames;
     long lastFrameAt;
     long lastAckAt;
@@ -68,7 +69,8 @@ internal sealed class RemoteForm : Form
     Rectangle windowedBounds;
     FormWindowState windowedState;
     TableLayoutPanel? mainLayout;
-    readonly Button fullscreenButton = new() { Text = "Πλήρης οθόνη (F11)", AutoSize = true, Visible = false };
+    Control? homePanel,sessionBar;
+    readonly ActionButton fullscreenButton=new() { Text = "Πλήρης οθόνη (F11)", AutoSize = true, Visible = false };
     Rectangle bounds;
     string allowedId = "", localPassword = "";
     string? pinnedKey;
@@ -80,44 +82,44 @@ internal sealed class RemoteForm : Form
     {
         directory = new DeviceDirectory(identity);
         Text = "RemoteConnect";
-        Size = new Size(510, 465);
-        MinimumSize = new Size(455, 445);
-        StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(12,22,38);
-        ForeColor = Color.WhiteSmoke;
-        Font = new Font("Segoe UI", 10);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 8 };
-        mainLayout = layout;
-        for (int i = 0; i < 6; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        SuspendLayout();
+        Font=new Font("Segoe UI",10);
+        StartPosition=FormStartPosition.CenterScreen;
+        BackColor=Theme.Night;ForeColor=Color.White;DoubleBuffered=true;
+        ClientSize=new Size(520,590);MinimumSize=new Size(460,550);
+        var layout=new TableLayoutPanel{AutoScroll=true,Dock=DockStyle.Fill,Padding=new Padding(22),ColumnCount=1,RowCount=4};
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        var heading = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        heading.Controls.Add(new Label { Text = "RemoteConnect", Font = new Font("Segoe UI",20,FontStyle.Bold), AutoSize = true });
-        heading.Controls.Add(settings);
-        ownId.BackColor=BackColor; ownId.ForeColor=Color.FromArgb(127,205,255);
-        ownId.BorderStyle=BorderStyle.None; ownId.TabStop=false;
-        layout.Controls.Add(heading,0,0);
-        layout.Controls.Add(new Label { Text = "Το ID αυτού του υπολογιστή", AutoSize = true },0,1);
-        ownId.Font = new Font("Segoe UI",20,FontStyle.Bold);
-        var identityRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
-        identityRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        identityRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        identityRow.Controls.Add(ownId,0,0); identityRow.Controls.Add(copy,1,0);
-        layout.Controls.Add(identityRow,0,2);
-        layout.Controls.Add(new Label { Text = "Σύνδεση σε άλλο PC", AutoSize = true, Margin = new Padding(3,12,3,3) },0,3);
-        targetId.Font = new Font("Segoe UI",14);
-        var connectRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
-        connectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        connectRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        targetId.PlaceholderText="ID άλλου PC";
-        remotePassword.Font=targetId.Font;
-        connectRow.Controls.Add(targetId,0,0);
-        connectRow.Controls.Add(remotePassword,0,1);
-        connectRow.Controls.Add(join,1,0); connectRow.SetRowSpan(join,2);
-        join.Dock=DockStyle.Fill;join.MinimumSize=new Size(110,40);
-        status.ForeColor=Color.FromArgb(157,183,212);
-        layout.Controls.Add(connectRow,0,4);
-        var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        foreach (var b in new[] { stop, resume, retry, fullscreenButton }) bottom.Controls.Add(b);
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        mainLayout=layout;
+        var home=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,Margin=Padding.Empty};
+        home.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        homePanel=home;layout.Controls.Add(home,0,0);
+        var heading=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,Margin=new Padding(0,0,0,12)};
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var brand=new FlowLayoutPanel{AutoSize=true,WrapContents=false,Margin=Padding.Empty};
+        brand.Controls.Add(new MonitorMark());brand.Controls.Add(Theme.Caption("RemoteConnect",17,true));
+        heading.Controls.Add(brand,0,0);heading.Controls.Add(settings,1,0);home.Controls.Add(heading,0,0);
+        var local=new Surface(2);
+        local.Controls.Add(Theme.Caption("Το ID μου"),0,0);
+        ownId.Font=new Font("Segoe UI",24,FontStyle.Bold);ownId.BackColor=Theme.Card;
+        ownId.ForeColor=Theme.Light;ownId.BorderStyle=BorderStyle.None;ownId.TabStop=false;
+        ownId.AccessibleName="Το ID μου";copy.Anchor=AnchorStyles.Right;
+        local.Controls.Add(ownId,0,1);local.Controls.Add(copy,1,1);home.Controls.Add(local,0,1);
+        var connect=new Surface(1);
+        connect.Controls.Add(Theme.Caption("Σύνδεση σε άλλο PC",13,true),0,0);
+        targetId.PlaceholderText="ID υπολογιστή";remotePassword.PlaceholderText="Κωδικός πρόσβασης";
+        connect.Controls.Add(Theme.Input(targetId,"ID άλλου PC"),0,1);
+        connect.Controls.Add(Theme.Input(remotePassword,"Κωδικός άλλου PC"),0,2);
+        join.BackColor=Theme.Blue;join.Font=new Font("Segoe UI",11,FontStyle.Bold);
+        join.Dock=DockStyle.Fill;join.Margin=new Padding(0,9,0,0);join.MinimumSize=new Size(0,44);
+        connect.Controls.Add(join,0,3);home.Controls.Add(connect,0,2);
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true,Margin=new Padding(0,6,0,0)};
+        stop.BackColor=Color.FromArgb(151,47,61);
+        foreach(var b in new[]{stop,resume,retry,fullscreenButton})bottom.Controls.Add(b);
+        quality.FlatStyle=FlatStyle.Flat;quality.BackColor=Theme.Card;quality.ForeColor=Color.White;
         quality.Items.AddRange(Modes);
         int savedMode=0;
         try{if(Registry.GetValue(RegistryPath,"Quality",0) is int q && q is >=0 and <=3)savedMode=q;}catch{}
@@ -129,24 +131,19 @@ internal sealed class RemoteForm : Form
                 if(CanControl)screen.Focus();
             }
         };
-        bottom.Controls.Add(new Label{Text="Ποιότητα",AutoSize=true,Margin=new Padding(3,7,4,3)});
+        bottom.Controls.Add(Theme.Caption("Ποιότητα"));
         bottom.Controls.Add(quality);
-        status.Margin=new Padding(6,7,3,3);
-        bottom.Controls.Add(status); layout.Controls.Add(bottom,0,5);
-        layout.Controls.Add(screen,0,6);
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        update.FlatAppearance.BorderSize=0;
-        update.FlatAppearance.MouseOverBackColor=Color.FromArgb(25,43,66);
+        status.ForeColor=Theme.Muted;status.Margin=new Padding(8,4,3,3);
+        status.TextChanged+=(_,_)=>status.ForeColor=status.Text.StartsWith("Online")?Color.FromArgb(95,224,178):Theme.Muted;
+        bottom.Controls.Add(status);sessionBar=bottom;layout.Controls.Add(bottom,0,1);
+        layout.Controls.Add(screen,0,2);
+        update.BackColor=Theme.Night;update.Padding=new Padding(1,3,1,3);
         updates.Controls.Add(update);
-        updates.Controls.Add(new Label{Text="v"+Updater.Current.ToString(3),AutoSize=true,
-            ForeColor=Color.FromArgb(157,183,212),Margin=new Padding(6,10,3,3)});
-        layout.Controls.Add(updates,0,7);
+        updates.Controls.Add(new Label{Text="v"+Updater.Current.ToString(3),AutoSize=true,ForeColor=Theme.Muted,Margin=new Padding(5,11,0,0)});
+        layout.Controls.Add(updates,0,3);
         update.Click+=async (_,_)=>await CheckUpdatesAsync();
-        foreach (var b in new[] { settings,copy,join,stop,resume,retry,fullscreenButton }) {
-            b.FlatStyle = FlatStyle.Flat; b.BackColor = b == stop ? Color.FromArgb(150,45,50) : Color.FromArgb(31,70,125);
-            b.FlatAppearance.BorderSize=0; if(b==join)b.BackColor=Color.FromArgb(36,108,207); b.ForeColor = Color.White; b.Padding = new Padding(4);
-        }
         Controls.Add(layout);
+        ResumeLayout(true);
         fullscreenButton.Click += (_,_) => ToggleFullscreen();
         Resize += (_,_) => ApplyViewerLayout();
         LoadSettings();
@@ -157,19 +154,27 @@ internal sealed class RemoteForm : Form
         join.Click += async (_,_) => await JoinAsync();
         targetId.KeyDown += (_,e) => {if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;remotePassword.Focus();}};
         remotePassword.KeyDown += async (_,e) => { if(e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await JoinAsync(); } };
-        copy.Click += (_,_) => { try { Clipboard.SetText(ownId.Text); } catch {} };
+        copy.Click += async (_,_) => { try { Clipboard.SetText(ownId.Text);copy.Text="Αντιγράφηκε";await Task.Delay(1200);if(!closing)copy.Text="Αντιγραφή"; } catch {status.Text="Αδυναμία αντιγραφής.";} };
         stop.Click += (_,_) => { if(session?.Host==true)paused=true; End("Η πρόσβαση διακόπηκε."); };
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
         listener.Tick += async (_,_) => await ListenAsync();
         listener.Start();
         timer.Tick += async (_,_) => await CaptureAsync();
-        screen.MouseMove += async (_,e) => {
-            if(moving || unchecked(Environment.TickCount-mouseTick)<16) return;
-            moving=true; mouseTick=Environment.TickCount;
-            try { await Pointer(e,"move"); } finally { moving=false; }
+        screen.MouseMove += async (_,e)=>{
+            if(!CanControl)return;
+            latestMove=e;
+            if(moving)return;
+            moving=true;
+            try{
+                while(CanControl && latestMove is MouseEventArgs next){
+                    latestMove=null;
+                    await Pointer(next,"move");
+                    await Task.Delay(12);
+                }
+            }finally{moving=false;}
         };
-        screen.MouseDown += async (_,e) => { screen.Focus(); await Pointer(e,"down"); };
-        screen.MouseUp += async (_,e) => await Pointer(e,"up");
+        screen.MouseDown += async (_,e)=>{latestMove=null;screen.Focus();await Pointer(e,"down");};
+        screen.MouseUp += async (_,e)=>{latestMove=null;await Pointer(e,"up");};
         screen.MouseWheel += async (_,e) => await Pointer(e,"wheel");
         screen.KeyDown += async (_,e) => { if(CanControl) { e.Handled=true; await SafeSend(new Packet("keyDown",Key:e.KeyValue)); } };
         screen.KeyUp += async (_,e) => { if(CanControl) { e.Handled=true; await SafeSend(new Packet("keyUp",Key:e.KeyValue)); } };
@@ -259,17 +264,18 @@ internal sealed class RemoteForm : Form
         if(busy||(session!=null&&!listening))return;
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try {
-            using var form=new Form {Text="Ρυθμίσεις",ClientSize=new Size(420,255),
+            using var form=new Form {Text="Ρυθμίσεις",ClientSize=new Size(440,340),
                 StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
                 MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=BackColor,ForeColor=ForeColor};
-            var box=new FlowLayoutPanel {Dock=DockStyle.Fill,Padding=new Padding(16),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
+            var box=new FlowLayoutPanel {Dock=DockStyle.Fill,Padding=new Padding(22),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
             var pass=new TextBox {Width=370,UseSystemPasswordChar=true,MaxLength=256,PlaceholderText="Νέος κωδικός (12+ χαρακτήρες)"};
             var show=new CheckBox {Text="Εμφάνιση κωδικού",AutoSize=true};
             show.CheckedChanged+=(_,_)=>pass.UseSystemPasswordChar=!show.Checked;
-            var save=new Button {Text="Αποθήκευση",AutoSize=true,BackColor=Color.RoyalBlue,FlatStyle=FlatStyle.Flat};
-            var remove=new Button {Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Color.FromArgb(128,45,58),FlatStyle=FlatStyle.Flat};
+            var save=new ActionButton {Text="Αποθήκευση",AutoSize=true,BackColor=Color.RoyalBlue,FlatStyle=FlatStyle.Flat};
+            var remove=new ActionButton {Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Color.FromArgb(128,45,58),FlatStyle=FlatStyle.Flat};
+            box.Controls.Add(Theme.Caption("Πρόσβαση σε αυτό το PC",15,true));
             box.Controls.Add(new Label {Text=allowedId.Length>0?"Πρόσβαση μόνο από "+DeviceDirectory.Format(allowedId):Configured?"Η πρόσβαση με κωδικό είναι ενεργή.":"Κωδικός αυτού του PC",AutoSize=true});
-            box.Controls.Add(pass);box.Controls.Add(show);box.Controls.Add(save);box.Controls.Add(remove);
+            var field=Theme.Input(pass,"Νέος κωδικός");field.Dock=DockStyle.None;field.AutoSize=false;field.Size=new Size(380,49);save.BackColor=Theme.Blue;box.Controls.Add(field);box.Controls.Add(show);box.Controls.Add(save);box.Controls.Add(remove);
             form.Controls.Add(box);form.AcceptButton=save;
             save.Click+=(_,_)=>{
                 if(pass.Text.Trim().Length<12){MessageBox.Show(form,"Χρειάζονται τουλάχιστον 12 χαρακτήρες.");return;}
@@ -398,8 +404,13 @@ internal sealed class RemoteForm : Form
                 using var patch = Image.FromStream(patchStream,false,true);
                 if(patch.Width!=w||patch.Height!=h)throw new InvalidDataException("Invalid patch size.");
                 using(var graphics=Graphics.FromImage(canvas)) graphics.DrawImageUnscaled(patch,x,y);
+                // Invalidate just the scaled patch, including the interpolation fringe.
+                double zoom=Math.Min(screen.ClientSize.Width/(double)canvas.Width,screen.ClientSize.Height/(double)canvas.Height);
+                var dirty=new Rectangle((int)((screen.ClientSize.Width-canvas.Width*zoom)/2+x*zoom),
+                    (int)((screen.ClientSize.Height-canvas.Height*zoom)/2+y*zoom),
+                    (int)Math.Ceiling(w*zoom),(int)Math.Ceiling(h*zoom));
+                dirty.Inflate(3,3);screen.Invalidate(dirty);
                 if(payload[0]==0xF3)continue;
-                screen.Invalidate();
                 await SafeSend(new Packet("frameAck"));
                 continue;
             }
@@ -447,11 +458,14 @@ internal sealed class RemoteForm : Form
                     ackDelayMs = ackDelayMs == 0 ? sample : (ackDelayMs * 3 + sample) / 4;
                     pendingFrames = frameSentAt.Count;
                     lastAckAt = Environment.TickCount64;
-                } else ApplyInput(p);
+                } else {
+                    ApplyInput(p);
+                    if(!capturing && Environment.TickCount64-lastCaptureAt>=32)_=CaptureAsync();
+                }
             }
             else
             {
-                if (p.Type == "approved" && !accepted) { accepted = true; status.Text = s.StreamV2?"F11 πλήρης οθόνη · F8 ποιότητα":"Για ρύθμιση ποιότητας ενημέρωσε και το άλλο PC."; Size = new Size(1050,760); screen.Visible = true; UpdateButtons(); ApplyViewerLayout(); screen.Focus(); }
+                if (p.Type == "approved" && !accepted) { accepted = true; status.Text = s.StreamV2?"F11 πλήρης οθόνη · F8 ποιότητα":"Για ρύθμιση ποιότητας ενημέρωσε και το άλλο PC."; homeSize=Size; Size = new Size(1050,760); screen.Visible = true; UpdateButtons(); ApplyViewerLayout(); screen.Focus(); }
                 else if (p.Type == "frame" && accepted && p.Image != null)
                 {
                     var bytes = Convert.FromBase64String(p.Image);
@@ -529,17 +543,12 @@ internal sealed class RemoteForm : Form
     }
     void ApplyViewerLayout()
     {
-        if (mainLayout == null) return;
+        if (mainLayout == null || homePanel==null || sessionBar==null) return;
         bool clean = CanControl && (fullscreen || WindowState == FormWindowState.Maximized);
         mainLayout.SuspendLayout();
-        for (int i = 0; i < 6; i++)
-        {
-            var control = mainLayout.GetControlFromPosition(0,i);
-            if (control != null) control.Visible = !clean && (!CanControl || i==5);
-            mainLayout.RowStyles[i].SizeType = clean ? SizeType.Absolute : SizeType.AutoSize;
-            if (clean) mainLayout.RowStyles[i].Height = 0;
-        }
-        mainLayout.Padding = clean ? Padding.Empty : new Padding(18);
+        homePanel.Visible=!CanControl;
+        sessionBar.Visible=!clean;
+        mainLayout.Padding=clean?Padding.Empty:new Padding(CanControl?8:22);
         screen.Margin = clean ? Padding.Empty : new Padding(3);
         mainLayout.ResumeLayout(true);
         fullscreenButton.Visible = CanControl && !clean;
@@ -576,7 +585,7 @@ internal sealed class RemoteForm : Form
     {
         if (capturing || !accepted || session is not { Host: true } s || fastCapture is not FastCapture capture) return;
         long now = Environment.TickCount64;
-        if (s.BinaryFrames && (pendingFrames >= 2 || queuedBytes >= 110000))
+        if (s.BinaryFrames && (pendingFrames >= (queuedBytes<32000 && ackDelayMs<160 ? 3 : 2) || queuedBytes >= 110000))
         {
             if (now - lastAckAt > 15000) End("Η μετάδοση εικόνας διακόπηκε.");
             return;
@@ -589,7 +598,7 @@ internal sealed class RemoteForm : Form
         }
         var profile=StreamProfile.Select(requestedQuality,adaptiveLevel,s.StreamV2);
         int interval=s.BinaryFrames?Math.Max(profile.Interval,captureCostMs+5):200;
-        if(idleCaptures>=8)interval=Math.Max(interval,100);
+        if(idleCaptures>=8)interval=Math.Max(interval,85);
         if (now - lastCaptureAt < interval) return;
         capturing = true;
         lastCaptureAt = now;
@@ -679,6 +688,7 @@ internal sealed class RemoteForm : Form
         if (fullscreen) ToggleFullscreen();
         if (s is {Host:false} && WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
         Text = "RemoteConnect"; TopMost = false; listening = false;
+        latestMove=null;if(s is {Host:false}&&!homeSize.IsEmpty){Size=homeSize;homeSize=Size.Empty;}
         screen.Visible = false; UpdateButtons(); ApplyViewerLayout();
         var im = screen.Image; screen.Image = null; im?.Dispose();
         status.Text = message;

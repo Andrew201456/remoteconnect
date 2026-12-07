@@ -78,6 +78,7 @@ internal sealed class FastCapture : IDisposable
     {
         var full=new Rectangle(0,0,w,h);
         if(!compare)return [full];
+        if(current.AsSpan().SequenceEqual(prior))return [];
         const int tile=64;
         var regions=new List<Rectangle>();
         Rectangle bounds=Rectangle.Empty;

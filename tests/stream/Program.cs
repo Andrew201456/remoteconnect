@@ -1,6 +1,9 @@
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
+internal static class StreamChecks {
+[STAThread] public static void Main(){
+ApplicationConfiguration.Initialize();
 static void Check(bool ok,string name){
     if(!ok)throw new Exception(name);
     Console.WriteLine("PASS "+name);
@@ -55,3 +58,21 @@ try{
     Updater.Replace(stage,target,hash,()=>{});
     Check(File.ReadAllText(target)=="new"&&File.ReadAllText(target+".previous")=="old","replace and backup");
 }finally{dir.Delete(true);}
+
+using var form=new RemoteForm();
+static IEnumerable<Control> Children(Control root){
+    foreach(Control c in root.Controls){
+        yield return c;
+        foreach(var child in Children(c))yield return child;
+    }
+}
+foreach(int width in new[]{520,460}){
+    form.ClientSize=new Size(width,590);
+    using var preview=new Bitmap(form.Width,form.Height);
+    form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
+    var controls=Children(form).ToList();
+    Check(controls.OfType<Button>().Count(b=>b.Text=="Έλεγχος για ενημερώσεις")==1,"single home updater");
+    Check(controls.OfType<TextBox>().Count()==3,"ID and connection inputs");
+    Check(controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση").Width>150,"full width connect button");
+}
+}}
