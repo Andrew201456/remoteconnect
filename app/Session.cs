@@ -6,7 +6,7 @@ using System.Text.Json;
 
 internal sealed record Packet(string Type, string? PublicKey = null, string? Challenge = null,
     string? Signature = null, string? EphemeralKey = null, string? Image = null, int X = 0, int Y = 0,
-    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0, bool StreamV3 = false, bool StreamV4 = false, bool ClipboardText = false, bool MultiMonitor = false, int Monitor = 0, int MonitorEpoch = 0, MonitorInfo[]? Monitors = null, bool CursorSync = false, int CursorKind = 0);
+    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0, bool StreamV3 = false, bool StreamV4 = false, bool ClipboardText = false, bool MultiMonitor = false, int Monitor = 0, int MonitorEpoch = 0, MonitorInfo[]? Monitors = null, bool CursorSync = false, int CursorKind = 0, bool VideoH264 = false);
 
 internal sealed class Identity : IDisposable
 {
@@ -56,7 +56,7 @@ internal sealed class Session : IDisposable
     public string? ListenerNonce;
     public bool Authenticated;
     public bool BinaryFrames;
-    public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync;
+    public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync, VideoH264;
     int disposed, closing;
     public Session(string room, bool host)
     {
@@ -116,6 +116,10 @@ internal sealed class Session : IDisposable
     }
     public Task SendPatchAsync(CapturedFrame frame,bool more)
     {
+        if(frame.VideoGeneration>0){
+            if(!VideoH264)throw new InvalidOperationException("Video not negotiated.");
+            return SendImageAsync(VideoWire.Pack(frame.Jpeg,frame.Region.Size,frame.VideoGeneration));
+        }
         if (frame.Full) {
             if(!StreamV2)return SendFrameAsync(frame.Jpeg);
             var full=new byte[frame.Jpeg.Length+1];full[0]=0xF1;frame.Jpeg.CopyTo(full,1);

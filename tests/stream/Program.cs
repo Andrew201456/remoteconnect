@@ -50,7 +50,19 @@ var big=new Rectangle(16,32,1600,912);
 var bands=FastCapture.SplitLargePatch([big],8);
 Check(bands.Count==4&&bands.Sum(r=>r.Width*r.Height)==big.Width*big.Height&&bands.All(r=>big.Contains(r))&&bands.Zip(bands.Skip(1)).All(pair=>pair.First.Bottom==pair.Second.Top),"large patch bands cover exactly the original region");
 Check(FastCapture.SplitLargePatch([new Rectangle(0,0,64,64)],8).Count==1,"small patch unchanged");
-Check(StreamProfile.SelectV3(1,1).Interval==16&&StreamProfile.SelectV3(2,1).Interval==20,"responsive capture targets");
+Check(StreamProfile.SelectV3(1,1).Interval==33&&StreamProfile.SelectV3(2,1).Interval==33,"30 fps capture targets");
+Check(StreamProfile.SelectV3(1,1).Height==720&&StreamProfile.SelectV3(2,1).Height==900&&StreamProfile.SelectV3(3,1).Height==1080,"low latency fallback resolutions");
+Check(VideoSpec.Select(1,1,0)==new VideoSpec(1280,720,30,2400000)&&VideoSpec.Select(3,1,450).Bitrate==3000000,"H264 bitrate tiers");
+var videoPacket=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2);
+Check(VideoWire.Read(videoPacket)==(new Size(1280,720),2),"H264 packet dimensions and generation");
+var rgb=new byte[4*4*4];var yuv=new byte[16*16*3/2];
+for(int i=0;i<rgb.Length;i+=4)rgb[i+2]=255;
+MfVideo.ToNv12(rgb,new Size(4,4),yuv,16,16);
+using(var decodedRed=MfVideo.ToBitmap(yuv,new Size(4,4),16,16)){
+    var color=decodedRed.GetPixel(2,2);
+    Check(color.R>240&&color.G<15&&color.B<15,"NV12 conversion and padded frame");
+}
+Console.WriteLine(Task.Run(()=>MfVideo.Available).GetAwaiter().GetResult()?"PASS Media Foundation H264 roundtrip":"SKIP Media Foundation H264 unavailable; JPEG fallback remains active");
 using(var ready=new LatestDesktopFrame()){
     int signals=0;ready.FrameAvailable=()=>signals++;
     ready.Publish(new Bitmap(2,2),1);

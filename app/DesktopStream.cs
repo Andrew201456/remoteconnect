@@ -7,6 +7,7 @@ internal sealed class LatestDesktopFrame : IDisposable
     (Bitmap Image,int Bytes,int Epoch)? frame;
     bool closed;
     internal Action? FrameAvailable;
+    internal volatile bool VideoActive;
     CursorSnapshot? cursor;
     internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
     internal void SetCursor(int kind,int epoch)=>Volatile.Write(ref cursor,new CursorSnapshot(kind,epoch));
@@ -76,7 +77,7 @@ internal static class DesktopStream
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
         var flow=new DesktopFrameWindow();
-        int mode=initialMode;
+        int mode=initialMode,videoEnabled=s.VideoH264?1:0;
         var selection=new MonitorSelection(0,0);
         if(s.MultiMonitor)await s.SendAsync(new Packet("monitors",Monitors:displays.Select((r,i)=>new MonitorInfo(i,r.Width,r.Height)).ToArray())).ConfigureAwait(false);
         async Task Read()
@@ -97,7 +98,8 @@ internal static class DesktopStream
                 if(packet.Type=="frameAck"){
                     long now=Environment.TickCount64,sample=flow.Ack(now);
                     if(now-lastLog>=1000){lastLog=now;StreamTrace.Write($"v3 ack={sample}ms pending={flow.Pending}");}
-                }else if(packet.Type=="quality") Interlocked.Exchange(ref mode,Math.Clamp(packet.Quality,0,3));
+                }else if(packet.Type=="videoFallback"&&s.VideoH264)Interlocked.Exchange(ref videoEnabled,0);
+                else if(packet.Type=="quality") Interlocked.Exchange(ref mode,Math.Clamp(packet.Quality,0,3));
                 else if(packet.Type=="monitorSelect" && s.MultiMonitor){
                     var current=Volatile.Read(ref selection);
                     if(packet.Monitor>=0&&packet.Monitor<displays.Length&&packet.MonitorEpoch>current.Epoch){
@@ -114,6 +116,8 @@ internal static class DesktopStream
         async Task Send()
         {
             using var capture=new FastCapture();
+            using var video=new MfDesktopCapture();
+            bool usedVideo=false;
             long lastFrame=0,lastCapture=0,lastLog=0,lastKeyframe=0,lastAdapt=Environment.TickCount64;
             int adaptive=1,cost=0,previousMode=initialMode;
             Task? outgoing=null,cursorOutgoing=null;
@@ -141,6 +145,9 @@ internal static class DesktopStream
                     else if(flow.Delay<160&&cost<45)adaptive=Math.Min(2,adaptive+1);
                     lastAdapt=now;
                 }
+                bool useVideo=Volatile.Read(ref videoEnabled)!=0;
+                if(usedVideo&&!useVideo){video.Reset();lastFrame=0;}
+                usedVideo=useVideo;
                 var profile=StreamProfile.SelectV3(selected,adaptive);
                 profile=profile with {ByteBudget=profile.CongestionBudget(flow.Delay)};
                 if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})||now-lastCapture<profile.Interval){
@@ -150,7 +157,18 @@ internal static class DesktopStream
                 var current=Volatile.Read(ref selection);
                 bool switched=current.Epoch!=sentEpoch;
                 bool keyframe=switched||lastFrame==0||now-lastKeyframe>=5000;
-                var frames=capture.Capture(displays[current.Index],profile,s.StreamV4,true,keyframe||(!s.StreamV4&&StreamProfile.NeedsRefresh(now,lastFrame)));
+                List<CapturedFrame>? frames=null;
+                if(useVideo){
+                    try{
+                        var spec=VideoSpec.Select(selected,adaptive,flow.Delay);
+                        frames=video.Capture(displays[current.Index],spec,current.Epoch);
+                    }catch(Exception ex){
+                        StreamTrace.Write("H264 capture fallback: "+ex.GetType().Name+" "+ex.Message);
+                        Interlocked.Exchange(ref videoEnabled,0);usedVideo=false;useVideo=false;
+                        video.Reset();lastFrame=0;keyframe=true;
+                    }
+                }
+                if(!useVideo)frames=capture.Capture(displays[current.Index],profile,s.StreamV4,true,keyframe||(!s.StreamV4&&StreamProfile.NeedsRefresh(now,lastFrame)));
                 cost=(int)Math.Min(500,Environment.TickCount64-now);
                 if(frames==null){await Task.Delay(2,token).ConfigureAwait(false);continue;}
                 token.ThrowIfCancellationRequested();
@@ -188,6 +206,8 @@ internal static class DesktopStream
     {
         using var parts=new ImageParts();
         using var canvas=new DesktopCanvas();
+        using var video=new MfVideoDecoder();
+        bool videoFailed=false;int missingVideo=0;
         using var clip=new ClipboardWire();
         long lastLog=Environment.TickCount64;
         int count=0,epoch=0;
@@ -217,12 +237,27 @@ internal static class DesktopStream
                 continue;
             }
             if(data[0] is 0xF4 or 0xF5){data=parts.Add(data);if(data==null)continue;}
-            if(expectFull&&data[0]!=0xF1)throw new InvalidDataException("Monitor switch requires full frame.");
+            if(expectFull&&data[0]!=0xF1&&!(s.VideoH264&&data[0]==VideoWire.Marker))throw new InvalidDataException("Monitor switch requires full frame.");
             expectFull=false;
             long start=Environment.TickCount64;
-            var frame=canvas.Apply(data,s.StreamV4);
-            if(frame==null)continue;
-            slot.Publish(frame.Value.Image,frame.Value.Bytes,epoch);
+            if(data[0]==VideoWire.Marker){
+                if(!s.VideoH264)throw new InvalidDataException("Video not negotiated.");
+                if(!videoFailed){
+                    try{
+                        var image=video.Decode(data);
+                        if(image!=null){missingVideo=0;slot.VideoActive=true;slot.Publish(image,data.Length,epoch);}
+                        else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");
+                    }catch(Exception ex){
+                        videoFailed=true;slot.VideoActive=false;video.Dispose();
+                        StreamTrace.Write("H264 viewer fallback: "+ex.GetType().Name+" "+ex.Message);
+                        await s.SendAsync(new Packet("videoFallback")).ConfigureAwait(false);
+                    }
+                }
+            }else{
+                var frame=canvas.Apply(data,s.StreamV4);
+                if(frame==null)continue;
+                slot.VideoActive=false;slot.Publish(frame.Value.Image,frame.Value.Bytes,epoch);
+            }
             // ACK is sent even if the viewer window is minimized or not repainting.
             if(pendingAck!=null)await pendingAck.ConfigureAwait(false);
             pendingAck=s.SendAsync(new Packet("frameAck"));

@@ -649,7 +649,7 @@ internal sealed class RemoteForm : Form
                 {
                     s.EstablishKeys(password, identity.PublicKey);
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
-                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex,StreamV3:true,StreamV4:true,ClipboardText:true,MultiMonitor:true,CursorSync:true));
+                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex,StreamV3:true,StreamV4:true,ClipboardText:true,MultiMonitor:true,CursorSync:true,VideoH264:await Task.Run(()=>MfVideo.Available)));
                 }
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
@@ -725,10 +725,11 @@ internal sealed class RemoteForm : Form
                 s.ClipboardText=s.StreamV3&&p.ClipboardText;
                 s.MultiMonitor=s.StreamV3&&p.MultiMonitor;
                 s.CursorSync=s.StreamV3&&p.CursorSync;
+                s.VideoH264=s.StreamV4&&p.VideoH264&&await Task.Run(()=>MfVideo.Available);
                 if(s.Host)requestedQuality=s.StreamV2?Math.Clamp(p.Quality,0,3):0;
                 s.Authenticated = true;
                 if(s.Host){
-                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync));
+                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264));
                     if(session==s)await ApproveAsync();
                     if(session==s && accepted && s.StreamV3) {
                         Rectangle desktop=bounds; int mode=requestedQuality;
@@ -872,7 +873,7 @@ internal sealed class RemoteForm : Form
         receivedFrames=0;lastStatsAt=now;
         if(age>(session?.StreamV4==true?7500:3500)) { status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s"; StreamTrace.Write($"viewer no frame for {age}ms"); }
         else if(screen.Image is Image image) {
-            status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · {lastImageBytes/1024} KB";
+            status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · {(latestDesktop?.VideoActive==true?"H.264":"JPEG")}";
             StreamTrace.Write($"viewer {image.Width}x{image.Height} fps={fps:F1} age={age}ms bytes={lastImageBytes}");
         }
         else status.Text="Αναμονή εικόνας…";

@@ -2,7 +2,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Buffers.Binary;
 
-internal sealed record CapturedFrame(byte[] Jpeg, Rectangle Region, bool Full);
+internal sealed record CapturedFrame(byte[] Jpeg, Rectangle Region, bool Full, int VideoGeneration=0);
 internal sealed class FastCapture : IDisposable
 {
     readonly object gate = new();

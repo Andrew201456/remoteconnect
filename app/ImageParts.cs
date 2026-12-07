@@ -23,7 +23,7 @@ internal sealed class ImageParts : IDisposable
         pending.Write(part,1,part.Length-1);
         if(part[0]==0xF4)return null;
         var result=pending.ToArray();Dispose();
-        if(result[0] is not (0xF1 or 0xF2 or 0xF3))throw new InvalidDataException();
+        if(result[0] is not (0xF1 or 0xF2 or 0xF3 or VideoWire.Marker))throw new InvalidDataException();
         return result;
     }
     public void Dispose(){pending?.Dispose();pending=null;}
