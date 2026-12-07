@@ -30,6 +30,8 @@ jobs:
       - name: Test relay and reconnection
         run: node --test tests/direct.mjs
       - name: Test screen updates and updater
+        env:
+          FLAMESUPPORT_UI_PREVIEW: '1'
         run: dotnet run --project tests/stream/StreamTests.csproj -c Release
       - name: Publish FlameSupport and legacy updater bridge
         shell: pwsh

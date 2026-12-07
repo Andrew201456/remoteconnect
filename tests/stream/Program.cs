@@ -236,20 +236,29 @@ static IEnumerable<Control> Children(Control root){
         foreach(var child in Children(c))yield return child;
     }
 }
-foreach(int width in new[]{520,460,520}){
-    form.ClientSize=new Size(width,590);
+foreach(int width in new[]{500,460,520}){
+    form.ClientSize=new Size(width,530);
     // Reproduce layout invalidations from minimize/restore and a large window.
     int originalHeight=Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση").Height;
     form.WindowState=FormWindowState.Minimized;
     form.WindowState=FormWindowState.Normal;
     form.ClientSize=new Size(width,900);form.PerformLayout();
     Check(Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση").Height==originalHeight,"connect height after restore and resize");
-    form.ClientSize=new Size(width,590);form.PerformLayout();
+    form.ClientSize=new Size(width,530);form.PerformLayout();
     using var preview=new Bitmap(form.Width,form.Height);
     form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
     var controls=Children(form).ToList();
     Check(controls.OfType<Button>().Count(b=>b.Text=="Έλεγχος για ενημερώσεις")==1,"single home updater");
-    Check(controls.OfType<TextBox>().Count()==3,"ID and connection inputs");
+    var inputs=controls.OfType<TextBox>().ToList();
+    Check(inputs.Count==3,"ID and connection inputs");
+    Check(inputs.Count(b=>b.ReadOnly)==1&&inputs.Count(b=>b.UseSystemPasswordChar)==1,
+        "read-only device ID and masked password");
+    var connectionForm=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="ConnectionForm");
+    Check(connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="ID υπολογιστή")
+        &&connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="Κωδικός πρόσβασης"),
+        "input labels stay visible independently of the field content");
+    Check(controls.OfType<Button>().Single(b=>b.Name=="ProfileButton").AccessibleName=="Ποιότητα εικόνας",
+        "profile menu retains an accessible name");
     Check(controls.Count(c=>c.Name=="ToolbarSeparator")==4,"four toolbar category separators");
     var connect=controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση");
     var connectionStatus=controls.OfType<Label>().Single(label=>label.Name=="ConnectionStatus");
@@ -262,5 +271,23 @@ foreach(int width in new[]{520,460,520}){
         &&sessionLayout.ClientRectangle.Contains(connectionStatus.Bounds),"connection status stays visible below session controls");
     Check(connect.Width>150,"full width connect button");
     Check(connect.Height==connect.MinimumSize.Height&&connect.Height==connect.MaximumSize.Height,"fixed connect button height");
+    var updateButton=controls.OfType<Button>().Single(b=>b.Text=="Έλεγχος για ενημερώσεις");
+    Check(updateButton.Bottom<=updateButton.Parent!.ClientSize.Height
+        &&form.PointToClient(updateButton.PointToScreen(new Point(0,updateButton.Height))).Y<=form.ClientSize.Height,
+        "update action fits in the compact home window");
+    if(width==500&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+        inputs.Single(b=>b.ReadOnly).Text="123 456 789";
+        foreach(var input in inputs.Where(b=>!b.ReadOnly))input.Enabled=true;
+        connect.Enabled=true;
+        controls.OfType<Button>().Single(b=>b.Text=="Αντιγραφή").Enabled=true;
+        connectionStatus.Text="Online";
+        form.PerformLayout();
+        form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
+        using var buffer=new MemoryStream();
+        preview.Save(buffer,ImageFormat.Png);
+        string encoded=Convert.ToBase64String(buffer.ToArray());
+        for(int i=0;i<encoded.Length;i+=1_000)
+            Console.WriteLine("UI_PREVIEW_PNG "+encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
+    }
 }
 }}
