@@ -183,11 +183,13 @@ internal static class DesktopStream
         using var clip=new ClipboardWire();
         long lastLog=Environment.TickCount64;
         int count=0,epoch=0;
+        Task? pendingAck=null;
         bool expectFull=false,listed=false;
         StreamTrace.Write("v3 background viewer started");
         while(!s.Token.IsCancellationRequested){
+            if(pendingAck is {IsCompleted:true}){await pendingAck.ConfigureAwait(false);pendingAck=null;}
             var message=await s.ReceiveAsync().ConfigureAwait(false);
-            if(message==null)return;
+            if(message==null){if(pendingAck!=null)await pendingAck.ConfigureAwait(false);return;}
             if(message.Value.Type!=WebSocketMessageType.Binary)throw new InvalidDataException();
             byte[]? data=s.OpenPayload(message.Value.Data);
             if(data[0]==ClipboardWire.Marker){
@@ -214,11 +216,13 @@ internal static class DesktopStream
             if(frame==null)continue;
             slot.Publish(frame.Value.Image,frame.Value.Bytes,epoch);
             // ACK is sent even if the viewer window is minimized or not repainting.
-            await s.SendAsync(new Packet("frameAck")).ConfigureAwait(false);
+            if(pendingAck!=null)await pendingAck.ConfigureAwait(false);
+            pendingAck=s.SendAsync(new Packet("frameAck"));
             count++;
             long now=Environment.TickCount64;
-            if(now-lastLog>=1000){StreamTrace.Write($"v3 received fps={count*1000.0/(now-lastLog):F1} decode+ack={now-start}ms");lastLog=now;count=0;}
+            if(now-lastLog>=1000){StreamTrace.Write($"v3 received fps={count*1000.0/(now-lastLog):F1} decode={now-start}ms");lastLog=now;count=0;}
         }
+        if(pendingAck!=null)await pendingAck.ConfigureAwait(false);
     }
 }
 

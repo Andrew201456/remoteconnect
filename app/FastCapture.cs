@@ -7,6 +7,8 @@ internal sealed class FastCapture : IDisposable
 {
     readonly object gate = new();
     Bitmap? bitmap;
+    NativeDesktopBuffer? native;
+    bool nativeUnavailable;
     byte[]? pixels, previous;
     int width, height, stride;
     bool hasPrevious, disposed;
@@ -20,16 +22,66 @@ internal sealed class FastCapture : IDisposable
             if (disposed) return null;
             double scale = Math.Min(1, Math.Min(profile.Width / (double)desktop.Width, profile.Height / (double)desktop.Height));
             int w = Math.Max(1, (int)(desktop.Width * scale)), h = Math.Max(1, (int)(desktop.Height * scale));
-            if (bitmap == null || w != width || h != height)
+            if ((bitmap == null && native==null) || w != width || h != height)
             {
-                bitmap?.Dispose();
-                bitmap = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+                bitmap?.Dispose();bitmap=null;
+                native?.Dispose();native=null;
                 width = w; height = h; stride = w * 4;
-                pixels = new byte[stride * h]; previous = new byte[stride * h]; hasPrevious = false;
+                if(!nativeUnavailable){
+                    try{native=new NativeDesktopBuffer(w,h);StreamTrace.Write("capture native DIB "+w+"x"+h);}
+                    catch(Exception ex){nativeUnavailable=true;StreamTrace.Write("capture DIB fallback "+ex.GetType().Name);}
+                }
+                if(native==null)bitmap=new Bitmap(w,h,PixelFormat.Format32bppRgb);
+                pixels=native==null?new byte[stride*h]:null;
+                previous=new byte[stride*h];hasPrevious=false;
                 previousFullQuality=previousFullBytes=previousFullBudget=0;
             }
+            if(native!=null){
+                try{native.CopyDesktop(desktop,scale<1&&profile.Interval>25);}
+                catch(Exception ex){
+                    native.Dispose();native=null;nativeUnavailable=true;
+                    bitmap=new Bitmap(w,h,PixelFormat.Format32bppRgb);
+                    pixels=new byte[stride*h];hasPrevious=false;
+                    StreamTrace.Write("capture DIB copy fallback "+ex.GetType().Name);
+                }
+            }
+            if(native==null)CaptureFallback(desktop,profile,scale,w,h);
+            // Compare the native pixel memory directly. A static desktop needs
+            // neither a managed screenshot copy nor a JPEG encode.
+            ReadOnlySpan<byte> current=native!=null?native.Pixels:pixels!;
+            var prior=previous!;
+            Bitmap captured=native?.Image??bitmap!;
+            bool compare=hasPrevious && lastQuality==profile.Quality && !force;
+            // Full-frame mode only needs a fast equality check, not a dirty-tile scan.
+            List<Rectangle> regions;
+            if(delta)regions=Changes(current,prior,w,h,compare,modern);
+            else regions=compare && current.SequenceEqual(prior) ? [] : [new Rectangle(0,0,w,h)];
+            if(regions.Count==0)return null;
+            var frames=new List<CapturedFrame>(regions.Count);
+            int dirtyArea=regions.Sum(r=>r.Width*r.Height);
+            if(lastQuality!=profile.Quality)previousFullQuality=previousFullBytes=previousFullBudget=0;
+            foreach(var region in regions){
+                bool full=region.Width==w && region.Height==h;
+                using var crop=full?null:captured.Clone(region,PixelFormat.Format32bppRgb);
+                int budget=modern?RegionBudget(profile.ByteBudget,region.Width*region.Height,dirtyArea):0;
+                int quality=full&&modern?InitialQuality(profile.Quality,budget,previousFullQuality,previousFullBytes,previousFullBudget):profile.Quality;
+                var encoded=EncodeWithQuality(crop??captured,quality,modern,budget);
+                if(full&&modern){
+                    previousFullQuality=encoded.Quality;previousFullBytes=encoded.Bytes.Length;previousFullBudget=budget;
+                }
+                frames.Add(new CapturedFrame(encoded.Bytes,region,full));
+            }
+            if(native!=null)current.CopyTo(prior);
+            else (pixels,previous)=(previous,pixels);
+            hasPrevious=true;lastQuality=profile.Quality;
+            return frames;
+        }
+    }
+
+    void CaptureFallback(Rectangle desktop,StreamProfile profile,double scale,int w,int h)
+    {
             // Scale during the screen copy instead of allocating a full-resolution screenshot.
-            using (var graphics = Graphics.FromImage(bitmap))
+            using (var graphics = Graphics.FromImage(bitmap!))
             {
                 IntPtr src = GetDC(IntPtr.Zero);
                 if (src == IntPtr.Zero) throw new InvalidOperationException("Screen DC unavailable.");
@@ -54,8 +106,7 @@ internal sealed class FastCapture : IDisposable
                 }
             }
             var current = pixels!;
-            var prior = previous!;
-            var data = bitmap.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
+            var data = bitmap!.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
             try
             {
                 if (data.Stride == stride) Marshal.Copy(data.Scan0,current,0,current.Length);
@@ -63,39 +114,15 @@ internal sealed class FastCapture : IDisposable
             }
             finally { bitmap.UnlockBits(data); }
 
-            bool compare=hasPrevious && lastQuality==profile.Quality && !force;
-            // Full-frame mode only needs a fast equality check, not a dirty-tile scan.
-            List<Rectangle> regions;
-            if(delta)regions=Changes(current,prior,w,h,compare,modern);
-            else regions=compare && current.AsSpan().SequenceEqual(prior) ? [] : [new Rectangle(0,0,w,h)];
-            if(regions.Count==0)return null;
-            var frames=new List<CapturedFrame>(regions.Count);
-            int dirtyArea=regions.Sum(r=>r.Width*r.Height);
-            if(lastQuality!=profile.Quality)previousFullQuality=previousFullBytes=previousFullBudget=0;
-            foreach(var region in regions){
-                bool full=region.Width==w && region.Height==h;
-                using var crop=full?null:bitmap.Clone(region,PixelFormat.Format32bppRgb);
-                int budget=modern?RegionBudget(profile.ByteBudget,region.Width*region.Height,dirtyArea):0;
-                int quality=full&&modern?InitialQuality(profile.Quality,budget,previousFullQuality,previousFullBytes,previousFullBudget):profile.Quality;
-                var encoded=EncodeWithQuality(crop??bitmap,quality,modern,budget);
-                if(full&&modern){
-                    previousFullQuality=encoded.Quality;previousFullBytes=encoded.Bytes.Length;previousFullBudget=budget;
-                }
-                frames.Add(new CapturedFrame(encoded.Bytes,region,full));
-            }
-            (pixels,previous)=(previous,pixels);
-            hasPrevious=true;lastQuality=profile.Quality;
-            return frames;
-        }
     }
 
     // Merge adjacent dirty tiles. Distant changes (e.g. caret and clock)
     // should not force an otherwise unchanged desktop through the encoder.
-    internal static List<Rectangle> Changes(byte[] current,byte[] prior,int w,int h,bool compare,bool sparse)
+    internal static List<Rectangle> Changes(ReadOnlySpan<byte> current,ReadOnlySpan<byte> prior,int w,int h,bool compare,bool sparse)
     {
         var full=new Rectangle(0,0,w,h);
         if(!compare)return [full];
-        if(current.AsSpan().SequenceEqual(prior))return [];
+        if(current.SequenceEqual(prior))return [];
         const int tile=64;
         var regions=new List<Rectangle>();
         Rectangle bounds=Rectangle.Empty;
@@ -107,7 +134,7 @@ internal sealed class FastCapture : IDisposable
                 int len=Math.Min(tile,w-x)*4;
                 if(x<w)for(int row=y;row<y+height;row++){
                     int i=(row*w+x)*4;
-                    if(!current.AsSpan(i,len).SequenceEqual(prior.AsSpan(i,len))){dirty=true;break;}
+                    if(!current.Slice(i,len).SequenceEqual(prior.Slice(i,len))){dirty=true;break;}
                 }
                 if(dirty){if(start<0)start=x;continue;}
                 if(start<0)continue;
@@ -165,7 +192,7 @@ internal sealed class FastCapture : IDisposable
 
     public void Dispose()
     {
-        lock(gate){disposed=true;bitmap?.Dispose();bitmap=null;pixels=null;previous=null;}
+        lock(gate){disposed=true;native?.Dispose();native=null;bitmap?.Dispose();bitmap=null;pixels=null;previous=null;}
     }
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);

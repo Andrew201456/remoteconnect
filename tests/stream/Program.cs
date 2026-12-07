@@ -16,6 +16,17 @@ Check(DeviceDirectory.RelayStatus(new Exception("The server returned status code
 Check(DeviceDirectory.RelayStatus(new HttpRequestException("rate limited",null,System.Net.HttpStatusCode.TooManyRequests),0)==System.Net.HttpStatusCode.TooManyRequests,"structured rate limit status");
 Check(!DeviceDirectory.RetryableStatus(System.Net.HttpStatusCode.TooManyRequests)&&DeviceDirectory.RetryableStatus(System.Net.HttpStatusCode.Conflict),"retry conflict but respect rate limits");
 Check(DeviceDirectory.RetryDelay(0)==500&&DeviceDirectory.RetryDelay(10)==3000,"bounded reconnect backoff");
+// Verify native memory layout, GDI+ sharing, and repeated use without a live peer.
+using(var buffer=new NativeDesktopBuffer(64,48)){
+    buffer.Image.SetPixel(0,0,Color.Red);
+    buffer.Image.SetPixel(63,47,Color.Blue);
+    var raw=buffer.Pixels;
+    Check(raw.Length==64*48*4&&raw[2]==255&&raw[0]==0&&raw[^4]==255&&raw[^2]==0,"native DIB shared top-down pixels");
+    byte[] jpegNative=FastCapture.Encode(buffer.Image,85,true);
+    using var jpegStream=new MemoryStream(jpegNative);
+    using var decoded=Image.FromStream(jpegStream);
+    Check(decoded.Width==64&&decoded.Height==48,"native DIB JPEG encoding");
+}
 const int w=641,h=359;
 var old=new byte[w*h*4];var next=new byte[old.Length];
 Check(FastCapture.Changes(next,old,w,h,true,true).Count==0,"idle skips encoding");
