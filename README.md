@@ -10,7 +10,7 @@ Use the updated RemoteConnect.exe on both Windows PCs and deploy Worker version 
 Existing restricted settings still require the previous peer identity. To switch to access from any PC with the password, explicitly save a fresh password in Settings. Do not reuse the old password. The host stores its password locally under Windows DPAPI. The viewer clears the password field on connection. Use only with permission.
 
 ## Updates
-Install the first updater-enabled portable EXE once on each PC. Keep it in a writable folder. With no active session, open Settings and select Έλεγχος για ενημερώσεις. If a newer stable version exists, the app downloads it from this repository’s GitHub Releases, checks the size, SHA-256 digest and version, replaces itself and restarts. The previous executable is kept alongside it with a .previous suffix. Local settings and device keys stay in place. Updates trust this GitHub repository and HTTPS. This is not an Authenticode signature. No GitHub token is embedded in the client.
+Install the first updater-enabled portable EXE once on each PC. Keep it in a writable folder. With no active session, select Έλεγχος για ενημερώσεις at the bottom of the main window. If a newer stable version exists, the app downloads it from this repository’s GitHub Releases, checks the size, SHA-256 digest and version, replaces itself and restarts. The previous executable is kept alongside it with a .previous suffix. Local settings and device keys stay in place. Updates trust this GitHub repository and HTTPS. This is not an Authenticode signature. No GitHub token is embedded in the client.
 
 The main build workflow tests and publishes version 1.0.RUN_NUMBER. Keep the workflow run counter increasing.
 

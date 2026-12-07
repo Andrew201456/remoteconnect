@@ -30,6 +30,11 @@ internal sealed class RemoteForm : Form
     readonly TextBox ownId = new() { Dock = DockStyle.Fill, ReadOnly = true, Text = "…" };
     readonly TextBox targetId = new() { Dock = DockStyle.Fill, PlaceholderText = "123 456 789" };
     readonly TextBox remotePassword = new() { Dock=DockStyle.Fill, PlaceholderText="Κωδικός άλλου PC", UseSystemPasswordChar=true, MaxLength=256 };
+    const string UpdateLabel="Έλεγχος για ενημερώσεις";
+    readonly Button update=new(){Text=UpdateLabel,AutoSize=true,FlatStyle=FlatStyle.Flat,ForeColor=Color.FromArgb(145,207,255)};
+    readonly FlowLayoutPanel updates=new(){Dock=DockStyle.Fill,AutoSize=true};
+    CancellationTokenSource? updateCancel;
+    bool closeAfterCancel;
     readonly Button settings = new() { Text = "Ρυθμίσεις", AutoSize = true };
     readonly Button join = new() { Text = "Σύνδεση", AutoSize = true };
     readonly Button copy = new() { Text = "Αντιγραφή", AutoSize = true };
@@ -75,13 +80,13 @@ internal sealed class RemoteForm : Form
     {
         directory = new DeviceDirectory(identity);
         Text = "RemoteConnect";
-        Size = new Size(510, 435);
-        MinimumSize = new Size(455, 410);
+        Size = new Size(510, 465);
+        MinimumSize = new Size(455, 445);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(12,22,38);
         ForeColor = Color.WhiteSmoke;
         Font = new Font("Segoe UI", 10);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 7 };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 8 };
         mainLayout = layout;
         for (int i = 0; i < 6; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -129,6 +134,14 @@ internal sealed class RemoteForm : Form
         status.Margin=new Padding(6,7,3,3);
         bottom.Controls.Add(status); layout.Controls.Add(bottom,0,5);
         layout.Controls.Add(screen,0,6);
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        update.FlatAppearance.BorderSize=0;
+        update.FlatAppearance.MouseOverBackColor=Color.FromArgb(25,43,66);
+        updates.Controls.Add(update);
+        updates.Controls.Add(new Label{Text="v"+Updater.Current.ToString(3),AutoSize=true,
+            ForeColor=Color.FromArgb(157,183,212),Margin=new Padding(6,10,3,3)});
+        layout.Controls.Add(updates,0,7);
+        update.Click+=async (_,_)=>await CheckUpdatesAsync();
         foreach (var b in new[] { settings,copy,join,stop,resume,retry,fullscreenButton }) {
             b.FlatStyle = FlatStyle.Flat; b.BackColor = b == stop ? Color.FromArgb(150,45,50) : Color.FromArgb(31,70,125);
             b.FlatAppearance.BorderSize=0; if(b==join)b.BackColor=Color.FromArgb(36,108,207); b.ForeColor = Color.White; b.Padding = new Padding(4);
@@ -161,7 +174,9 @@ internal sealed class RemoteForm : Form
         screen.KeyDown += async (_,e) => { if(CanControl) { e.Handled=true; await SafeSend(new Packet("keyDown",Key:e.KeyValue)); } };
         screen.KeyUp += async (_,e) => { if(CanControl) { e.Handled=true; await SafeSend(new Packet("keyUp",Key:e.KeyValue)); } };
         screen.LostFocus += async (_,_) => { if(CanControl) await SafeSend(new Packet("release")); };
-        FormClosing += (_,_) => { closing=true; listener.Stop(); End("Closed"); identity.Dispose(); };
+        FormClosing += (_,e) => {
+            if(updateCancel!=null){closeAfterCancel=true;e.Cancel=true;updateCancel.Cancel();return;}
+            closing=true; listener.Stop(); End("Closed"); identity.Dispose(); };
     }
     bool CanControl => session is { Host:false, Authenticated:true } && accepted;
     bool Configured => localPassword.Length is >=12 and <=256;
@@ -194,6 +209,8 @@ internal sealed class RemoteForm : Form
         retry.Visible=!registered&&!busy; retry.Enabled=idle;
         copy.Enabled=registered;
         settings.Enabled=idle;
+        updates.Visible=!accepted;
+        update.Enabled=idle;
         join.Enabled=registered&&idle;
         targetId.Enabled=remotePassword.Enabled=idle;
         quality.Enabled=idle||(CanControl&&session?.StreamV2==true);
@@ -214,12 +231,35 @@ internal sealed class RemoteForm : Form
         finally { busy=false; UpdateButtons(); }
         _=ListenAsync();
     }
+    async Task CheckUpdatesAsync()
+    {
+        if(busy||closing||(session!=null&&!listening))return;
+        using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
+        updateCancel=cancel;
+        busy=true;
+        if(listening)End("Προσωρινή παύση πρόσβασης");
+        UpdateButtons();
+        bool restart=false;
+        try{
+            restart=await Updater.CheckAsync(text=>update.Text=text,cancel.Token);
+            if(!restart&&!closeAfterCancel)MessageBox.Show(this,update.Text,"RemoteConnect");
+        }catch(Exception ex){
+            if(!closeAfterCancel)MessageBox.Show(this,"Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,
+                "RemoteConnect",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }finally{
+            updateCancel=null;busy=false;update.Text=UpdateLabel;UpdateButtons();
+        }
+        if(restart||closeAfterCancel){Close();return;}
+        if(!Configured||paused)status.Text=directory.Id==null?"Εκτός σύνδεσης":"Online • Εισερχόμενη πρόσβαση κλειστή";
+        _=ListenAsync();
+    }
+
     void OpenSettings()
     {
         if(busy||(session!=null&&!listening))return;
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try {
-            using var form=new Form {Text="Ρυθμίσεις",ClientSize=new Size(420,365),
+            using var form=new Form {Text="Ρυθμίσεις",ClientSize=new Size(420,255),
                 StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
                 MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=BackColor,ForeColor=ForeColor};
             var box=new FlowLayoutPanel {Dock=DockStyle.Fill,Padding=new Padding(16),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
@@ -230,25 +270,6 @@ internal sealed class RemoteForm : Form
             var remove=new Button {Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Color.FromArgb(128,45,58),FlatStyle=FlatStyle.Flat};
             box.Controls.Add(new Label {Text=allowedId.Length>0?"Πρόσβαση μόνο από "+DeviceDirectory.Format(allowedId):Configured?"Η πρόσβαση με κωδικό είναι ενεργή.":"Κωδικός αυτού του PC",AutoSize=true});
             box.Controls.Add(pass);box.Controls.Add(show);box.Controls.Add(save);box.Controls.Add(remove);
-            var update=new Button {Text="Έλεγχος για ενημερώσεις",AutoSize=true,BackColor=Color.FromArgb(31,70,125),FlatStyle=FlatStyle.Flat,Margin=new Padding(3,20,3,3)};
-            var version=new Label {Text="RemoteConnect "+Updater.Current.ToString(3),AutoSize=true,MaximumSize=new Size(370,0)};
-            box.Controls.Add(update);box.Controls.Add(version);
-            box.Controls.Add(new Label {Text="Αν υπάρχει νέα έκδοση, θα εγκατασταθεί με επανεκκίνηση.",AutoSize=true,MaximumSize=new Size(370,0)});
-            using var cancel=new CancellationTokenSource();
-            bool updating=false,restart=false;
-            form.FormClosing+=(_,e)=>{
-                if(updating){cancel.Cancel();e.Cancel=true;version.Text="Ακύρωση…";}
-            };
-            update.Click+=async (_,_)=>{
-                if(updating)return;
-                if(pass.Text.Length>0&&MessageBox.Show(form,"Ο νέος κωδικός δεν έχει αποθηκευτεί. Αν γίνει ενημέρωση, θα χαθεί η αλλαγή. Συνέχεια;","RemoteConnect",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-                updating=true;box.Enabled=false;cancel.CancelAfter(TimeSpan.FromMinutes(6));
-                try{restart=await Updater.CheckAsync(text=>version.Text=text,cancel.Token);}
-                catch(OperationCanceledException){version.Text="Ο έλεγχος ακυρώθηκε ή έληξε. Άνοιξε ξανά τις Ρυθμίσεις.";}
-                catch(Exception ex){version.Text="Η ενημέρωση απέτυχε. "+ex.Message;}
-                finally{updating=false;box.Enabled=true;}
-                if(restart||cancel.IsCancellationRequested)form.Close();
-            };
             form.Controls.Add(box);form.AcceptButton=save;
             save.Click+=(_,_)=>{
                 if(pass.Text.Trim().Length<12){MessageBox.Show(form,"Χρειάζονται τουλάχιστον 12 χαρακτήρες.");return;}
@@ -264,7 +285,6 @@ internal sealed class RemoteForm : Form
                 }catch(Exception ex){MessageBox.Show(form,ex.Message);}
             };
             form.ShowDialog(this);
-            if(restart){Close();return;}
         }finally{busy=false;UpdateButtons();}
         status.Text=Configured?(paused?"Πρόσβαση σε παύση":"Online"):"Εισερχόμενη πρόσβαση κλειστή";
         _=ListenAsync();
