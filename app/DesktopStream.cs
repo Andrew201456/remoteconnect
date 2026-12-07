@@ -237,10 +237,10 @@ internal static class DesktopStream
                 continue;
             }
             if(data[0] is 0xF4 or 0xF5){data=parts.Add(data);if(data==null)continue;}
-            if(expectFull&&data[0]!=0xF1&&!(s.VideoH264&&data[0]==VideoWire.Marker))throw new InvalidDataException("Monitor switch requires full frame.");
+            if(expectFull&&data[0]!=0xF1&&!(s.VideoH264&&VideoWire.IsVideo(data[0])))throw new InvalidDataException("Monitor switch requires full frame.");
             expectFull=false;
             long start=Environment.TickCount64;
-            if(data[0]==VideoWire.Marker){
+            if(VideoWire.IsVideo(data[0])){
                 if(!s.VideoH264)throw new InvalidDataException("Video not negotiated.");
                 if(!videoFailed){
                     try{
@@ -253,6 +253,8 @@ internal static class DesktopStream
                         await s.SendAsync(new Packet("videoFallback")).ConfigureAwait(false);
                     }
                 }
+                // One ACK per ordered batch, even when an encoder outputs several access units.
+                if(data[0]==VideoWire.MoreMarker)continue;
             }else{
                 var frame=canvas.Apply(data,s.StreamV4);
                 if(frame==null)continue;

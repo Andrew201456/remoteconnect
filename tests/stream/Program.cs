@@ -55,6 +55,8 @@ Check(StreamProfile.SelectV3(1,1).Height==720&&StreamProfile.SelectV3(2,1).Heigh
 Check(VideoSpec.Select(1,1,0)==new VideoSpec(1280,720,30,2400000)&&VideoSpec.Select(3,1,450).Bitrate==3000000,"H264 bitrate tiers");
 var videoPacket=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2);
 Check(VideoWire.Read(videoPacket)==(new Size(1280,720),2),"H264 packet dimensions and generation");
+var moreVideo=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2,true);
+Check(moreVideo[0]==VideoWire.MoreMarker&&VideoWire.Read(moreVideo)==VideoWire.Read(videoPacket),"H264 multiple access units share batch ACK");
 var rgb=new byte[4*4*4];var yuv=new byte[16*16*3/2];
 for(int i=0;i<rgb.Length;i+=4)rgb[i+2]=255;
 MfVideo.ToNv12(rgb,new Size(4,4),yuv,16,16);

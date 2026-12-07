@@ -118,7 +118,7 @@ internal sealed class Session : IDisposable
     {
         if(frame.VideoGeneration>0){
             if(!VideoH264)throw new InvalidOperationException("Video not negotiated.");
-            return SendImageAsync(VideoWire.Pack(frame.Jpeg,frame.Region.Size,frame.VideoGeneration));
+            return SendImageAsync(VideoWire.Pack(frame.Jpeg,frame.Region.Size,frame.VideoGeneration,more));
         }
         if (frame.Full) {
             if(!StreamV2)return SendFrameAsync(frame.Jpeg);

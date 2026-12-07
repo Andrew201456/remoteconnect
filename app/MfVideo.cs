@@ -21,13 +21,14 @@ internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitra
 
 internal static class VideoWire
 {
-    internal const byte Marker=0xF7;
+    internal const byte Marker=0xF7,MoreMarker=0xF8;
+    internal static bool IsVideo(byte marker)=>marker is Marker or MoreMarker;
     internal const int Header=9;
     internal static bool ValidSize(Size s)=>s.Width>=2&&s.Height>=2&&s.Width<=1920&&s.Height<=1080&&s.Width%2==0&&s.Height%2==0;
-    internal static byte[] Pack(byte[] data,Size size,int generation)
+    internal static byte[] Pack(byte[] data,Size size,int generation,bool more=false)
     {
         if(!ValidSize(size)||generation<=0||data.Length<5||data.Length>8*1024*1024-Header)throw new InvalidDataException("Invalid H264 frame.");
-        var packet=new byte[data.Length+Header];packet[0]=Marker;
+        var packet=new byte[data.Length+Header];packet[0]=more?MoreMarker:Marker;
         BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(1),(ushort)size.Width);
         BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(3),(ushort)size.Height);
         BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(5),generation);
@@ -35,7 +36,7 @@ internal static class VideoWire
     }
     internal static (Size Size,int Generation) Read(byte[] data)
     {
-        if(data.Length<Header+5||data.Length>8*1024*1024||data[0]!=Marker)throw new InvalidDataException("Invalid H264 packet.");
+        if(data.Length<Header+5||data.Length>8*1024*1024||!IsVideo(data[0]))throw new InvalidDataException("Invalid H264 packet.");
         var size=new Size(BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(1)),BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(3)));
         int generation=BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(5));
         if(!ValidSize(size)||generation<=0)throw new InvalidDataException("Invalid H264 dimensions.");
@@ -167,7 +168,7 @@ internal sealed class MfDesktopCapture:IDisposable
             capture=new NativeDesktopBuffer(size.Width,size.Height);
             encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate);encoder.Start();
             current=new byte[size.Width*size.Height*4];previous=new byte[current.Length];
-            nv12=new byte[w*h*3/2];output=new byte[Math.Max(65536,(int)encoder.OutputSize)];
+            nv12=new byte[w*h*3/2];output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
         }
         capture!.CopyDesktop(desktop,false);
         capture.Pixels.CopyTo(current!);
