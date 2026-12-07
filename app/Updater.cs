@@ -111,10 +111,14 @@ internal static class Updater
                 catch(IOException)when(i<30){Thread.Sleep(150);}
                 catch(UnauthorizedAccessException)when(i<30){Thread.Sleep(150);}
             }
-            try{restart();}
+            try{RefreshIcon(target);restart();}
             catch{File.Replace(backup,target,null);throw;}
         }finally{TryDelete(temp);}
     }
+    // Notify Explorer that the executable icon has changed; shortcuts retain their target.
+    static void RefreshIcon(string path){try{SHChangeNotify(0x00002000,0x0005,path,IntPtr.Zero);SHChangeNotify(0x08000000,0, null,IntPtr.Zero);}catch{}}
+    [System.Runtime.InteropServices.DllImport("shell32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern void SHChangeNotify(uint eventId,uint flags,string? item,IntPtr other);
     public static bool Handle(string[] args)
     {
         string self=Environment.ProcessPath!;

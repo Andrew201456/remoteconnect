@@ -4,17 +4,17 @@ using System.Net.WebSockets;
 internal sealed class LatestDesktopFrame : IDisposable
 {
     readonly object gate=new();
-    (Bitmap Image,int Bytes)? frame;
+    (Bitmap Image,int Bytes,int Epoch)? frame;
     bool closed;
-    internal void Publish(Bitmap image,int bytes)
+    internal void Publish(Bitmap image,int bytes,int epoch=0)
     {
         lock(gate) {
             if(closed){image.Dispose();return;}
             frame?.Image.Dispose();
-            frame=(image,bytes);
+            frame=(image,bytes,epoch);
         }
     }
-    internal (Bitmap Image,int Bytes)? Take()
+    internal (Bitmap Image,int Bytes,int Epoch)? Take()
     {
         lock(gate){var result=frame;frame=null;return result;}
     }
@@ -60,12 +60,14 @@ internal sealed class DesktopFrameWindow
 internal static class DesktopStream
 {
     // All capture, encoding, socket I/O and ACK bookkeeping happen on background threads.
-    internal static async Task RunHostAsync(Session s,Rectangle desktop,int initialMode,Func<Packet,Task> input,Func<string,Task> clipboard)
+    internal static async Task RunHostAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Task> input,Func<string,Task> clipboard)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
         var flow=new DesktopFrameWindow();
         int mode=initialMode;
+        var selection=new MonitorSelection(0,0);
+        if(s.MultiMonitor)await s.SendAsync(new Packet("monitors",Monitors:displays.Select((r,i)=>new MonitorInfo(i,r.Width,r.Height)).ToArray())).ConfigureAwait(false);
         async Task Read()
         {
             long lastLog=0;
@@ -85,7 +87,17 @@ internal static class DesktopStream
                     long now=Environment.TickCount64,sample=flow.Ack(now);
                     if(now-lastLog>=1000){lastLog=now;StreamTrace.Write($"v3 ack={sample}ms pending={flow.Pending}");}
                 }else if(packet.Type=="quality") Interlocked.Exchange(ref mode,Math.Clamp(packet.Quality,0,3));
-                else await input(packet).ConfigureAwait(false);
+                else if(packet.Type=="monitorSelect" && s.MultiMonitor){
+                    var current=Volatile.Read(ref selection);
+                    if(packet.Monitor>=0&&packet.Monitor<displays.Length&&packet.MonitorEpoch>current.Epoch){
+                        await input(new Packet("release"),displays[current.Index]).ConfigureAwait(false);
+                        Volatile.Write(ref selection,new MonitorSelection(packet.Monitor,packet.MonitorEpoch));
+                    }
+                }else {
+                    var current=Volatile.Read(ref selection);
+                    if(!s.MultiMonitor||packet.Type=="release"||packet.MonitorEpoch==current.Epoch)
+                        await input(packet,displays[current.Index]).ConfigureAwait(false);
+                }
             }
         }
         async Task Send()
@@ -94,6 +106,7 @@ internal static class DesktopStream
             long lastFrame=0,lastCapture=0,lastLog=0,lastKeyframe=0,lastAdapt=Environment.TickCount64;
             int adaptive=1,cost=0,previousMode=initialMode;
             Task? outgoing=null;
+            int sentEpoch=-1;
             StreamTrace.Write("v3 background host started");
             while(!token.IsCancellationRequested){
                 if(outgoing is {IsCompleted:true}){await outgoing.ConfigureAwait(false);outgoing=null;}
@@ -111,8 +124,10 @@ internal static class DesktopStream
                     await Task.Delay(5,token).ConfigureAwait(false);continue;
                 }
                 lastCapture=now;
-                bool keyframe=lastFrame==0||now-lastKeyframe>=2000;
-                var frames=capture.Capture(desktop,profile,s.StreamV4,true,s.StreamV4?keyframe:StreamProfile.NeedsRefresh(now,lastFrame));
+                var current=Volatile.Read(ref selection);
+                bool switched=current.Epoch!=sentEpoch;
+                bool keyframe=switched||lastFrame==0||now-lastKeyframe>=2000;
+                var frames=capture.Capture(displays[current.Index],profile,s.StreamV4,true,keyframe||(!s.StreamV4&&StreamProfile.NeedsRefresh(now,lastFrame)));
                 cost=(int)Math.Min(500,Environment.TickCount64-now);
                 if(frames==null){await Task.Delay(5,token).ConfigureAwait(false);continue;}
                 token.ThrowIfCancellationRequested();
@@ -124,10 +139,12 @@ internal static class DesktopStream
                 if(frames[0].Full)lastKeyframe=lastFrame;
                 flow.Add(lastFrame,size);
                 bool log=now-lastLog>=1000;if(log)lastLog=now;
-                outgoing=Transmit(frames,size,cost,lastFrame,log);
+                sentEpoch=current.Epoch;
+                outgoing=Transmit(frames,size,cost,lastFrame,log,switched,current);
             }
             if(outgoing!=null)await outgoing.ConfigureAwait(false);
-            async Task Transmit(List<CapturedFrame> frames,int size,int captureMs,long started,bool log){
+            async Task Transmit(List<CapturedFrame> frames,int size,int captureMs,long started,bool log,bool switched,MonitorSelection current){
+                if(switched&&s.MultiMonitor)await s.SendAsync(new Packet("monitorChanged",Monitor:current.Index,MonitorEpoch:current.Epoch)).ConfigureAwait(false);
                 for(int i=0;i<frames.Count;i++)
                     await s.SendPatchAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
                 if(log)StreamTrace.Write($"v{(s.StreamV4?4:3)} capture={captureMs}ms send={Environment.TickCount64-started}ms bytes={size} pending={flow.Pending}");
@@ -142,13 +159,14 @@ internal static class DesktopStream
         finally{try{await Task.WhenAll(reader,sender).ConfigureAwait(false);}catch{}}
     }
 
-    internal static async Task RunViewerAsync(Session s,LatestDesktopFrame slot,Func<string,Task> clipboard)
+    internal static async Task RunViewerAsync(Session s,LatestDesktopFrame slot,Func<string,Task> clipboard,Func<MonitorInfo[],Task> monitors)
     {
         using var parts=new ImageParts();
         using var canvas=new DesktopCanvas();
         using var clip=new ClipboardWire();
         long lastLog=Environment.TickCount64;
-        int count=0;
+        int count=0,epoch=0;
+        bool expectFull=false,listed=false;
         StreamTrace.Write("v3 background viewer started");
         while(!s.Token.IsCancellationRequested){
             var message=await s.ReceiveAsync().ConfigureAwait(false);
@@ -160,11 +178,22 @@ internal static class DesktopStream
                 var text=clip.Add(data);if(text!=null)await clipboard(text).ConfigureAwait(false);
                 continue;
             }
+            if(data[0]==(byte)'{'&&s.MultiMonitor){
+                var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(data)??throw new InvalidDataException();
+                if(packet.Type=="monitors"&&!listed&&MonitorInfo.Valid(packet.Monitors)){
+                    listed=true;await monitors(packet.Monitors!).ConfigureAwait(false);
+                }else if(packet.Type=="monitorChanged"&&listed&&packet.MonitorEpoch>=epoch){
+                    epoch=packet.MonitorEpoch;expectFull=true;
+                }else throw new InvalidDataException("Invalid monitor control.");
+                continue;
+            }
             if(data[0] is 0xF4 or 0xF5){data=parts.Add(data);if(data==null)continue;}
+            if(expectFull&&data[0]!=0xF1)throw new InvalidDataException("Monitor switch requires full frame.");
+            expectFull=false;
             long start=Environment.TickCount64;
             var frame=canvas.Apply(data,s.StreamV4);
             if(frame==null)continue;
-            slot.Publish(frame.Value.Image,frame.Value.Bytes);
+            slot.Publish(frame.Value.Image,frame.Value.Bytes,epoch);
             // ACK is sent even if the viewer window is minimized or not repainting.
             await s.SendAsync(new Packet("frameAck")).ConfigureAwait(false);
             count++;
@@ -208,4 +237,10 @@ internal sealed class DesktopCanvas : IDisposable
         return (new Bitmap(canvas),bytes);
     }
     public void Dispose(){canvas?.Dispose();canvas=null;}
+}
+
+internal sealed record MonitorSelection(int Index,int Epoch);
+internal sealed record MonitorInfo(int Index,int Width,int Height)
+{
+    internal static bool Valid(MonitorInfo[]? items)=>items is {Length:>=1 and <=16} && items.Select((m,i)=>m!=null&&m.Index==i&&m.Width>0&&m.Height>0).All(x=>x);
 }

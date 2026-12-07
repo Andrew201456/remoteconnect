@@ -55,7 +55,11 @@ using(var slot=new LatestDesktopFrame()){
     var newest=slot.Take()!.Value;
     using(newest.Image)Check(newest.Image.Width==3&&newest.Bytes==20,"latest frame replaces obsolete image");
     Check(slot.Take()==null,"frame slot drained");
+    slot.Publish(new Bitmap(4,4),30,7);
+    var switched=slot.Take()!.Value;using(switched.Image)Check(switched.Epoch==7,"monitor frame epoch preserved");
 }
+Check(MonitorInfo.Valid([new(0,1920,1080),new(1,2560,1440)]),"monitor list validation");
+Check(!MonitorInfo.Valid([new(1,1920,1080)])&&!MonitorInfo.Valid([]),"invalid monitor list rejected");
 using(var clip=new ClipboardWire()){
     string sample=string.Concat(Enumerable.Repeat("Καλημέρα 😀\r\n",1500));
     string? result=null;
