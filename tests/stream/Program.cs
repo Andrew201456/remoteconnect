@@ -97,6 +97,22 @@ try{
     Check(File.ReadAllText(target)=="old","rollback");
     Updater.Replace(stage,target,hash,()=>{});
     Check(File.ReadAllText(target)=="new"&&File.ReadAllText(target+".previous")=="old","replace and backup");
+    // A previous backup can still be locked by antivirus or another process.
+    // Updating must succeed without deleting it.
+    File.WriteAllText(stage,"third");
+    string nextHash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(stage)));
+    using(var locked=new FileStream(target+".previous",FileMode.Open,FileAccess.Read,FileShare.Read)){
+        Updater.Replace(stage,target,nextHash,()=>{});
+        Check(File.ReadAllText(target)=="third","locked previous backup does not prevent update");
+        Check(Directory.GetFiles(dir.FullName,"*.rollback-*").Length==1,"locked backup keeps recovery copy");
+    }
+    // A transient sharing violation must be retried, not reported as a failed update.
+    using(var held=new FileStream(target,FileMode.Open,FileAccess.Read,FileShare.Read)){
+        var releaseLock=Task.Run(async()=>{await Task.Delay(750);held.Dispose();});
+        Updater.Replace(stage,target,nextHash,()=>{});
+        releaseLock.GetAwaiter().GetResult();
+        Check(File.ReadAllText(target)=="third","retry temporarily locked executable");
+    }
 }finally{dir.Delete(true);}
 
 using var form=new RemoteForm();

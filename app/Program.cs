@@ -21,7 +21,7 @@ internal static class Program
             try{owner=single.WaitOne(0);}catch(AbandonedMutexException){owner=true;}
             if(!owner){activation.Set();return;}
             try{
-                using var form=new RemoteForm();
+                using var form=new RemoteForm(skipStartupUpdate:args.Length==3&&args[0]=="--updated");
                 using var activationTimer=new System.Windows.Forms.Timer{Interval=200};
                 activationTimer.Tick+=(_,_)=>{if(activation.WaitOne(0))form.RestoreFromTray();};
                 activationTimer.Start();
@@ -131,7 +131,7 @@ internal sealed class RemoteForm : Form
     sealed record Saved(string Id, string PublicKey, string Password);
     static string Normalize(string s) => s.Replace(" ", "").Replace("-", "").Trim();
 
-    public RemoteForm()
+    public RemoteForm(bool skipStartupUpdate=false)
     {
         directory = new DeviceDirectory(identity);
         Text = "FlameSupport";
@@ -217,7 +217,7 @@ internal sealed class RemoteForm : Form
         UpdateButtons();
         Shown += async (_,_) => {
             InitializeAppTray();
-            await CheckUpdatesAsync(automatic:true);
+            if(!skipStartupUpdate)await CheckUpdatesAsync(automatic:true);
             if(!closing&&!IsDisposed)await RegisterAsync();
         };
         retry.Click += async (_,_) => await RegisterAsync();

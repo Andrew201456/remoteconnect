@@ -105,21 +105,44 @@ internal static class Updater
         try{using var parent=Process.GetProcessById(pid);if(!parent.WaitForExit(30000))throw new IOException("Κλείσε το FlameSupport και δοκίμασε ξανά.");}
         catch(ArgumentException){} // The parent already exited.
     }
+    static void RetryFileOperation(Action operation)
+    {
+        long deadline=Environment.TickCount64+30000;
+        while(true){
+            try{operation();return;}
+            catch(IOException)when(Environment.TickCount64<deadline){Thread.Sleep(250);}
+            catch(UnauthorizedAccessException)when(Environment.TickCount64<deadline){Thread.Sleep(250);}
+        }
+    }
+
     internal static void Replace(string source,string target,string hash,Action restart)
     {
-        string temp=source+".new",backup=target+".previous";
-        File.Copy(source,temp,false);
+        // Avoid ReplaceFileW (ERROR_UNABLE_TO_REMOVE_REPLACED) and a fixed,
+        // possibly locked backup. Never delete the installed program first.
+        string suffix=Guid.NewGuid().ToString("N");
+        string temp=target+".new-"+suffix,backup=target+".rollback-"+suffix;
+        bool originalMoved=false,newInstalled=false;
         try{
+            File.Copy(source,temp,false);
             using(var input=File.OpenRead(temp))
                 if(!Convert.ToHexString(SHA256.HashData(input)).Equals(hash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
-            for(int i=0;;i++){
-                try{File.Replace(temp,target,backup);break;}
-                catch(IOException)when(i<30){Thread.Sleep(150);}
-                catch(UnauthorizedAccessException)when(i<30){Thread.Sleep(150);}
+            RetryFileOperation(()=>File.Move(target,backup));
+            originalMoved=true;
+            RetryFileOperation(()=>File.Move(temp,target));
+            newInstalled=true;
+            RefreshIcon(target);
+            restart();
+        }catch{
+            if(originalMoved){
+                // If installation or launch failed, restore the original.
+                // Keep the unique rollback file on disk if recovery itself fails.
+                if(newInstalled)RetryFileOperation(()=>File.Move(target,temp));
+                RetryFileOperation(()=>File.Move(backup,target));
             }
-            try{RefreshIcon(target);restart();}
-            catch{File.Replace(backup,target,null);throw;}
+            throw;
         }finally{TryDelete(temp);}
+        try{File.Move(backup,target+".previous",true);}
+        catch(Exception ex){StreamTrace.Write("update backup preserved: "+ex.GetType().Name);}
     }
     // Notify Explorer that the executable icon has changed; shortcuts retain their target.
     static void RefreshIcon(string path){try{SHChangeNotify(0x00002000,0x0005,path,IntPtr.Zero);SHChangeNotify(0x08000000,0, null,IntPtr.Zero);}catch{}}
@@ -135,12 +158,26 @@ internal static class Updater
             string target=self[..split];
             if(!target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||!IsRemoteConnect(FileVersionInfo.GetVersionInfo(target)))
                 throw new InvalidDataException();
-            WaitForExit(int.Parse(args[1]));
             try{
-                Replace(self,target,args[2],()=>Launch(target,"--updated",Environment.ProcessId.ToString(),id.ToString("N")).Dispose());
+                WaitForExit(int.Parse(args[1]));
+                // Serialize replacement with interactive startup. Do not hold
+                // the mutex when launching the new app.
+                using var mutex=new Mutex(false,@"Local\FlameSupport.Interactive.v1");
+                bool owned=false;
+                try{
+                    try{owned=mutex.WaitOne(TimeSpan.FromSeconds(30));}catch(AbandonedMutexException){owned=true;}
+                    if(!owned)throw new IOException("Το FlameSupport παραμένει ανοιχτό.");
+                    Replace(self,target,args[2],()=>{
+                        mutex.ReleaseMutex();owned=false;
+                        Launch(target,"--updated",Environment.ProcessId.ToString(),id.ToString("N")).Dispose();
+                    });
+                }finally{if(owned)mutex.ReleaseMutex();}
             }catch(Exception ex){
-                MessageBox.Show("Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,"FlameSupport");
-                if(File.Exists(target))Launch(target).Dispose();
+                StreamTrace.Write($"update apply failed 0x{ex.HResult:X8}: {ex.Message}");
+                MessageBox.Show("Η ενημέρωση δεν ολοκληρώθηκε. Κλείσε όλες τις διεργασίες FlameSupport και δοκίμασε ξανά.\n\n"+ex.Message,
+                    "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                // No automatic relaunch on failure: older versions may immediately
+                // retry the same update and create an endless loop.
             }
             return true;
         }
