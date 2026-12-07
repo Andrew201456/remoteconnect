@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 
@@ -104,6 +105,7 @@ internal sealed class ActionButton : Button
 {
     internal bool Quiet;
     ButtonGlyph glyph;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal ButtonGlyph Glyph
     {
         get=>glyph;
