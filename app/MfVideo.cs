@@ -243,9 +243,9 @@ internal sealed class MfDesktopCapture:IDisposable
             else{
                 encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate,spec.Tuning);
                 encoder.Start();
-                canUpdateBitrate=true;
                 nv12=new byte[w*h*3/2];output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
             }
+            canUpdateBitrate=true;
             current=new byte[size.Width*size.Height*4];previous=new byte[current.Length];
         }
         long now=Environment.TickCount64;
@@ -265,7 +265,7 @@ internal sealed class MfDesktopCapture:IDisposable
         long copied=Stopwatch.GetTimestamp();
         if(canUpdateBitrate&&spec.Bitrate!=requested.Bitrate&&now>=nextBitrateUpdate){
             nextBitrateUpdate=now+2_000;
-            canUpdateBitrate=encoder!.TrySetBitrate(requested.Bitrate);
+            canUpdateBitrate=avc!=null?avc.SetBitrate(requested.Bitrate):encoder!.TrySetBitrate(requested.Bitrate);
             if(canUpdateBitrate)spec=spec with {Bitrate=requested.Bitrate};
         }
         if(produced&&now-lastEncode<1000&&current!.AsSpan().SequenceEqual(previous))return null;

@@ -81,9 +81,7 @@ internal sealed unsafe class Avc444Encoder : IDisposable
             codec->pix_fmt=AVPixelFormat.AV_PIX_FMT_YUV444P;
             codec->time_base=new AVRational{num=1,den=spec.Fps};
             codec->framerate=new AVRational{num=spec.Fps,den=1};
-            codec->bit_rate=spec.Bitrate;
-            codec->rc_max_rate=spec.Bitrate;
-            codec->rc_buffer_size=Math.Max(1,spec.Bitrate/4);
+            SetBitrate(spec.Bitrate);
             codec->gop_size=spec.Fps*2;codec->max_b_frames=0;codec->thread_count=4;
             Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"preset","ultrafast",0),"preset");
             Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"tune","zerolatency",0),"latency tune");
@@ -93,6 +91,14 @@ internal sealed unsafe class Avc444Encoder : IDisposable
             Avc444.Allocate(rgb,size,AVPixelFormat.AV_PIX_FMT_BGRA);
             Avc444.Allocate(yuv,size,AVPixelFormat.AV_PIX_FMT_YUV444P);
         }catch{Dispose();throw;}
+    }
+
+    internal bool SetBitrate(int bitrate)
+    {
+        codec->bit_rate=bitrate;
+        codec->rc_max_rate=bitrate;
+        codec->rc_buffer_size=Math.Max(1,bitrate/4);
+        return true;
     }
 
     internal byte[] Encode(ReadOnlySpan<byte> pixels)
