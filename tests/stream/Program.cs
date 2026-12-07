@@ -55,6 +55,17 @@ using(var slot=new LatestDesktopFrame()){
     using(newest.Image)Check(newest.Image.Width==3&&newest.Bytes==20,"latest frame replaces obsolete image");
     Check(slot.Take()==null,"frame slot drained");
 }
+using(var clip=new ClipboardWire()){
+    string sample=string.Concat(Enumerable.Repeat("Καλημέρα 😀\r\n",1500));
+    string? result=null;
+    foreach(var part in ClipboardWire.Split(sample)){
+        Check(part.Length+36<=4096,"clipboard relay packet size");
+        result=clip.Add(part);
+    }
+    Check(result==sample,"clipboard Unicode round trip");
+    Check(!ClipboardWire.Split(new string('x',ClipboardWire.MaxBytes+1)).Any(),"clipboard size cap");
+    Check(ClipboardWire.Split("abc").Single()[1]==3,"single clipboard packet");
+}
 
 var dir=Directory.CreateTempSubdirectory();
 try{

@@ -6,7 +6,7 @@ using System.Text.Json;
 
 internal sealed record Packet(string Type, string? PublicKey = null, string? Challenge = null,
     string? Signature = null, string? EphemeralKey = null, string? Image = null, int X = 0, int Y = 0,
-    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0, bool StreamV3 = false, bool StreamV4 = false);
+    int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0, bool StreamV3 = false, bool StreamV4 = false, bool ClipboardText = false);
 
 internal sealed class Identity : IDisposable
 {
@@ -55,7 +55,7 @@ internal sealed class Session : IDisposable
     public string? PeerKey, PeerChallenge, PeerId;
     public bool Authenticated;
     public bool BinaryFrames;
-    public bool DeltaFrames, StreamV2, StreamV3, StreamV4;
+    public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText;
     int disposed, closing;
     public Session(string room, bool host)
     {
@@ -99,6 +99,11 @@ internal sealed class Session : IDisposable
         await Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Binary, true, Token);
     }
     public Task SendAsync(Packet p) => SendPayloadAsync(JsonSerializer.SerializeToUtf8Bytes(p));
+    public async Task SendClipboardAsync(string text)
+    {
+        if(!Authenticated||!ClipboardText)throw new InvalidOperationException();
+        foreach(var part in ClipboardWire.Split(text))await SendPayloadAsync(part).ConfigureAwait(false);
+    }
     public Task SendFrameAsync(byte[] jpeg)
     {
         var payload = new byte[jpeg.Length + 1];

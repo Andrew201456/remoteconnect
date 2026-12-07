@@ -62,6 +62,8 @@ internal sealed class RemoteForm : Form
     readonly ViewerBox screen = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(8,15,26), Visible = false };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
     readonly System.Windows.Forms.Timer listener = new() { Interval = 1600 };
+    readonly System.Windows.Forms.Timer clipboardTimer = new() { Interval = 80 };
+    ClipboardBridge? clipboardBridge;
     readonly HashSet<int> heldKeys = new(), heldButtons = new();
     readonly object inputGate=new();
     Session? inputSession;
@@ -69,6 +71,7 @@ internal sealed class RemoteForm : Form
     Session? session;
     bool accepted, capturing, moving, busy, listening, paused, closing;
     MouseEventArgs? latestMove;
+    Task keyboardSend=Task.CompletedTask;
     Size homeSize;
     int pendingFrames;
     long lastFrameAt;
@@ -190,6 +193,7 @@ internal sealed class RemoteForm : Form
         listener.Tick += async (_,_) => await ListenAsync();
         listener.Start();
         timer.Tick += (_,_) => { if(CanControl) { PresentLatestDesktop(); UpdateStreamStats(); } };
+        clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
         screen.MouseMove += async (_,e)=>{
             if(!CanControl)return;
             latestMove=e;
@@ -206,9 +210,12 @@ internal sealed class RemoteForm : Form
         screen.MouseDown += async (_,e)=>{latestMove=null;screen.Focus();await Pointer(e,"down");};
         screen.MouseUp += async (_,e)=>{latestMove=null;await Pointer(e,"up");};
         screen.MouseWheel += async (_,e) => await Pointer(e,"wheel");
-        screen.KeyDown += async (_,e) => { if(CanControl) { e.Handled=true; await SafeSend(new Packet("keyDown",Key:e.KeyValue)); } };
-        screen.KeyUp += async (_,e) => { if(CanControl) { e.Handled=true; await SafeSend(new Packet("keyUp",Key:e.KeyValue)); } };
-        screen.LostFocus += async (_,_) => { if(CanControl) await SafeSend(new Packet("release")); };
+        screen.KeyDown += (_,e) => {
+            if(!CanControl)return;
+            e.Handled=true; QueueKeyboard("keyDown",e.KeyValue,e.Control&&e.KeyCode==Keys.V);
+        };
+        screen.KeyUp += (_,e) => { if(CanControl) { e.Handled=true; QueueKeyboard("keyUp",e.KeyValue,false); } };
+        screen.LostFocus += (_,_) => { if(CanControl) QueueKeyboard("release",0,false); };
         FormClosing += (_,e) => {
             if(updateCancel!=null){closeAfterCancel=true;e.Cancel=true;updateCancel.Cancel();return;}
             closing=true; listener.Stop(); End("Closed"); identity.Dispose(); };
@@ -250,7 +257,7 @@ internal sealed class RemoteForm : Form
         targetId.Enabled=remotePassword.Enabled=idle;
         quality.Enabled=idle||(CanControl&&session?.StreamV2==true);
         stop.Visible=session!=null&&!listening;
-        fullscreenButton.Visible=CanControl && !fullscreen;
+        fullscreenButton.Visible=CanControl;
         resume.Visible=paused&&Configured&&session==null&&!busy;
     }
     async Task RegisterAsync()
@@ -423,7 +430,7 @@ internal sealed class RemoteForm : Form
                 {
                     s.EstablishKeys(password, identity.PublicKey);
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
-                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex,StreamV3:true,StreamV4:true));
+                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex,StreamV3:true,StreamV4:true,ClipboardText:true));
                 }
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
@@ -496,17 +503,18 @@ internal sealed class RemoteForm : Form
                 s.StreamV2=s.DeltaFrames&&p.StreamV2;
                 s.StreamV3=s.StreamV2&&p.StreamV3;
                 s.StreamV4=s.StreamV3&&p.StreamV4;
+                s.ClipboardText=s.StreamV3&&p.ClipboardText;
                 if(s.Host)requestedQuality=s.StreamV2?Math.Clamp(p.Quality,0,3):0;
                 s.Authenticated = true;
                 if(s.Host){
-                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4));
+                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText));
                     if(session==s)await ApproveAsync();
                     if(session==s && accepted && s.StreamV3) {
                         Rectangle desktop=bounds; int mode=requestedQuality;
                         await Task.Run(()=>DesktopStream.RunHostAsync(s,desktop,mode,packet=>{
                             lock(inputGate){if(inputSession==s&&!s.Token.IsCancellationRequested)ApplyInput(packet);}
                             return Task.CompletedTask;
-                        }));
+                        },text=>ReceiveClipboardAsync(s,text)));
                         return;
                     }
                 }
@@ -540,9 +548,10 @@ internal sealed class RemoteForm : Form
                     lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
                     homeSize=Size; Size = new Size(1050,760); screen.Visible = true;
                     UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
+                    StartClipboard(s);
                     if(s.StreamV3) {
                         var slot=new LatestDesktopFrame(); latestDesktop=slot;
-                        try { await Task.Run(()=>DesktopStream.RunViewerAsync(s,slot)); }
+                        try { await Task.Run(()=>DesktopStream.RunViewerAsync(s,slot,text=>ReceiveClipboardAsync(s,text))); }
                         finally { slot.Dispose(); }
                         return;
                     }
@@ -601,6 +610,7 @@ internal sealed class RemoteForm : Form
         fastCapture = s.StreamV3 ? null : new FastCapture();
         ShowAccessNotice();
         await SafeSend(new Packet("approved"));
+        if(session==s)StartClipboard(s);
         if (session == s && !s.StreamV3) { lastCaptureTrace=lastAckTrace=0; StreamTrace.Write("legacy host stream started"); _=RunHostCaptureAsync(s); }
     }
 
@@ -613,6 +623,32 @@ internal sealed class RemoteForm : Form
                 await Task.Delay(20,s.Token);
             }
         } catch(OperationCanceledException) { }
+    }
+
+    void StartClipboard(Session s)
+    {
+        if(!s.ClipboardText || !s.Authenticated || session!=s || !accepted)return;
+        clipboardBridge=new ClipboardBridge(s);clipboardTimer.Start();
+    }
+
+    Task ReceiveClipboardAsync(Session s,string text) => InvokeAsync(()=>{
+        if(session==s && accepted && s.ClipboardText)clipboardBridge?.ApplyRemote(text);
+    },s.Token);
+
+    void QueueKeyboard(string type,int key,bool flushClipboard)
+    {
+        var active=session;
+        if(active==null)return;
+        var previous=keyboardSend;
+        keyboardSend=SendAfterAsync();
+        async Task SendAfterAsync(){
+            try{
+                await previous;
+                if(session!=active||!CanControl)return;
+                if(flushClipboard && clipboardBridge is { } bridge)await bridge.FlushAsync();
+                if(session==active&&CanControl)await SafeSend(new Packet(type,Key:key));
+            }catch(OperationCanceledException){}catch{if(session==active)End("Connection lost");}
+        }
     }
 
     async Task SafeSend(Packet p)
@@ -669,11 +705,12 @@ internal sealed class RemoteForm : Form
         bool clean = CanControl && (fullscreen || WindowState == FormWindowState.Maximized);
         mainLayout.SuspendLayout();
         homePanel.Visible=!CanControl;
-        sessionBar.Visible=!clean;
+        sessionBar.Visible=true;
+        fullscreenButton.Text=fullscreen?"Έξοδος fullscreen (F11)":"Πλήρης οθόνη (F11)";
         mainLayout.Padding=clean?Padding.Empty:new Padding(CanControl?8:22);
         screen.Margin = clean ? Padding.Empty : new Padding(3);
         mainLayout.ResumeLayout(true);
-        fullscreenButton.Visible = CanControl && !clean;
+        fullscreenButton.Visible = CanControl;
     }
     sealed class AccessNoticeForm : Form
     {
@@ -831,7 +868,8 @@ internal sealed class RemoteForm : Form
     void End(string message)
     {
         var s = session; session = null; accepted = false;
-        timer.Stop(); capturing=false;
+        timer.Stop(); clipboardTimer.Stop(); clipboardBridge?.Dispose(); clipboardBridge=null;
+        keyboardSend=Task.CompletedTask; capturing=false;
         lock(inputGate){inputSession=null;ReleaseInput();}
         if(s!=null)_=s.CloseGracefullyAsync();
         latestDesktop?.Dispose(); latestDesktop=null;

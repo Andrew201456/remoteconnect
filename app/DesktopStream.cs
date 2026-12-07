@@ -60,7 +60,7 @@ internal sealed class DesktopFrameWindow
 internal static class DesktopStream
 {
     // All capture, encoding, socket I/O and ACK bookkeeping happen on background threads.
-    internal static async Task RunHostAsync(Session s,Rectangle desktop,int initialMode,Func<Packet,Task> input)
+    internal static async Task RunHostAsync(Session s,Rectangle desktop,int initialMode,Func<Packet,Task> input,Func<string,Task> clipboard)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
@@ -69,11 +69,18 @@ internal static class DesktopStream
         async Task Read()
         {
             long lastLog=0;
+            using var clip=new ClipboardWire();
             while(!token.IsCancellationRequested){
                 var message=await s.ReceiveAsync().ConfigureAwait(false);
                 if(message==null)return;
                 if(message.Value.Type!=WebSocketMessageType.Binary)throw new InvalidDataException();
-                var packet=s.Open(message.Value.Data);
+                var payload=s.OpenPayload(message.Value.Data);
+                if(payload[0]==ClipboardWire.Marker){
+                    if(!s.ClipboardText)throw new InvalidDataException();
+                    var text=clip.Add(payload);if(text!=null)await clipboard(text).ConfigureAwait(false);
+                    continue;
+                }
+                var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(payload)??throw new InvalidDataException();
                 if(packet.Type=="frameAck"){
                     long now=Environment.TickCount64,sample=flow.Ack(now);
                     if(now-lastLog>=1000){lastLog=now;StreamTrace.Write($"v3 ack={sample}ms pending={flow.Pending}");}
@@ -124,10 +131,11 @@ internal static class DesktopStream
         finally{try{await Task.WhenAll(reader,sender).ConfigureAwait(false);}catch{}}
     }
 
-    internal static async Task RunViewerAsync(Session s,LatestDesktopFrame slot)
+    internal static async Task RunViewerAsync(Session s,LatestDesktopFrame slot,Func<string,Task> clipboard)
     {
         using var parts=new ImageParts();
         using var canvas=new DesktopCanvas();
+        using var clip=new ClipboardWire();
         long lastLog=Environment.TickCount64;
         int count=0;
         StreamTrace.Write("v3 background viewer started");
@@ -136,6 +144,11 @@ internal static class DesktopStream
             if(message==null)return;
             if(message.Value.Type!=WebSocketMessageType.Binary)throw new InvalidDataException();
             byte[]? data=s.OpenPayload(message.Value.Data);
+            if(data[0]==ClipboardWire.Marker){
+                if(!s.ClipboardText)throw new InvalidDataException();
+                var text=clip.Add(data);if(text!=null)await clipboard(text).ConfigureAwait(false);
+                continue;
+            }
             if(data[0] is 0xF4 or 0xF5){data=parts.Add(data);if(data==null)continue;}
             long start=Environment.TickCount64;
             var frame=canvas.Apply(data,s.StreamV4);
