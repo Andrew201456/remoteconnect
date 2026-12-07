@@ -12,7 +12,22 @@ internal static class Program
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        try { if(!Updater.Handle(args))Application.Run(new RemoteForm()); }
+        try {
+            // Update helpers do not own the interactive app's mutex.
+            if(Updater.Handle(args))return;
+            using var activation=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FlameSupport.Activate.v1");
+            using var single=new Mutex(false,@"Local\FlameSupport.Interactive.v1");
+            bool owner;
+            try{owner=single.WaitOne(0);}catch(AbandonedMutexException){owner=true;}
+            if(!owner){activation.Set();return;}
+            try{
+                using var form=new RemoteForm();
+                using var activationTimer=new System.Windows.Forms.Timer{Interval=200};
+                activationTimer.Tick+=(_,_)=>{if(activation.WaitOne(0))form.RestoreFromTray();};
+                activationTimer.Start();
+                Application.Run(form);
+            }finally{single.ReleaseMutex();}
+        }
         catch (Exception ex) { MessageBox.Show(ex.Message, "FlameSupport"); }
     }
 }
@@ -98,12 +113,11 @@ internal sealed class RemoteForm : Form
     int requestedMonitor,requestedMonitorEpoch,presentedMonitorEpoch=-1;
     static readonly string[] Modes=["Αυτόματη","Ταχύτητα","Ισορροπημένη","Υψηλή · Full HD"];
     Form? accessNotice;
-    NotifyIcon? accessTray;
     NotifyIcon? appTray;
     ContextMenuStrip? appTrayMenu;
     bool exitRequested;
     int displayedCursor=-1;
-    ContextMenuStrip? accessTrayMenu;
+    ToolStripItem? activeNoticeItem;
     bool fullscreen;
     Rectangle windowedBounds;
     FormWindowState windowedState;
@@ -244,22 +258,26 @@ internal sealed class RemoteForm : Form
                 if(session!=null&&!listening)End("Η σύνδεση τερματίστηκε.");
                 Hide();return;
             }
-            closing=true; listener.Stop(); End("Closed");
+            closing=true; listener.Stop(); timer.Stop(); clipboardTimer.Stop(); End("Closed");
             if(appTray!=null){appTray.Visible=false;appTray.Dispose();appTray=null;}
-            appTrayMenu?.Dispose();identity.Dispose(); };
+            appTrayMenu?.Dispose();activeNoticeItem=null;identity.Dispose(); };
     }
     void InitializeAppTray()
     {
         if(appTray!=null)return;
         var menu=new ContextMenuStrip();
         menu.Items.Add("Άνοιγμα FlameSupport",null,(_,_)=>RestoreApp());
+        activeNoticeItem=menu.Items.Add("Ενεργή πρόσβαση — Εμφάνιση ειδοποίησης",null,(_,_)=>RestoreAccessNotice());
+        activeNoticeItem.Visible=false;
         menu.Items.Add("Διακοπή / παύση εισερχόμενης πρόσβασης",null,(_,_)=>{paused=true;if(session is {Host:true})End("Η πρόσβαση διακόπηκε.");UpdateButtons();});
         menu.Items.Add("Ενεργοποίηση πρόσβασης",null,(_,_)=>{paused=false;RestoreApp();UpdateButtons();_=ListenAsync();});
-        menu.Items.Add("Έξοδος FlameSupport",null,(_,_)=>{exitRequested=true;Close();});
+        menu.Items.Add("Έξοδος FlameSupport",null,(_,_)=>{exitRequested=true;BeginInvoke((Action)Close);});
         var tray=new NotifyIcon{Icon=FlameMark.AppIcon,Text="FlameSupport",ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>RestoreApp();appTray=tray;appTrayMenu=menu;
     }
-    void RestoreApp(){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
+    internal void RestoreFromTray()=>RestoreApp();
+    void RestoreApp(){if(closing||IsDisposed)return;Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
+    void RestoreAccessNotice(){if(accessNotice is {IsDisposed:false} notice){notice.WindowState=FormWindowState.Normal;notice.Activate();}}
 
     bool CanControl => session is { Host:false, Authenticated:true } && accepted;
     bool Configured => localPassword.Length is >=12 and <=256;
@@ -833,22 +851,16 @@ internal sealed class RemoteForm : Form
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromControl(this).WorkingArea;
         notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
         accessNotice = notice;
-        var menu=new ContextMenuStrip();
-        void RestoreNotice(){if(accessNotice!=notice)return;notice.WindowState=FormWindowState.Normal;notice.Activate();}
-        menu.Items.Add("Ενεργή απομακρυσμένη πρόσβαση").Enabled=false;
-        menu.Items.Add("Εμφάνιση ειδοποίησης",null,(_,_)=>RestoreNotice());
-        menu.Items.Add("Διακοπή πρόσβασης",null,(_,_)=>{if(accessNotice==notice){paused=true;End("Η πρόσβαση διακόπηκε.");}});
-        var tray=new NotifyIcon{Icon=SystemIcons.Shield,Text="FlameSupport — Ενεργή απομακρυσμένη πρόσβαση",ContextMenuStrip=menu,Visible=true};
-        tray.DoubleClick+=(_,_)=>RestoreNotice();
-        accessTray=tray;accessTrayMenu=menu;
+        // Use the existing tray icon to expose the active-session notice and controls.
+        if(activeNoticeItem!=null)activeNoticeItem.Visible=true;
+        if(appTray!=null){appTray.Icon=SystemIcons.Shield;appTray.Text="FlameSupport — Ενεργή απομακρυσμένη πρόσβαση";}
         notice.Show();notice.WindowState=FormWindowState.Minimized;
-        tray.ShowBalloonTip(5000,"FlameSupport — Ενεργή πρόσβαση","Ο υπολογιστής ελέγχεται απομακρυσμένα. Από το εικονίδιο μπορείς να διακόψεις την πρόσβαση.",ToolTipIcon.Warning);
+        appTray?.ShowBalloonTip(5000,"FlameSupport — Ενεργή πρόσβαση","Ο υπολογιστής ελέγχεται απομακρυσμένα. Από το εικονίδιο μπορείς να διακόψεις την πρόσβαση.",ToolTipIcon.Warning);
     }
     void HideAccessNotice()
     {
-        var tray=accessTray;accessTray=null;
-        if(tray!=null){tray.Visible=false;tray.Dispose();}
-        accessTrayMenu?.Dispose();accessTrayMenu=null;
+        if(activeNoticeItem!=null)activeNoticeItem.Visible=false;
+        if(appTray!=null){appTray.Icon=FlameMark.AppIcon;appTray.Text="FlameSupport";}
         var notice = accessNotice; accessNotice = null;
         if (notice != null) { notice.Close(); notice.Dispose(); }
     }
