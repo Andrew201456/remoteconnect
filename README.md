@@ -15,7 +15,14 @@ Install the first updater-enabled portable EXE once on each PC. Keep it in a wri
 The main build workflow tests and publishes version 1.0.RUN_NUMBER. Keep the workflow run counter increasing.
 
 ## Picture quality
-Update both PCs for live quality control. Choose before connecting or during a session. F8 opens the same menu in fullscreen. The viewer remembers the selection locally. Automatic adapts to acknowledgment delay and capture cost. Speed caps width at 1024, Balanced at 1600 and High at 1920. The source aspect ratio is preserved and small displays are never upscaled during capture. High uses more bandwidth.
+Update both PCs for live quality control. Choose before connecting or during a session. F8 opens the same menu in fullscreen. The viewer remembers the selection locally.
+
+- **Speed** uses a 1280×720 canvas.
+- **Balanced** uses up to 1600×900, with fast H.264 encoding and a bitrate target of 4.8 Mbps that drops when frame acknowledgments slow down.
+- **Detail** uses up to 1920×1080 with a higher bitrate target.
+- **Automatic** uses the Balanced resolution limit and adjusts compression according to acknowledgment delay and capture cost.
+
+Modern streams target up to 30 FPS and preserve the source aspect ratio. Balanced, Detail and Automatic use a smaller canvas for smaller displays. JPEG fallback follows the same resolution settings on modern connections. The original stream format keeps its 1280×720 canvas for compatibility.
 
 Separate changed areas can travel together without resending the intervening desktop. Large JPEG images travel in authenticated parts. The viewer acknowledges the final patch of each update. Older clients negotiate the original single-region format. No Worker update is needed for these stream changes.
 

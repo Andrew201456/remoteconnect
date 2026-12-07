@@ -159,7 +159,7 @@ internal sealed class RemoteForm : Form
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];
     int requestedMonitor,requestedMonitorEpoch,presentedMonitorEpoch=-1;
-    static readonly string[] Modes=["Αυτόματη","Ταχύτητα","Ισορροπημένη","Ευκρίνεια έως 1080p"];
+    static readonly string[] Modes=["Αυτόματη","Ταχύτητα 720p","Ισορροπημένη 900p","Ευκρίνεια έως 1080p"];
     Form? accessNotice;
     NotifyIcon? appTray;
     ContextMenuStrip? appTrayMenu;
@@ -220,7 +220,7 @@ internal sealed class RemoteForm : Form
             b.Click+=(_,_)=>{viewerMode=entry.index;RefreshToolButtons(viewButtons,viewerMode);ConfigureViewport();if(CanControl)screen.Focus();};
             viewButtons.Controls.Add(b);
         }
-        foreach(var entry in new[]{"Auto","Speed","Balanced","Detail 1080p"}.Select((name,index)=>(name,index))){
+        foreach(var entry in new[]{"Auto","Speed 720p","Balanced 900p","Detail 1080p"}.Select((name,index)=>(name,index))){
             var b=ToolButton(entry.name,entry.index);
             monitorTips.SetToolTip(b,Modes[entry.index]);
             b.Click+=async (_,_)=>await SetQualityAsync(entry.index);

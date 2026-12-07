@@ -4,16 +4,20 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using SharpMediaFoundationInterop.Transforms.H264;
 
-internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitrate,bool TuneForSpeed=false)
+internal enum EncoderTuning { Default, Balanced, Speed }
+
+internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitrate,EncoderTuning Tuning=EncoderTuning.Default)
 {
     internal static VideoSpec Select(int mode,int adaptive,long delay,Size source=default)
     {
         int level=mode==0?adaptive+1:mode;
         var canvas=VirtualDesktop.ForMode(mode,source);
         int target=mode==3&&canvas.Height>VirtualDesktop.Height?8_000_000:
-            level switch {1=>2_800_000,2=>4_200_000,_=>6_000_000};
+            level switch {1=>2_800_000,2=>4_800_000,_=>6_000_000};
         int bitrate=delay>=400?target/2:delay>=220?target*3/4:target;
-        return new VideoSpec(canvas.Width,canvas.Height,30,Math.Max(1_500_000,bitrate),level==1);
+        // Auto adjusts bitrate without changing encoder tuning on every tier change.
+        var tuning=mode switch {1=>EncoderTuning.Speed,3=>EncoderTuning.Default,_=>EncoderTuning.Balanced};
+        return new VideoSpec(canvas.Width,canvas.Height,30,Math.Max(1_500_000,bitrate),tuning);
     }
 }
 
@@ -43,7 +47,7 @@ internal static class VideoWire
 }
 
 // The pinned Media Foundation wrapper uses synchronous transforms.
-internal sealed class RealtimeMfEncoder(uint width,uint height,uint fps,uint bitrate,bool speed):H264Encoder(width,height,fps,1,bitrate)
+internal sealed class RealtimeMfEncoder(uint width,uint height,uint fps,uint bitrate,EncoderTuning tuning):H264Encoder(width,height,fps,1,bitrate)
 {
     static readonly Guid LowLatency=new("9c27891a-ed7a-40e1-88e8-b22727a024ee");
     static readonly Guid RealTime=new("143a0ff6-a131-43da-b81e-98fbb8ec378e");
@@ -58,10 +62,9 @@ internal sealed class RealtimeMfEncoder(uint width,uint height,uint fps,uint bit
         TrySet(LowLatency,true);
         TrySet(RealTime,true);
         TrySet(BPictureCount,0u);
-        if(speed){
-            TrySet(QualityVsSpeed,0u);
-            TrySet(Cabac,false);
-        }
+        if(tuning!=EncoderTuning.Default)
+            TrySet(QualityVsSpeed,tuning==EncoderTuning.Speed?0u:25u);
+        if(tuning==EncoderTuning.Speed)TrySet(Cabac,false);
     }
 
     internal bool TrySetBitrate(int value)=>TrySet(MeanBitrate,(uint)value);
@@ -93,7 +96,7 @@ internal sealed class RealtimeMfEncoder(uint width,uint height,uint fps,uint bit
 
 internal static class MfVideo
 {
-    static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(()=>Probe(VirtualDesktop.Size,VideoSpec.Select(1,1,0).Bitrate,roundtrip:false)));
+    static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(()=>Probe(VideoSpec.Select(1,1,0),roundtrip:false)));
     static readonly Lazy<Task<bool>> decoderReady=new(()=>Task.Run(ProbeDecoder));
 
     // Check each role independently and leave the handshake free to proceed.
@@ -164,18 +167,19 @@ internal static class MfVideo
         }
     }
 
-    internal static bool Probe(Size size,int bitrate,bool roundtrip=true)
+    internal static bool Probe(VideoSpec spec,bool roundtrip=true)
     {
+        var size=new Size(spec.Width,spec.Height);
         int width=Align(size.Width),height=Align(size.Height);
         try{
-            using var encoder=new RealtimeMfEncoder((uint)width,(uint)height,30,(uint)bitrate,true);
+            using var encoder=new RealtimeMfEncoder((uint)width,(uint)height,(uint)spec.Fps,(uint)spec.Bitrate,spec.Tuning);
             encoder.Start();
             using var decoder=roundtrip?new MfVideoDecoder():null;
             byte[] raw=new byte[width*height*3/2],output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
             Array.Fill(raw,(byte)128);
             raw.AsSpan(0,width*height).Fill(192);
             for(int i=0;i<16;i++){
-                if(!encoder.ProcessInput(raw,i*333333L)){
+                if(!encoder.ProcessInput(raw,i*10_000_000L/spec.Fps)){
                     StreamTrace.Write("H264 encoder probe input rejected");
                     return false;
                 }
@@ -220,11 +224,11 @@ internal sealed class MfDesktopCapture:IDisposable
         var frameSize=new Size(requested.Width,requested.Height);
         var target=VirtualDesktop.Content(desktop.Size,frameSize);
         // A new picture size, monitor or encoder tune starts a new coded generation.
-        bool changed=encoder==null||size!=frameSize||spec.TuneForSpeed!=requested.TuneForSpeed||epoch!=monitorEpoch;
+        bool changed=encoder==null||size!=frameSize||spec.Tuning!=requested.Tuning||epoch!=monitorEpoch;
         if(changed){
             Reset();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
             w=MfVideo.Align(size.Width);h=MfVideo.Align(size.Height);
-            encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate,spec.TuneForSpeed);
+            encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate,spec.Tuning);
             encoder.Start();
             canUpdateBitrate=true;
             current=new byte[size.Width*size.Height*4];previous=new byte[current.Length];

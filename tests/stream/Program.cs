@@ -80,22 +80,29 @@ var big=new Rectangle(16,32,1600,912);
 var bands=FastCapture.SplitLargePatch([big],8);
 Check(bands.Count==4&&bands.Sum(r=>r.Width*r.Height)==big.Width*big.Height&&bands.All(r=>big.Contains(r))&&bands.Zip(bands.Skip(1)).All(pair=>pair.First.Bottom==pair.Second.Top),"large patch bands cover exactly the original region");
 Check(FastCapture.SplitLargePatch([new Rectangle(0,0,64,64)],8).Count==1,"small patch unchanged");
-Check(StreamProfile.SelectV3(1,1).Interval==33&&StreamProfile.SelectV3(2,1).Interval==33,"30 fps capture targets");
-Check(Enumerable.Range(0,3).All(mode=>Enumerable.Range(0,3).All(level=>{
-    var jpegProfile=StreamProfile.SelectV3(mode,level);
-    var avc=VideoSpec.Select(mode,level,0);
-    return jpegProfile.Width==1280&&jpegProfile.Height==720&&avc.Width==1280&&avc.Height==720;
-})), "Auto, Speed and Balanced retain the 1280 by 720 canvas");
 var fullHd=new Size(1920,1080);
-var hdSource=new Size(1600,900);
-Check(VirtualDesktop.ForMode(3,fullHd)==fullHd&&VirtualDesktop.ForMode(3,new Size(3840,2160))==fullHd
-    &&VirtualDesktop.ForMode(3,hdSource)==hdSource,"Detail uses 1080p or the smaller desktop size");
+var balancedSize=new Size(1600,900);
+var speedSize=new Size(1280,720);
+Size[] profileSizes=[balancedSize,speedSize,balancedSize,fullHd];
+Check(Enumerable.Range(0,profileSizes.Length).All(mode=>Enumerable.Range(0,3).All(level=>{
+    var expected=profileSizes[mode];
+    var jpegProfile=StreamProfile.SelectV3(mode,level,fullHd);
+    var avc=VideoSpec.Select(mode,level,450,fullHd);
+    return new Size(jpegProfile.Width,jpegProfile.Height)==expected&&jpegProfile.Interval==33
+        &&new Size(avc.Width,avc.Height)==expected&&avc.Fps==30;
+})), "Speed 720p, Balanced and Auto 900p, and Detail 1080p at 30 fps on both codecs, even under congestion");
+var smallDisplay=new Size(1024,576);
+Check(VirtualDesktop.ForMode(1,new Size(3840,2160))==speedSize
+    &&VirtualDesktop.ForMode(2,new Size(3840,2160))==balancedSize
+    &&VirtualDesktop.ForMode(3,new Size(3840,2160))==fullHd,
+    "4K displays use the selected resolution limit");
+Check(VirtualDesktop.ForMode(0,smallDisplay)==smallDisplay
+    &&VirtualDesktop.ForMode(2,smallDisplay)==smallDisplay
+    &&VirtualDesktop.ForMode(3,balancedSize)==balancedSize,
+    "higher-resolution profiles preserve smaller displays without upscaling");
 Check(VirtualDesktop.Content(fullHd,fullHd)==new Rectangle(Point.Empty,fullHd),
     "Detail captures a Full HD monitor without resampling");
-var profileDetail=StreamProfile.SelectV3(3,1,fullHd);
 var videoDetail=VideoSpec.Select(3,1,0,fullHd);
-Check(new Size(profileDetail.Width,profileDetail.Height)==fullHd&&new Size(videoDetail.Width,videoDetail.Height)==fullHd,
-    "Detail actually sets 1080p on JPEG and H264");
 Check(ViewerBox.ImageBounds(new Size(1920,1080),new Size(1280,720),0)==new Rectangle(320,180,1280,720),
     "fit centers a small frame without adding a blurry enlargement");
 Check(VirtualDesktop.Content(new Size(3840,2160))==new Rectangle(0,0,1280,720),"4K fits the 720p canvas");
@@ -127,10 +134,18 @@ unsafe{
         "resampling only updates the desktop content rectangle");
 }
 var speed=VideoSpec.Select(1,1,0);
-Check(speed==new VideoSpec(1280,720,30,2800000,true),"H264 Speed profile and 30 FPS cap");
-Check(VideoSpec.Select(2,1,0).Bitrate==4200000&&VideoSpec.Select(3,1,0).Bitrate==8000000,
-    "higher 720p profiles preserve more encoded detail");
-Check(VideoSpec.Select(1,1,450).Bitrate==1500000&&VideoSpec.Select(3,1,450).Bitrate==4000000,"H264 bitrate tiers");
+var balanced=VideoSpec.Select(2,1,0,fullHd);
+Check(speed==new VideoSpec(1280,720,30,2_800_000,EncoderTuning.Speed),"H264 Speed profile and 30 FPS cap");
+Check(balanced==new VideoSpec(1600,900,30,4_800_000,EncoderTuning.Balanced),
+    "H264 Balanced uses fast encoder tuning and a moderate bitrate");
+Check(videoDetail==new VideoSpec(1920,1080,30,8_000_000),"H264 Detail keeps the Full HD bitrate");
+Check(VideoSpec.Select(1,1,450).Bitrate==1_500_000
+    &&VideoSpec.Select(2,1,250).Bitrate==3_600_000&&VideoSpec.Select(2,1,450).Bitrate==2_400_000
+    &&VideoSpec.Select(3,1,450).Bitrate==4_000_000,"H264 bitrate tiers");
+var autoLow=VideoSpec.Select(0,0,0);
+var autoHigh=VideoSpec.Select(0,2,0);
+Check(autoLow.Bitrate<autoHigh.Bitrate&&(autoLow with {Bitrate=autoHigh.Bitrate})==autoHigh,
+    "Auto changes bitrate without changing canvas or encoder tuning");
 Check(StreamProfile.SelectV3(1,1).Quality==82&&StreamProfile.SelectV3(2,1).Quality==90&&StreamProfile.SelectV3(3,1).Quality==95,
     "JPEG profiles preserve the improved compression quality");
 var videoPacket=VideoWire.Pack(new byte[]{0,0,0,1,0x65},new Size(1280,720),2);
@@ -149,15 +164,17 @@ Check(!MfVideo.ProbeSucceeded(slowProbe.Task),"pending H264 probe cannot delay a
 slowProbe.SetResult(true);
 Check(MfVideo.ProbeSucceeded(slowProbe.Task),"completed H264 probe is ready for negotiation");
 Check(!MfVideo.ProbeSucceeded(Task.FromResult(false)),"unavailable H264 leaves JPEG negotiable");
-bool h264Available=Task.Run(()=>MfVideo.Probe(new Size(64,64),500_000)).GetAwaiter().GetResult();
+bool h264Available=Task.Run(()=>MfVideo.Probe(new VideoSpec(64,64,30,500_000,EncoderTuning.Speed))).GetAwaiter().GetResult();
 if(h264Available||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     Check(h264Available,"Media Foundation H264 capability probe");
     Check(Task.Run(MfVideo.ProbeDecoder).GetAwaiter().GetResult(),"720p H264 decoder initializes without a local encoder");
-    Check(Task.Run(()=>MfVideo.Probe(VirtualDesktop.Size,speed.Bitrate,roundtrip:false)).GetAwaiter().GetResult(),
+    Check(Task.Run(()=>MfVideo.Probe(speed,roundtrip:false)).GetAwaiter().GetResult(),
         "720p H264 encoder probe produces output without a local decoder");
-    Check(Task.Run(()=>MfVideo.Probe(new Size(speed.Width,speed.Height),speed.Bitrate)).GetAwaiter().GetResult(),
+    Check(Task.Run(()=>MfVideo.Probe(speed)).GetAwaiter().GetResult(),
         "Media Foundation H264 Speed 720p roundtrip");
-    Check(Task.Run(()=>MfVideo.Probe(fullHd,videoDetail.Bitrate)).GetAwaiter().GetResult(),
+    Check(Task.Run(()=>MfVideo.Probe(balanced)).GetAwaiter().GetResult(),
+        "Media Foundation H264 Balanced 900p roundtrip");
+    Check(Task.Run(()=>MfVideo.Probe(videoDetail)).GetAwaiter().GetResult(),
         "Media Foundation H264 Detail 1080p roundtrip");
 }else Console.WriteLine("SKIP Media Foundation H264 unavailable; JPEG fallback remains active");
 using(var ready=new LatestDesktopFrame()){

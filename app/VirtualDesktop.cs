@@ -3,16 +3,18 @@ internal static class VirtualDesktop
 {
     internal const int Width=1280,Height=720;
     internal static readonly Size Size=new(Width,Height);
+    internal static readonly Size BalancedSize=new(1600,900);
     internal static readonly Size DetailSize=new(1920,1080);
 
     internal static Size ForMode(int mode,Size source=default)
     {
-        if(mode!=3)return Size;
-        if(source.Width<1||source.Height<1)return DetailSize;
+        if(mode==1)return Size;
+        var limit=mode==3?DetailSize:BalancedSize;
+        if(source.Width<1||source.Height<1)return limit;
 
-        // Keep the 16:9 canvas compatible with existing viewers and use even
-        // dimensions. Smaller screens use a smaller canvas instead of 1080p upscaling.
-        int units=Math.Clamp(Math.Max(source.Width/16,source.Height/9),80,120)&~1;
+        // Keep an even 16:9 canvas for H.264 and normalized pointer coordinates.
+        // On smaller displays, avoid enlarging the capture just to reach the limit.
+        int units=Math.Clamp(Math.Max(source.Width/16,source.Height/9),2,limit.Width/16)&~1;
         return new Size(units*16,units*9);
     }
 
