@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using InterpolationMode=System.Drawing.Drawing2D.InterpolationMode;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
