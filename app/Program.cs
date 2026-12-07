@@ -32,7 +32,7 @@ internal sealed class ViewerBox : PictureBox
         int x = (ClientSize.Width - w) / 2, y = (ClientSize.Height - h) / 2;
         if (w == image.Width && h == image.Height) e.Graphics.DrawImageUnscaled(image, x, y);
         else {
-            e.Graphics.InterpolationMode = InterpolationMode.Bilinear;
+            e.Graphics.InterpolationMode = scale < 1 ? InterpolationMode.HighQualityBilinear : InterpolationMode.Bilinear;
             e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
             e.Graphics.DrawImage(image, new Rectangle(x,y,w,h), 0,0,image.Width,image.Height,GraphicsUnit.Pixel);
         }
@@ -70,6 +70,8 @@ internal sealed class RemoteForm : Form
     int pendingFrames;
     long lastFrameAt;
     long lastAckAt;
+    long lastReceivedAt, lastStatsAt;
+    int receivedFrames, lastImageBytes;
     long ackDelayMs;
     readonly Queue<long> frameSentAt = new();
     FastCapture? fastCapture;
@@ -176,7 +178,7 @@ internal sealed class RemoteForm : Form
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
         listener.Tick += async (_,_) => await ListenAsync();
         listener.Start();
-        timer.Tick += async (_,_) => await CaptureAsync();
+        timer.Tick += async (_,_) => { if(CanControl) UpdateStreamStats(); else await CaptureAsync(); };
         screen.MouseMove += async (_,e)=>{
             if(!CanControl)return;
             latestMove=e;
@@ -439,7 +441,9 @@ internal sealed class RemoteForm : Form
                 if(payload[0]==0xF3)continue;
                 screen.Invalidate(batchDirty);
                 batchDirty=Rectangle.Empty;
+                NoteFrame(payload.Length);
                 await s.SendAsync(new Packet("frameAck"));
+                await Task.Delay(1,s.Token);
                 continue;
             }
             if (payload.Length > 1 && payload[0] == 0xF1)
@@ -454,7 +458,10 @@ internal sealed class RemoteForm : Form
                 if(session!=s||!accepted){decoded.Dispose();return;}
                 batchDirty=Rectangle.Empty;
                 var previous=screen.Image;screen.Image=decoded;previous?.Dispose();
+                screen.Invalidate();
+                NoteFrame(payload.Length);
                 await s.SendAsync(new Packet("frameAck"));
+                await Task.Delay(1,s.Token);
                 continue;
             }
             var p = System.Text.Json.JsonSerializer.Deserialize<Packet>(payload) ?? throw new InvalidDataException();
@@ -494,7 +501,12 @@ internal sealed class RemoteForm : Form
             }
             else
             {
-                if (p.Type == "approved" && !accepted) { accepted = true; status.Text = s.StreamV2?"F11 πλήρης οθόνη · F8 ποιότητα":"Για ρύθμιση ποιότητας ενημέρωσε και το άλλο PC."; homeSize=Size; Size = new Size(1050,760); screen.Visible = true; UpdateButtons(); ApplyViewerLayout(); screen.Focus(); }
+                if (p.Type == "approved" && !accepted) {
+                    accepted = true; status.Text = "Αναμονή εικόνας…";
+                    lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
+                    homeSize=Size; Size = new Size(1050,760); screen.Visible = true;
+                    UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
+                }
                 else if (p.Type == "frame" && accepted && p.Image != null)
                 {
                     var bytes = Convert.FromBase64String(p.Image);
@@ -503,10 +515,31 @@ internal sealed class RemoteForm : Form
                     using var source = Image.FromStream(stream, false, true);
                     if (source.Width > 1280 || source.Height > 900) throw new InvalidDataException();
                     var old = screen.Image; screen.Image = new Bitmap(source); old?.Dispose();
+                    NoteFrame(bytes.Length); await Task.Delay(1,s.Token);
                 }
                 else throw new InvalidDataException("Unexpected host packet.");
             }
         }
+    }
+
+    void NoteFrame(int bytes)
+    {
+        lastReceivedAt=Environment.TickCount64;
+        receivedFrames++;
+        lastImageBytes=bytes;
+    }
+
+    void UpdateStreamStats()
+    {
+        long now=Environment.TickCount64, elapsed=now-lastStatsAt;
+        if(elapsed<1000)return;
+        long age=now-lastReceivedAt;
+        double fps=receivedFrames*1000.0/elapsed;
+        receivedFrames=0;lastStatsAt=now;
+        if(age>3500) status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s";
+        else if(screen.Image is Image image)
+            status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · {lastImageBytes/1024} KB";
+        else status.Text="Αναμονή εικόνας…";
     }
 
     async Task ApproveAsync()
@@ -621,12 +654,12 @@ internal sealed class RemoteForm : Form
             return;
         }
         if (capturing) return;
-        // One outstanding large frame; at most two small batches. Never drop a delta.
-        if (s.BinaryFrames && (pendingFrames >= (queuedBytes<24000 && ackDelayMs<100 ? 2 : 1) || queuedBytes >= 80000)) return;
+        // One independently decodable frame at a time. Never queue older desktop images.
+        if (s.BinaryFrames && pendingFrames > 0) return;
         // Use hysteresis to avoid resizing on individual slow frames.
-        if(requestedQuality==0 && now-lastAdaptAt>=3500 && ackDelayMs>0){
-            if(ackDelayMs>280||captureCostMs>85)adaptiveLevel=Math.Max(0,adaptiveLevel-1);
-            else if(ackDelayMs<125&&captureCostMs<45)adaptiveLevel=Math.Min(2,adaptiveLevel+1);
+        if(requestedQuality==0 && now-lastAdaptAt>=3000 && ackDelayMs>0){
+            if(ackDelayMs>220||captureCostMs>85)adaptiveLevel=Math.Max(0,adaptiveLevel-1);
+            else if(ackDelayMs<120&&captureCostMs<45)adaptiveLevel=Math.Min(2,adaptiveLevel+1);
             lastAdaptAt=now;
         }
         var profile=StreamProfile.Select(requestedQuality,adaptiveLevel,s.StreamV2);
@@ -637,7 +670,10 @@ internal sealed class RemoteForm : Form
         lastCaptureAt = now;
         try {
             var b = bounds;
-            var data=await Task.Run(()=>capture.Capture(b,profile,s.DeltaFrames,s.StreamV2));
+            bool force=StreamProfile.NeedsRefresh(now,lastFrameAt);
+            // Complete JPEGs avoid dependent patches and periodic refresh makes
+            // a stationary desktop distinguishable from a stalled stream.
+            var data=await Task.Run(()=>capture.Capture(b,profile,false,s.StreamV2,force));
             if (session != s || !accepted) return;
             int cost = (int)Math.Min(500,Environment.TickCount64-now);
             captureCostMs = captureCostMs == 0 ? cost : (captureCostMs * 3 + cost) / 4;
@@ -650,12 +686,12 @@ internal sealed class RemoteForm : Form
                 int bytes=data.Sum(f=>f.Jpeg.Length);frameSizes.Enqueue(bytes);queuedBytes+=bytes;
                 frameSentAt.Enqueue(lastFrameAt); pendingFrames = frameSentAt.Count;
                 await Task.Run(async () => {
-                    if(s.DeltaFrames){for(int i=0;i<data.Count;i++)await s.SendPatchAsync(data[i],i+1<data.Count);}
+                    if(s.StreamV2)await s.SendPatchAsync(data[0],false);
                     else await s.SendFrameAsync(data[0].Jpeg);
                 });
             }
             else await SafeSend(new Packet("frame", Image: Convert.ToBase64String(data[0].Jpeg)));
-        } catch { if (session == s) End("Η μετάδοση εικόνας διακόπηκε."); }
+        } catch(Exception ex) { if (session == s) End("Σφάλμα μετάδοσης: "+ex.Message); }
         finally { if(session==s)capturing = false; }
     }
 

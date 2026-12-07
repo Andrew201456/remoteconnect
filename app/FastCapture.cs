@@ -13,7 +13,7 @@ internal sealed class FastCapture : IDisposable
     int lastQuality;
     static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(x => x.FormatID == ImageFormat.Jpeg.Guid);
 
-    public List<CapturedFrame>? Capture(Rectangle desktop, StreamProfile profile, bool delta, bool modern)
+    public List<CapturedFrame>? Capture(Rectangle desktop, StreamProfile profile, bool delta, bool modern, bool force = false)
     {
         lock (gate)
         {
@@ -59,14 +59,17 @@ internal sealed class FastCapture : IDisposable
             }
             finally { bitmap.UnlockBits(data); }
 
-            var regions=Changes(current,prior,w,h,hasPrevious && lastQuality==profile.Quality,delta && modern);
+            bool compare=hasPrevious && lastQuality==profile.Quality && !force;
+            // Full-frame mode only needs a fast equality check, not a dirty-tile scan.
+            List<Rectangle> regions;
+            if(delta)regions=Changes(current,prior,w,h,compare,modern);
+            else regions=compare && current.AsSpan().SequenceEqual(prior) ? [] : [new Rectangle(0,0,w,h)];
             if(regions.Count==0)return null;
-            if(!delta)regions=[new Rectangle(0,0,w,h)];
             var frames=new List<CapturedFrame>();
             foreach(var region in regions){
                 bool full=region.Width==w && region.Height==h;
                 using var crop=full?null:bitmap.Clone(region,PixelFormat.Format32bppRgb);
-                frames.Add(new CapturedFrame(Encode(crop??bitmap,profile.Quality,modern),region,full));
+                frames.Add(new CapturedFrame(Encode(crop??bitmap,profile.Quality,modern,modern && !delta ? profile.ByteBudget : 0),region,full));
             }
             (pixels,previous)=(previous,pixels);
             hasPrevious=true;lastQuality=profile.Quality;
@@ -109,7 +112,7 @@ internal sealed class FastCapture : IDisposable
         return [bounds];
     }
 
-    internal static byte[] Encode(Bitmap image,int quality,bool modern)
+    internal static byte[] Encode(Bitmap image,int quality,bool modern,int budget=0)
     {
         using var output=new MemoryStream();
         for(int q=quality;;q=Math.Max(1,q-12)){
@@ -118,7 +121,8 @@ internal sealed class FastCapture : IDisposable
             parameters.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)q);
             image.Save(output,Jpeg,parameters);
             // Modern receivers reassemble large images. Older ones need a smaller JPEG.
-            if(modern||output.Length<=350000||q==1)return output.ToArray();
+            int limit=modern ? (budget>0?budget:int.MaxValue) : 350000;
+            if(output.Length<=limit||q==1)return output.ToArray();
         }
     }
 

@@ -40,6 +40,9 @@ foreach(var part in ImageParts.Split(packet)){
 }
 Check(received!=null&&packet.SequenceEqual(received),"exact reassembly");
 Check(FastCapture.Encode(image,70,false).Length<=350000,"legacy fallback compression");
+Check(FastCapture.Encode(image,84,true,260000).Length<=260000,"single-message JPEG budget");
+Check(StreamProfile.NeedsRefresh(5000,0)&&!StreamProfile.NeedsRefresh(5999,5000)&&StreamProfile.NeedsRefresh(6000,5000),"periodic independent refresh");
+Check(StreamProfile.Select(2,1,true).Width==1920,"balanced native full HD");
 
 var dir=Directory.CreateTempSubdirectory();
 try{
