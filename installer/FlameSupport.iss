@@ -14,6 +14,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\installer-output
 OutputBaseFilename=FlameSupport-Setup
+SetupIconFile=..\app\FlameSupport.ico
 UninstallDisplayIcon={app}\FlameSupport.exe
 Compression=lzma2
 SolidCompression=yes

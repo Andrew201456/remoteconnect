@@ -111,6 +111,7 @@ internal sealed class RemoteForm : Form
     {
         directory = new DeviceDirectory(identity);
         Text = "FlameSupport";
+        Icon=FlameMark.AppIcon;
         SuspendLayout();
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
@@ -129,7 +130,7 @@ internal sealed class RemoteForm : Form
         var heading=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,Margin=new Padding(0,0,0,12)};
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var brand=new FlowLayoutPanel{AutoSize=true,WrapContents=false,Margin=Padding.Empty};
-        brand.Controls.Add(new MonitorMark());brand.Controls.Add(Theme.Caption("FlameSupport",17,true));
+        brand.Controls.Add(new FlameMark());brand.Controls.Add(Theme.Caption("FlameSupport",17,true));
         heading.Controls.Add(brand,0,0);heading.Controls.Add(settings,1,0);home.Controls.Add(heading,0,0);
         var local=new Surface(2);
         local.Controls.Add(Theme.Caption("Το ID μου"),0,0);

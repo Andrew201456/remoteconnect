@@ -37,7 +37,7 @@ internal sealed class FastCapture : IDisposable
                 {
                     dest = graphics.GetHdc();
                     // Preserve text when downscaling; exact copies need no resampling.
-                    SetStretchBltMode(dest, scale < 1 ? 4 : 3);
+                    SetStretchBltMode(dest, scale < 1 && profile.Interval>25 ? 4 : 3);
                     if(scale < 1) SetBrushOrgEx(dest,0,0,IntPtr.Zero);
                     // Native-size capture avoids the scaling path in GDI during desktop transitions.
                     bool Copy(uint rop) => w==desktop.Width && h==desktop.Height
@@ -72,7 +72,7 @@ internal sealed class FastCapture : IDisposable
             foreach(var region in regions){
                 bool full=region.Width==w && region.Height==h;
                 using var crop=full?null:bitmap.Clone(region,PixelFormat.Format32bppRgb);
-                frames.Add(new CapturedFrame(Encode(crop??bitmap,profile.Quality,modern,modern && !delta ? profile.ByteBudget : 0),region,full));
+                frames.Add(new CapturedFrame(Encode(crop??bitmap,profile.Quality,modern,modern && (!delta || full) ? profile.ByteBudget : 0),region,full));
             }
             (pixels,previous)=(previous,pixels);
             hasPrevious=true;lastQuality=profile.Quality;

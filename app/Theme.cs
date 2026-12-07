@@ -62,16 +62,17 @@ internal sealed class ActionButton : Button
             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
     }
 }
-internal sealed class MonitorMark : Control
+internal sealed class FlameMark : Control
 {
-    public MonitorMark(){Size=new Size(40,40);Margin=new Padding(0,2,9,0);DoubleBuffered=true;}
+    internal static readonly Icon AppIcon=LoadIcon();
+    static Icon LoadIcon(){
+        using var stream=typeof(FlameMark).Assembly.GetManifestResourceStream("FlameSupport.Icon");
+        if(stream==null)return SystemIcons.Application;
+        using var original=new Icon(stream,64,64);
+        return (Icon)original.Clone();
+    }
+    public FlameMark(){Size=new Size(42,42);Margin=new Padding(0,2,9,0);DoubleBuffered=true;}
     protected override void OnPaint(PaintEventArgs e){
-        var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.ScaleTransform(Width/40f,Height/40f);
-        using var shape=Theme.Round(new Rectangle(1,1,38,38),11);
-        using var fill=new LinearGradientBrush(ClientRectangle,Color.FromArgb(46,146,249),Color.FromArgb(72,76,201),45f);
-        using var pen=new Pen(Color.White,2){StartCap=LineCap.Round,EndCap=LineCap.Round};
-        g.FillPath(fill,shape);
-        using var display=Theme.Round(new Rectangle(9,11,22,14),3);
-        g.DrawPath(pen,display);g.DrawLine(pen,20,25,20,29);g.DrawLine(pen,15,29,25,29);
+        e.Graphics.DrawIcon(AppIcon,new Rectangle(0,0,Width,Height));
     }
 }

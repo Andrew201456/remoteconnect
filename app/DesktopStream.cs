@@ -93,8 +93,10 @@ internal static class DesktopStream
             using var capture=new FastCapture();
             long lastFrame=0,lastCapture=0,lastLog=0,lastKeyframe=0,lastAdapt=Environment.TickCount64;
             int adaptive=1,cost=0,previousMode=initialMode;
+            Task? outgoing=null;
             StreamTrace.Write("v3 background host started");
             while(!token.IsCancellationRequested){
+                if(outgoing is {IsCompleted:true}){await outgoing.ConfigureAwait(false);outgoing=null;}
                 long now=Environment.TickCount64;
                 if(flow.Expired(now))throw new IOException("Δεν επιβεβαιώνονται τα frames.");
                 int selected=Volatile.Read(ref mode);
@@ -114,12 +116,21 @@ internal static class DesktopStream
                 cost=(int)Math.Min(500,Environment.TickCount64-now);
                 if(frames==null){await Task.Delay(5,token).ConfigureAwait(false);continue;}
                 token.ThrowIfCancellationRequested();
+                // At most one prepared batch plus the batch being written to the socket.
+                // All batches are sent in capture order, so patch dependencies stay intact.
+                if(outgoing!=null)await outgoing.ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
                 int size=frames.Sum(f=>f.Jpeg.Length);lastFrame=Environment.TickCount64;
                 if(frames[0].Full)lastKeyframe=lastFrame;
                 flow.Add(lastFrame,size);
+                bool log=now-lastLog>=1000;if(log)lastLog=now;
+                outgoing=Transmit(frames,size,cost,lastFrame,log);
+            }
+            if(outgoing!=null)await outgoing.ConfigureAwait(false);
+            async Task Transmit(List<CapturedFrame> frames,int size,int captureMs,long started,bool log){
                 for(int i=0;i<frames.Count;i++)
                     await s.SendPatchAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
-                if(now-lastLog>=1000){lastLog=now;StreamTrace.Write($"v{(s.StreamV4?4:3)} capture={cost}ms send={Environment.TickCount64-lastFrame}ms bytes={size} pending={flow.Pending}");}
+                if(log)StreamTrace.Write($"v{(s.StreamV4?4:3)} capture={captureMs}ms send={Environment.TickCount64-started}ms bytes={size} pending={flow.Pending}");
             }
         }
         var reader=Read();

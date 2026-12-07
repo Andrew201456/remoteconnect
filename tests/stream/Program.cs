@@ -43,6 +43,7 @@ Check(FastCapture.Encode(image,70,false).Length<=350000,"legacy fallback compres
 Check(FastCapture.Encode(image,84,true,260000).Length<=260000,"single-message JPEG budget");
 Check(StreamProfile.NeedsRefresh(5000,0)&&!StreamProfile.NeedsRefresh(5999,5000)&&StreamProfile.NeedsRefresh(6000,5000),"periodic independent refresh");
 Check(StreamProfile.Select(2,1,true).Width==1920,"balanced native full HD");
+Check(StreamProfile.SelectV3(0,2).Interval<=33,"fast auto capture interval");
 var flow=new DesktopFrameWindow();
 for(int i=0;i<4;i++)flow.Add(1000+i,100000);
 Check(!flow.CanCapture&&flow.Pending==4,"bounded frame window");
