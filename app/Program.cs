@@ -70,6 +70,7 @@ internal sealed class RemoteForm : Form
     int pendingFrames;
     long lastFrameAt;
     long lastAckAt;
+    long lastCaptureTrace, lastAckTrace;
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
     long ackDelayMs;
@@ -164,7 +165,7 @@ internal sealed class RemoteForm : Form
         Controls.Add(layout);
         ResumeLayout(true);
         fullscreenButton.Click += (_,_) => ToggleFullscreen();
-        Resize += (_,_) => ApplyViewerLayout();
+        Resize += (_,_) => { if(WindowState!=FormWindowState.Minimized) ApplyViewerLayout(); };
         LoadSettings();
         UpdateButtons();
         Shown += async (_,_) => await RegisterAsync();
@@ -178,7 +179,7 @@ internal sealed class RemoteForm : Form
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
         listener.Tick += async (_,_) => await ListenAsync();
         listener.Start();
-        timer.Tick += async (_,_) => { if(CanControl) UpdateStreamStats(); else await CaptureAsync(); };
+        timer.Tick += (_,_) => { if(CanControl) UpdateStreamStats(); };
         screen.MouseMove += async (_,e)=>{
             if(!CanControl)return;
             latestMove=e;
@@ -494,9 +495,10 @@ internal sealed class RemoteForm : Form
                     ackDelayMs = ackDelayMs == 0 ? sample : (ackDelayMs * 3 + sample) / 4;
                     pendingFrames = frameSentAt.Count;
                     lastAckAt = Environment.TickCount64;
+                    if(lastAckAt-lastAckTrace>=1000){lastAckTrace=lastAckAt;StreamTrace.Write($"host ack={sample}ms pending={pendingFrames}");}
                 } else {
                     ApplyInput(p);
-                    if(!capturing && Environment.TickCount64-lastCaptureAt>=32)_=CaptureAsync();
+                    // Capture is scheduled by the session pump, not by input events.
                 }
             }
             else
@@ -536,9 +538,11 @@ internal sealed class RemoteForm : Form
         long age=now-lastReceivedAt;
         double fps=receivedFrames*1000.0/elapsed;
         receivedFrames=0;lastStatsAt=now;
-        if(age>3500) status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s";
-        else if(screen.Image is Image image)
+        if(age>3500) { status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s"; StreamTrace.Write($"viewer no frame for {age}ms"); }
+        else if(screen.Image is Image image) {
             status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · {lastImageBytes/1024} KB";
+            StreamTrace.Write($"viewer {image.Width}x{image.Height} fps={fps:F1} age={age}ms bytes={lastImageBytes}");
+        }
         else status.Text="Αναμονή εικόνας…";
     }
 
@@ -552,7 +556,18 @@ internal sealed class RemoteForm : Form
         fastCapture = new FastCapture();
         ShowAccessNotice();
         await SafeSend(new Packet("approved"));
-        if (session == s) timer.Start();
+        if (session == s) { lastCaptureTrace=lastAckTrace=0; StreamTrace.Write("host stream started"); _=RunHostCaptureAsync(s); }
+    }
+
+    async Task RunHostCaptureAsync(Session s)
+    {
+        // Unlike WM_TIMER, this clock keeps scheduling while window animations or input are active.
+        try {
+            while(session==s && !s.Token.IsCancellationRequested) {
+                _=CaptureAsync();
+                await Task.Delay(20,s.Token);
+            }
+        } catch(OperationCanceledException) { }
     }
 
     async Task SafeSend(Packet p)
@@ -605,7 +620,7 @@ internal sealed class RemoteForm : Form
     }
     void ApplyViewerLayout()
     {
-        if (mainLayout == null || homePanel==null || sessionBar==null) return;
+        if (mainLayout == null || homePanel==null || sessionBar==null || WindowState==FormWindowState.Minimized) return;
         bool clean = CanControl && (fullscreen || WindowState == FormWindowState.Maximized);
         mainLayout.SuspendLayout();
         homePanel.Visible=!CanControl;
@@ -650,6 +665,7 @@ internal sealed class RemoteForm : Form
         // A stalled capture/send must not bypass the watchdog.
         if ((capturing && now-lastCaptureAt>10000) ||
             (pendingFrames>0 && now-lastAckAt>10000)) {
+            StreamTrace.Write($"host watchdog capturing={capturing} captureAge={now-lastCaptureAt}ms ackAge={now-lastAckAt}ms pending={pendingFrames}");
             End("Η μετάδοση εικόνας διακόπηκε λόγω καθυστέρησης.");
             return;
         }
@@ -678,6 +694,7 @@ internal sealed class RemoteForm : Form
             int cost = (int)Math.Min(500,Environment.TickCount64-now);
             captureCostMs = captureCostMs == 0 ? cost : (captureCostMs * 3 + cost) / 4;
             if (data == null) { idleCaptures = Math.Min(20,idleCaptures+1); return; }
+            if(now-lastCaptureTrace>=1000){lastCaptureTrace=now;StreamTrace.Write($"host capture={cost}ms bytes={data[0].Jpeg.Length} pending={pendingFrames} state={WindowState}");}
             idleCaptures=0;
             lastFrameAt = Environment.TickCount64;
             if (s.BinaryFrames)
@@ -685,13 +702,16 @@ internal sealed class RemoteForm : Form
                 if (frameSentAt.Count == 0) lastAckAt = lastFrameAt;
                 int bytes=data.Sum(f=>f.Jpeg.Length);frameSizes.Enqueue(bytes);queuedBytes+=bytes;
                 frameSentAt.Enqueue(lastFrameAt); pendingFrames = frameSentAt.Count;
+                long sendStart=Environment.TickCount64;
                 await Task.Run(async () => {
                     if(s.StreamV2)await s.SendPatchAsync(data[0],false);
                     else await s.SendFrameAsync(data[0].Jpeg);
                 });
+                long sendMs=Environment.TickCount64-sendStart;
+                if(sendMs>200)StreamTrace.Write($"host slow send={sendMs}ms bytes={bytes}");
             }
             else await SafeSend(new Packet("frame", Image: Convert.ToBase64String(data[0].Jpeg)));
-        } catch(Exception ex) { if (session == s) End("Σφάλμα μετάδοσης: "+ex.Message); }
+        } catch(Exception ex) { if (session == s) { StreamTrace.Write("host capture error "+ex.GetType().Name); End("Σφάλμα μετάδοσης: "+ex.Message); } }
         finally { if(session==s)capturing = false; }
     }
 

@@ -39,8 +39,11 @@ internal sealed class FastCapture : IDisposable
                     // Preserve text when downscaling; exact copies need no resampling.
                     SetStretchBltMode(dest, scale < 1 ? 4 : 3);
                     if(scale < 1) SetBrushOrgEx(dest,0,0,IntPtr.Zero);
-                    if (!StretchBlt(dest, 0, 0, w, h, src, desktop.X, desktop.Y, desktop.Width, desktop.Height, 0x40CC0020) &&
-                        !StretchBlt(dest, 0, 0, w, h, src, desktop.X, desktop.Y, desktop.Width, desktop.Height, 0x00CC0020))
+                    // Native-size capture avoids the scaling path in GDI during desktop transitions.
+                    bool Copy(uint rop) => w==desktop.Width && h==desktop.Height
+                        ? BitBlt(dest,0,0,w,h,src,desktop.X,desktop.Y,rop)
+                        : StretchBlt(dest,0,0,w,h,src,desktop.X,desktop.Y,desktop.Width,desktop.Height,rop);
+                    if (!Copy(0x40CC0020) && !Copy(0x00CC0020))
                         throw new InvalidOperationException("Screen capture failed.");
                 }
                 finally
@@ -137,4 +140,6 @@ internal sealed class FastCapture : IDisposable
     static extern bool SetBrushOrgEx(IntPtr dc,int x,int y,IntPtr previous);
     [DllImport("gdi32.dll")] [return:MarshalAs(UnmanagedType.Bool)]
     static extern bool StretchBlt(IntPtr dest,int x,int y,int w,int h,IntPtr src,int sx,int sy,int sw,int sh,uint rop);
+    [DllImport("gdi32.dll")] [return:MarshalAs(UnmanagedType.Bool)]
+    static extern bool BitBlt(IntPtr dest,int x,int y,int w,int h,IntPtr src,int sx,int sy,uint rop);
 }
