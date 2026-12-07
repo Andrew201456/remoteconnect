@@ -149,6 +149,7 @@ internal static class MfVideo
 internal sealed class MfDesktopCapture:IDisposable
 {
     NativeDesktopBuffer? capture;
+    DxgiDesktopCapture? dxgi;
     RealtimeMfEncoder? encoder;
     Size size;
     VideoSpec spec;
@@ -169,9 +170,17 @@ internal sealed class MfDesktopCapture:IDisposable
             encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate);encoder.Start();
             current=new byte[size.Width*size.Height*4];previous=new byte[current.Length];
             nv12=new byte[w*h*3/2];output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
+            dxgi=new DxgiDesktopCapture();
+            // DXGI needs a single physical output. Its failure is not fatal:
+            // mirror, virtual and secure desktops continue through GDI.
+            dxgi.TryInitialize(desktop);
         }
-        capture!.CopyDesktop(desktop,false);
-        capture.Pixels.CopyTo(current!);
+        bool fresh=dxgi?.TryCopy(desktop,size,current!)==true;
+        if(!fresh) {
+            if(dxgi?.IsActive==true)return null;
+            capture!.CopyDesktop(desktop,false);
+            capture.Pixels.CopyTo(current!);
+        }
         long now=Environment.TickCount64;
         if(produced&&now-lastEncode<1000&&current!.AsSpan().SequenceEqual(previous))return null;
         MfVideo.ToNv12(current!,size,nv12!,w,h);
@@ -193,7 +202,7 @@ internal sealed class MfDesktopCapture:IDisposable
         missing=0;produced=true;
         return frames;
     }
-    internal void Reset(){encoder?.Dispose();encoder=null;capture?.Dispose();capture=null;current=previous=nv12=output=null;produced=false;timestamp=lastEncode=0;missing=0;}
+    internal void Reset(){encoder?.Dispose();encoder=null;dxgi?.Dispose();dxgi=null;capture?.Dispose();capture=null;current=previous=nv12=output=null;produced=false;timestamp=lastEncode=0;missing=0;}
     public void Dispose()=>Reset();
 }
 
