@@ -30,7 +30,7 @@ H.264 batches travel in authenticated parts when necessary. The viewer acknowled
 
 Install the FFmpeg 8.0 x64 GPL shared build with libx264 on both PCs. Copy the DLLs from the shared build's `bin` folder into `%LOCALAPPDATA%\FlameSupport\avc444` and restart FlameSupport. The FFmpeg libraries are distributed separately. When both endpoints support it, the viewer shows `H.264 4:4:4` and the stream targets up to 30 FPS. With the Windows codec the viewer shows `H.264 4:2:0`. Keep the app updated on both PCs.
 
-[FFmpeg 8.0 x64 shared build](https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.0-latest-win64-gpl-shared-8.0.zip)
+[FFmpeg 8.0 x64 shared build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2025-12-31-14-28/ffmpeg-n8.0.1-34-gbfa334de42-win64-gpl-shared-8.0.zip)
 
 ## Cloudflare
 Existing Git-connected remoteconnect Worker, deploy command `npx wrangler deploy`. No ENROLLMENT_KEY required; an existing secret can be deleted. /health should return version 4. The server allocates unique IDs to signed Windows device identities transactionally, rate limits registrations and requests, and relays connections. Registration is public; this is not a private enrollment directory. Public keys, device IDs and rate-limit records (including hashed IP for registration) are stored. No passwords, screen frames or input are stored by the application backend. Cloudflare sees metadata and public handshake material. Observability disabled in configuration; not anonymous.
