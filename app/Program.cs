@@ -85,7 +85,7 @@ internal sealed class RemoteForm : Form
     readonly ActionButton stop=new() { Text = "Αποσύνδεση", AutoSize = true, Visible = false };
     readonly ActionButton resume=new() { Text = "Ενεργοποίηση πρόσβασης", AutoSize = true, Visible = false };
     readonly ActionButton retry=new() { Text = "Επανάληψη", AutoSize = true, Visible = false };
-    readonly Label status = new() { Text = "Σύνδεση στον server…", AutoSize = true, MaximumSize = new Size(380,0) };
+    readonly Label status = new() { Name = "ConnectionStatus", Text = "Σύνδεση στον server…", AutoSize = true, MaximumSize = new Size(380,0) };
     readonly ViewerBox screen = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(8,15,26), Visible = false };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
     readonly System.Windows.Forms.Timer listener = new() { Interval = 1600 };
@@ -204,7 +204,7 @@ internal sealed class RemoteForm : Form
         join.Margin=new Padding(0,9,0,0);join.Height=44;
         join.MinimumSize=new Size(0,44);join.MaximumSize=new Size(0,44);
         connect.Controls.Add(join,0,3);home.Controls.Add(connect,0,2);
-        var bottom=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true,Margin=new Padding(0,6,0,0)};
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true,Margin=Padding.Empty};
         stop.BackColor=Color.FromArgb(151,47,61);
         foreach(var b in new[]{stop,resume,retry})bottom.Controls.Add(b);
         quality.FlatStyle=FlatStyle.Flat;quality.BackColor=Theme.Card;quality.ForeColor=Color.White;
@@ -222,11 +222,18 @@ internal sealed class RemoteForm : Form
         };
         bottom.Controls.Add(Theme.Caption("Ποιότητα"));
         bottom.Controls.Add(quality);
-        status.ForeColor=Theme.Muted;status.Margin=new Padding(8,4,3,3);
+        status.ForeColor=Theme.Muted;status.Margin=new Padding(3,5,3,3);
         status.TextChanged+=(_,_)=>status.ForeColor=status.Text.StartsWith("Online")?Color.FromArgb(95,224,178):Theme.Muted;
-        bottom.Controls.Add(status);sessionBar=bottom;
+        var homeSession=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+            ColumnCount=1,RowCount=2,Margin=new Padding(0,6,0,0)};
+        homeSession.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        homeSession.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        homeSession.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        homeSession.Controls.Add(bottom,0,0);
+        homeSession.Controls.Add(status,0,1);
+        sessionBar=homeSession;
         var barHost=new Panel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,Margin=Padding.Empty};
-        barHost.Controls.Add(bottom);barHost.Controls.Add(remoteBar);layout.Controls.Add(barHost,0,1);
+        barHost.Controls.Add(homeSession);barHost.Controls.Add(remoteBar);layout.Controls.Add(barHost,0,1);
         foreach(var entry in new[]{"Fit","100%","Stretch"}.Select((name,index)=>(name,index))){
             var b=ToolButton(entry.name,entry.index);
             monitorTips.SetToolTip(b,new[]{"Προσαρμογή στο παράθυρο","Πραγματικό μέγεθος εικόνας","Πλήρης κάλυψη"}[entry.index]);
@@ -426,6 +433,7 @@ internal sealed class RemoteForm : Form
             status.Text="Σύνδεση στον server…";
             if(!await directory.RegisterAsync()) { status.Text="Αποτυχία εγγραφής. Πάτα Επανάληψη."; return; }
             ownId.Text=DeviceDirectory.Format(directory.Id!);
+            MfVideo.WarmUp();
             status.Text=Configured?"Online":"Online • Όρισε πρόσβαση στις Ρυθμίσεις.";
         } catch(Exception ex) { status.Text="Αδυναμία σύνδεσης: "+ex.Message; }
         finally { busy=false; UpdateButtons(); }
@@ -554,31 +562,38 @@ internal sealed class RemoteForm : Form
             if(directory.Id==null||(asHost&&!Configured))return;
             bounds=Screen.PrimaryScreen?.Bounds??throw new Exception("No display.");
             var previousClose=disconnecting;
+            using var relayDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
             for(int attempt=0;;attempt++){
                 current=new Session("direct/"+hostId,asHost);
                 session=current;accepted=false;listening=asHost;UpdateButtons();
-                status.Text=asHost?"Ενεργοποίηση πρόσβασης…":"Σύνδεση…";
+                if(attempt==0)status.Text=asHost?"Ενεργοποίηση πρόσβασης…":"Σύνδεση στον server…";
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(current.Token,relayDeadline.Token);
                 try{
-                    await previousClose.WaitAsync(current.Token);
-                    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(current.Token);
-                    deadline.CancelAfter(TimeSpan.FromSeconds(15));await directory.ConnectAsync(current,hostId,deadline.Token);
+                    await previousClose.WaitAsync(deadline.Token);
+                    await directory.ConnectAsync(current,hostId,deadline.Token);
                     break;
-                }catch(Exception ex) when(session==current && !current.Token.IsCancellationRequested && attempt<5 &&
+                }catch(Exception ex) when(session==current && !deadline.IsCancellationRequested && attempt<5 &&
                     DeviceDirectory.RetryableStatus(DeviceDirectory.RelayStatus(ex,current.Socket.HttpStatusCode))){
                     var code=DeviceDirectory.RelayStatus(ex,current.Socket.HttpStatusCode);
                     status.Text=code==System.Net.HttpStatusCode.Conflict
                         ? $"Αναμονή διαθεσιμότητας PC… ({attempt+1}/5)"
                         : $"Επανασύνδεση στον server… ({attempt+1}/5)";
-                    await Task.Delay(DeviceDirectory.RetryDelay(attempt),current.Token);
+                    await Task.Delay(DeviceDirectory.RetryDelay(attempt),deadline.Token);
                     if(session!=current)return;
                     current.Dispose();
                 }
             }
             if(session!=current)return;
             if(asHost){hostFailures=0;nextListenAt=0;status.Text=OnlineStatus();RefreshTray();}
-            if(!asHost)_=Expire(current,TimeSpan.FromSeconds(60),true);
+            if(!asHost){
+                status.Text="Αναμονή απάντησης από το άλλο PC…";
+                _=ExpirePendingConnection(current,TimeSpan.FromSeconds(25),
+                    "Το άλλο PC δεν ολοκλήρωσε τη σύνδεση. Έλεγξε ότι είναι Online.");
+            }
             await ReadLoop(current,password,hostId);
-            if(session==current)End(!asHost&&!accepted?"Δεν έγινε σύνδεση. Έλεγξε τον κωδικό.":"Η σύνδεση τερματίστηκε.");
+            if(session==current)End(!asHost&&!accepted
+                ?"Το άλλο PC έκλεισε τη σύνδεση. Έλεγξε τον κωδικό και τα επιτρεπόμενα ID."
+                :"Η σύνδεση τερματίστηκε.");
         } catch(Exception ex) {
             if(session!=current)return;
             var code=DeviceDirectory.RelayStatus(ex,current?.Socket.HttpStatusCode??0);
@@ -596,20 +611,27 @@ internal sealed class RemoteForm : Form
                 StreamTrace.Write($"connection {(asHost?"host":"viewer")} failed status={(int)code} {ex.GetType().Name}");
                 End(code==System.Net.HttpStatusCode.Conflict
                     ? (asHost?"Αναμονή λήξης παλιάς σύνδεσης…":"Το άλλο PC είναι απασχολημένο ή δεν είναι ακόμη διαθέσιμο.")
+                    :!asHost&&ex is OperationCanceledException?"Ο server δεν απάντησε έγκαιρα. Δοκίμασε ξανά."
                     :!asHost&&ex is WebSocketException?"Το PC δεν είναι διαθέσιμο. Έλεγξε το ID ή δοκίμασε αργότερα."
                     :ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message);
             }
         }
     }
-    async Task Expire(Session s,TimeSpan delay,bool onlyUnapproved)
+    async Task ExpirePendingConnection(Session s,TimeSpan delay,string message)
     {
-        try{await Task.Delay(delay,s.Token);if(session==s&&(!onlyUnapproved||!accepted))End("Η σύνδεση έληξε.");}
-        catch(OperationCanceledException){}
+        try{
+            await Task.Delay(delay,s.Token);
+            if(session==s&&!accepted){
+                StreamTrace.Write($"connection {(s.Host?"host":"viewer")} timed out while waiting for approval");
+                End(message);
+            }
+        }catch(OperationCanceledException){}
     }
     async Task ReadLoop(Session s, string password,string hostId)
     {
         using var parts=new ImageParts();
         bool helloSent = false;
+        bool viewerVideoAvailable = false;
         Rectangle batchDirty = Rectangle.Empty;
         string? expectedKey=null;
         while (!s.Token.IsCancellationRequested)
@@ -624,7 +646,10 @@ internal sealed class RemoteForm : Form
                 if(!DeviceDirectory.ValidId(peer)||peer==directory.Id||(!s.Host&&peer!=hostId))throw new CryptographicException();
                 if(s.Host&&allowedPeers.Count!=0&&!allowedPeers.ContainsKey(peer))throw new CryptographicException("Το ID δεν επιτρέπεται.");
                 helloSent=true;listening=false;UpdateButtons();
-                _=Expire(s,TimeSpan.FromSeconds(30),true);
+                if(s.Host){
+                    status.Text="Έλεγχος ταυτότητας καλούντος…";
+                    _=ExpirePendingConnection(s,TimeSpan.FromSeconds(25),"Ο καλών δεν ολοκλήρωσε τη σύνδεση.");
+                }else status.Text="Έλεγχος ταυτότητας του άλλου PC…";
                 expectedKey=await directory.LookupAsync(peer);
                 if(session!=s)return;
                 if(allowedPeers.TryGetValue(peer,out var pinnedKey)&&expectedKey!=pinnedKey)throw new CryptographicException("Η ταυτότητα του PC άλλαξε.");
@@ -649,7 +674,13 @@ internal sealed class RemoteForm : Form
                 {
                     s.EstablishKeys(password, identity.PublicKey);
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
-                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames:true,DeltaFrames:true,StreamV2:true,Quality:quality.SelectedIndex,StreamV3:true,StreamV4:true,ClipboardText:true,MultiMonitor:true,CursorSync:true,VideoH264:await Task.Run(()=>MfVideo.Available)));
+                    if(!s.Host){
+                        viewerVideoAvailable=MfVideo.IsReady;
+                        status.Text="Έλεγχος κωδικού στο άλλο PC…";
+                        await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
+                            Quality:quality.SelectedIndex,StreamV3:true,StreamV4:true,ClipboardText:true,
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable));
+                    }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
@@ -725,7 +756,8 @@ internal sealed class RemoteForm : Form
                 s.ClipboardText=s.StreamV3&&p.ClipboardText;
                 s.MultiMonitor=s.StreamV3&&p.MultiMonitor;
                 s.CursorSync=s.StreamV3&&p.CursorSync;
-                s.VideoH264=s.StreamV4&&p.VideoH264&&await Task.Run(()=>MfVideo.Available);
+                s.VideoH264=s.StreamV4&&p.VideoH264&&(s.Host?MfVideo.IsReady:viewerVideoAvailable);
+                if(!s.Host)status.Text="Αναμονή για έναρξη προβολής…";
                 if(s.Host)requestedQuality=s.StreamV2?Math.Clamp(p.Quality,0,3):0;
                 s.Authenticated = true;
                 if(s.Host){

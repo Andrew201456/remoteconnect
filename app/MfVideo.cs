@@ -97,8 +97,13 @@ internal sealed class RealtimeMfEncoder(uint width,uint height,uint fps,uint bit
 
 internal static class MfVideo
 {
-    static readonly Lazy<bool> availability=new(()=>Probe(new Size(64,64),500_000));
-    internal static bool Available=>availability.Value;
+    static readonly Lazy<Task<bool>> availability=new(()=>Task.Run(()=>Probe(new Size(64,64),500_000)));
+
+    // Start the optional codec probe at registration. The handshake only uses
+    // its result if it has already finished, so slow drivers cannot delay sign-in.
+    internal static void WarmUp()=>_ = availability.Value;
+    internal static bool IsReady=>ProbeSucceeded(availability.Value);
+    internal static bool ProbeSucceeded(Task<bool> probe)=>probe.IsCompletedSuccessfully&&probe.Result;
     internal static int Align(int value)=>(value+15)&~15;
     internal static int Clamp(int value)=>Math.Clamp(value,0,255);
 

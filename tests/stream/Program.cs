@@ -66,7 +66,12 @@ using(var decodedRed=MfVideo.ToBitmap(yuv,new Size(4,4),16,16)){
     var color=decodedRed.GetPixel(2,2);
     Check(color.R>240&&color.G<15&&color.B<15,"NV12 conversion and padded frame");
 }
-bool h264Available=Task.Run(()=>MfVideo.Available).GetAwaiter().GetResult();
+var slowProbe=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+Check(!MfVideo.ProbeSucceeded(slowProbe.Task),"pending H264 probe cannot delay authentication");
+slowProbe.SetResult(true);
+Check(MfVideo.ProbeSucceeded(slowProbe.Task),"completed H264 probe is ready for negotiation");
+Check(!MfVideo.ProbeSucceeded(Task.FromResult(false)),"unavailable H264 leaves JPEG negotiable");
+bool h264Available=Task.Run(()=>MfVideo.Probe(new Size(64,64),500_000)).GetAwaiter().GetResult();
 if(h264Available||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     Check(h264Available,"Media Foundation H264 capability probe");
     Check(Task.Run(()=>MfVideo.Probe(new Size(speed.Width,speed.Height),speed.Bitrate)).GetAwaiter().GetResult(),
@@ -212,6 +217,14 @@ foreach(int width in new[]{520,460,520}){
     Check(controls.OfType<TextBox>().Count()==3,"ID and connection inputs");
     Check(controls.Count(c=>c.Name=="ToolbarSeparator")==4,"four toolbar category separators");
     var connect=controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση");
+    var connectionStatus=controls.OfType<Label>().Single(label=>label.Name=="ConnectionStatus");
+    var sessionLayout=(TableLayoutPanel)connectionStatus.Parent!;
+    var sessionButtons=sessionLayout.GetControlFromPosition(0,0)!;
+    connectionStatus.Text="Το άλλο PC δεν ολοκλήρωσε τη σύνδεση. Έλεγξε ότι είναι Online.";
+    sessionLayout.PerformLayout();
+    form.PerformLayout();
+    Check(sessionLayout.GetRow(connectionStatus)==1&&connectionStatus.Top>=sessionButtons.Bottom
+        &&sessionLayout.ClientRectangle.Contains(connectionStatus.Bounds),"connection status stays visible below session controls");
     Check(connect.Width>150,"full width connect button");
     Check(connect.Height==connect.MinimumSize.Height&&connect.Height==connect.MaximumSize.Height,"fixed connect button height");
 }
