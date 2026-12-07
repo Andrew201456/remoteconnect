@@ -3,11 +3,12 @@ using System.Drawing.Drawing2D;
 
 internal static class Theme
 {
-    internal static readonly Color Night=Color.FromArgb(22,22,23), Card=Color.FromArgb(30,30,31),
-        Field=Color.FromArgb(26,26,27), Line=Color.FromArgb(60,58,56), Muted=Color.FromArgb(171,166,160),
-        Text=Color.FromArgb(245,242,238), Accent=Color.FromArgb(255,172,105), OnAccent=Color.FromArgb(37,20,10),
-        Button=Color.FromArgb(39,38,38), Selected=Color.FromArgb(65,49,38), Danger=Color.FromArgb(104,48,46),
-        Ready=Color.FromArgb(143,216,173), Error=Color.FromArgb(255,163,153), Viewer=Color.FromArgb(12,12,13);
+    internal static readonly Color Night=Color.FromArgb(16,19,24), Card=Color.FromArgb(25,30,38),
+        Field=Color.FromArgb(17,21,28), Line=Color.FromArgb(48,57,70), Muted=Color.FromArgb(169,182,199),
+        Text=Color.FromArgb(244,247,251), Accent=Color.FromArgb(255,169,112), OnAccent=Color.FromArgb(38,21,13),
+        Button=Color.FromArgb(32,40,52), Selected=Color.FromArgb(69,50,42), Danger=Color.FromArgb(109,46,49),
+        Hover=Color.FromArgb(52,65,84), Ready=Color.FromArgb(132,219,179), Error=Color.FromArgb(255,163,153),
+        Viewer=Color.FromArgb(10,12,16);
 
     internal static GraphicsPath Round(Rectangle r,int radius)
     {
@@ -26,6 +27,26 @@ internal static class Theme
         Font=new Font(bold?"Segoe UI Semibold":"Segoe UI",size),Margin=new Padding(0,0,0,6)
     };
 
+    internal static void StyleMenu(ContextMenuStrip menu)
+    {
+        if(SystemInformation.HighContrast)return;
+        menu.ForeColor=Text;
+        menu.Renderer=new ToolStripProfessionalRenderer(new MenuPalette());
+    }
+
+    sealed class MenuPalette : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground=>Card;
+        public override Color ImageMarginGradientBegin=>Card;
+        public override Color ImageMarginGradientMiddle=>Card;
+        public override Color ImageMarginGradientEnd=>Card;
+        public override Color MenuItemSelected=>Hover;
+        public override Color MenuItemBorder=>Line;
+        public override Color MenuBorder=>Line;
+        public override Color SeparatorDark=>Line;
+        public override Color SeparatorLight=>Line;
+    }
+
     internal static Surface Input(TextBox box,string label)
     {
         box.BorderStyle=BorderStyle.None;
@@ -37,7 +58,7 @@ internal static class Theme
         box.Margin=Padding.Empty;
 
         var shell=new Surface(1){
-            BackColor=Field,Padding=new Padding(12,10,12,10),Margin=new Padding(0,0,0,12)
+            BackColor=Field,Padding=new Padding(13,10,13,10),Margin=new Padding(0,0,0,13)
         };
         shell.Controls.Add(box,0,0);
         shell.Click+=(_,_)=>box.Focus();
@@ -69,7 +90,7 @@ internal sealed class Surface : TableLayoutPanel
         var g=e.Graphics;
         g.Clear(Parent?.BackColor??Theme.Night);
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var shape=Theme.Round(new Rectangle(0,0,Width-1,Height-1),BackColor==Theme.Field?5:7);
+        using var shape=Theme.Round(new Rectangle(0,0,Width-1,Height-1),BackColor==Theme.Field?7:13);
         using var fill=new SolidBrush(BackColor);
         using var border=new Pen(ContainsFocus&&BackColor==Theme.Field?Theme.Accent:Theme.Line);
         g.FillPath(fill,shape);
@@ -77,9 +98,17 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
+internal enum ButtonGlyph { None, Copy, Check }
+
 internal sealed class ActionButton : Button
 {
     internal bool Quiet;
+    ButtonGlyph glyph;
+    internal ButtonGlyph Glyph
+    {
+        get=>glyph;
+        set{glyph=value;Invalidate();}
+    }
     const int HoverDurationMs=130;
     bool pressed;
     System.Windows.Forms.Timer? hoverTimer;
@@ -185,12 +214,12 @@ internal sealed class ActionButton : Button
         var fillColor=Quiet?background:BackColor;
         if(!Enabled&&!Quiet)fillColor=Theme.Card;
         else if(Enabled){
-            var highlight=primary?Color.FromArgb(255,195,139):Color.FromArgb(70,57,46);
+            var highlight=primary?Color.FromArgb(255,194,150):selected?Color.FromArgb(99,67,52):Theme.Hover;
             fillColor=Blend(fillColor,highlight,hover);
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
         }
 
-        using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),5);
+        using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),7);
         if(!Quiet||hover>0){
             using var fill=new SolidBrush(fillColor);
             g.FillPath(fill,shape);
@@ -200,9 +229,23 @@ internal sealed class ActionButton : Button
             using var border=new Pen(line);
             g.DrawPath(border,shape);
         }
-        TextRenderer.DrawText(g,Text,Font,ClientRectangle,
-            Enabled?(primary?Theme.OnAccent:ForeColor):Theme.Muted,
-            TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        Color ink=Enabled?(primary?Theme.OnAccent:ForeColor):Theme.Muted;
+        if(glyph==ButtonGlyph.None)
+            TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        else DrawGlyph(g,ink);
+    }
+    void DrawGlyph(Graphics graphics,Color ink)
+    {
+        int x=(Width-16)/2,y=(Height-16)/2;
+        using var stroke=new Pen(ink,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+        if(glyph==ButtonGlyph.Check){
+            graphics.DrawLines(stroke,new Point[]{new(x+2,y+8),new(x+6,y+12),new(x+14,y+3)});
+        }else{
+            graphics.DrawLines(stroke,new Point[]{new(x+1,y+11),new(x+1,y+1),new(x+11,y+1)});
+            using var front=Theme.Round(new Rectangle(x+5,y+5,10,10),2);
+            graphics.DrawPath(stroke,front);
+        }
     }
 }
 

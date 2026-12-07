@@ -353,7 +353,8 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
             "selecting a quality keeps the WinForms menu reusable");
     }
 }
-foreach(int width in new[]{500,460,520}){
+Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
+foreach(int width in new[]{780,460,740}){
     form.ClientSize=new Size(width,530);
     // Reproduce layout invalidations from minimize/restore and a large window.
     int originalHeight=Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση").Height;
@@ -371,6 +372,16 @@ foreach(int width in new[]{500,460,520}){
     Check(inputs.Count(b=>b.ReadOnly)==1&&inputs.Count(b=>b.UseSystemPasswordChar)==1,
         "read-only device ID and masked password");
     var connectionForm=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="ConnectionForm");
+    var devicePanel=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="DevicePanel");
+    var workspace=(TableLayoutPanel)connectionForm.Parent!;
+    var connectCell=workspace.GetCellPosition(connectionForm);
+    var deviceCell=workspace.GetCellPosition(devicePanel);
+    Check(width>=700
+        ?connectCell.Column==0&&deviceCell.Column==1&&connectCell.Row==deviceCell.Row
+        :connectCell.Column==deviceCell.Column&&deviceCell.Row==0&&connectCell.Row==1,
+        "home workspace reflows between side-by-side panels and a compact stack");
+    Check(controls.OfType<ActionButton>().Single(b=>b.Text=="Αντιγραφή").AccessibleName=="Αντιγραφή του ID μου",
+        "copy icon has an accessible name");
     Check(connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="ID υπολογιστή")
         &&connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="Κωδικός πρόσβασης"),
         "input labels stay visible independently of the field content");
@@ -422,11 +433,12 @@ foreach(int width in new[]{500,460,520}){
     form.SetUpdateProgress(null);
     updateButton.Enabled=true;
     Check(!progress.Visible,"updater footer releases its progress row after the download");
-    if(width==500&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+    if((width==780||width==460)&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
         inputs.Single(b=>b.ReadOnly).Text="123 456 789";
         foreach(var input in inputs.Where(b=>!b.ReadOnly))input.Enabled=true;
         connect.Enabled=true;
         controls.OfType<Button>().Single(b=>b.Text=="Αντιγραφή").Enabled=true;
+        controls.OfType<Button>().Single(b=>b.Text=="Επανάληψη").Visible=false;
         connectionStatus.Text="Online";
         form.PerformLayout();
         Application.DoEvents();
@@ -441,7 +453,8 @@ foreach(int width in new[]{500,460,520}){
         preview.Save(buffer,ImageFormat.Png);
         string encoded=Convert.ToBase64String(buffer.ToArray());
         for(int i=0;i<encoded.Length;i+=1_000)
-            Console.WriteLine("UI_PREVIEW_PNG "+encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
+            Console.WriteLine((width==780?"UI_WIDE_PREVIEW_PNG ":"UI_COMPACT_PREVIEW_PNG ")+
+                encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
     }
 }
 }}

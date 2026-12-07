@@ -100,7 +100,10 @@ internal sealed class RemoteForm : Form
     bool closeAfterCancel;
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
     readonly ActionButton join=new() { Text = "Σύνδεση", AutoSize = false };
-    readonly ActionButton copy=new() { Text = "Αντιγραφή", AutoSize = true };
+    readonly ActionButton copy=new(){
+        Text="Αντιγραφή",AccessibleName="Αντιγραφή του ID μου",Glyph=ButtonGlyph.Copy,
+        AutoSize=false,Size=new Size(38,38),Padding=Padding.Empty,Margin=Padding.Empty
+    };
     readonly ActionButton stop=new() { Text = "Αποσύνδεση", AutoSize = true, Visible = false };
     readonly ActionButton resume=new() { Text = "Ενεργοποίηση πρόσβασης", AutoSize = true, Visible = false };
     readonly ActionButton retry=new() { Text = "Επανάληψη", AutoSize = true, Visible = false };
@@ -167,7 +170,7 @@ internal sealed class RemoteForm : Form
     Rectangle windowedBounds;
     FormWindowState windowedState;
     TableLayoutPanel? mainLayout;
-    Control? homePanel,sessionBar;
+    Control? homePanel;
     readonly ActionButton fullscreenButton=new() { Text = "Πλήρης οθόνη (F11)", AutoSize = true, Visible = false };
     Rectangle bounds;
     string localPassword="";
@@ -187,7 +190,7 @@ internal sealed class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        ClientSize=new Size(500,530);MinimumSize=new Size(450,530);
+        ClientSize=new Size(780,490);MinimumSize=new Size(450,520);
         var layout=new TableLayoutPanel{
             Name="MainContent",AutoScroll=true,Dock=DockStyle.Fill,Padding=HomeInsets,Margin=Padding.Empty,
             ColumnCount=1,RowCount=3
@@ -197,98 +200,19 @@ internal sealed class RemoteForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         mainLayout=layout;
-        var home=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,RowCount=3,Margin=Padding.Empty};
+        var home=new TableLayoutPanel{
+            Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+            ColumnCount=1,RowCount=2,Margin=Padding.Empty
+        };
         home.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        for(int i=0;i<3;i++)home.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        homePanel=home;layout.Controls.Add(home,0,0);
-        var heading=new TableLayoutPanel{
-            Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,Margin=new Padding(0,0,0,16)
-        };
-        heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var brand=new FlowLayoutPanel{AutoSize=true,WrapContents=false,Margin=Padding.Empty,Anchor=AnchorStyles.Left};
-        var brandTitle=Theme.Caption("FlameSupport",17,true);
-        brandTitle.Margin=new Padding(0,5,0,0);
-        brand.Controls.Add(new FlameMark());
-        brand.Controls.Add(brandTitle);
-        settings.Anchor=AnchorStyles.Right;
-        settings.Margin=Padding.Empty;
-        heading.Controls.Add(brand,0,0);
-        heading.Controls.Add(settings,1,0);
-        home.Controls.Add(heading,0,0);
+        home.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        home.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        homePanel=home;
+        layout.Controls.Add(home,0,0);
+        home.Controls.Add(CreateHomeHeading(),0,0);
+        home.Controls.Add(CreateHomeWorkspace(),0,1);
+        layout.Controls.Add(remoteBar,0,1);
 
-        var local=new Surface(2){Name="DeviceIdentity",RowCount=2,Margin=new Padding(0,0,0,19)};
-        local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        local.Controls.Add(Theme.Caption("Το ID μου",9),0,0);
-        ownId.Font=new Font("Consolas",24);
-        ownId.BackColor=Theme.Card;
-        ownId.ForeColor=Theme.Text;
-        ownId.BorderStyle=BorderStyle.None;
-        ownId.TabStop=false;
-        ownId.Margin=Padding.Empty;
-        ownId.AccessibleName="Το ID μου";
-        copy.Anchor=AnchorStyles.Right;
-        copy.Margin=new Padding(12,0,0,0);
-        local.Controls.Add(ownId,0,1);
-        local.Controls.Add(copy,1,0);
-        local.SetRowSpan(copy,2);
-        home.Controls.Add(local,0,1);
-
-        var connect=new TableLayoutPanel{
-            Name="ConnectionForm",Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-            ColumnCount=1,RowCount=6,Margin=Padding.Empty
-        };
-        connect.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        for(int i=0;i<5;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        connect.RowStyles.Add(new RowStyle(SizeType.Absolute,47));
-        var connectTitle=Theme.Caption("Σύνδεση σε άλλο PC",13,true);
-        connectTitle.Margin=new Padding(0,0,0,10);
-        connect.Controls.Add(connectTitle,0,0);
-        connect.Controls.Add(Theme.Caption("ID υπολογιστή",9,true),0,1);
-        targetId.PlaceholderText="123 456 789";
-        connect.Controls.Add(Theme.Input(targetId,"ID υπολογιστή"),0,2);
-        connect.Controls.Add(Theme.Caption("Κωδικός πρόσβασης",9,true),0,3);
-        remotePassword.PlaceholderText="";
-        connect.Controls.Add(Theme.Input(remotePassword,"Κωδικός πρόσβασης"),0,4);
-        join.BackColor=Theme.Accent;
-        join.Font=new Font("Segoe UI Semibold",11);
-        join.Dock=DockStyle.None;
-        join.Anchor=AnchorStyles.Left|AnchorStyles.Right;
-        join.Margin=Padding.Empty;
-        join.Height=44;
-        join.MinimumSize=new Size(0,44);
-        join.MaximumSize=new Size(0,44);
-        connect.Controls.Add(join,0,5);
-        home.Controls.Add(connect,0,2);
-
-        var bottom=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true,Margin=Padding.Empty};
-        stop.BackColor=Theme.Danger;
-        foreach(var b in new[]{stop,resume,retry})bottom.Controls.Add(b);
-        try{if(Registry.GetValue(RegistryPath,"Quality",0) is int q && q is >=0 and <=3)qualityMode=q;}catch{}
-        var qualityLabel=Theme.Caption("Ποιότητα",9);
-        qualityLabel.Margin=new Padding(0,10,7,0);
-        profileButton.Text=ProfileLabel(qualityMode);
-        profileButton.Margin=Padding.Empty;
-        InitializeQualityMenu();
-        profileButton.Click+=(_,_)=>qualityMenu.Show(profileButton,new Point(0,profileButton.Height));
-        bottom.Controls.Add(qualityLabel);
-        bottom.Controls.Add(profileButton);
-        status.ForeColor=Theme.Muted;
-        status.Margin=new Padding(0,7,0,3);
-        status.TextChanged+=(_,_)=>status.ForeColor=status.Text.StartsWith("Online",StringComparison.Ordinal)
-            ?Theme.Ready:status.Text.StartsWith("Απορρίφθηκε",StringComparison.Ordinal)||
-                status.Text.StartsWith("Αδυναμία",StringComparison.Ordinal)?Theme.Error:Theme.Muted;
-        var homeSession=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-            ColumnCount=1,RowCount=2,Margin=new Padding(0,9,0,0)};
-        homeSession.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        homeSession.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        homeSession.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        homeSession.Controls.Add(bottom,0,0);
-        homeSession.Controls.Add(status,0,1);
-        sessionBar=homeSession;
-        var barHost=new Panel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,Margin=Padding.Empty};
-        barHost.Controls.Add(homeSession);barHost.Controls.Add(remoteBar);layout.Controls.Add(barHost,0,1);
         foreach(var entry in new[]{"Προσαρμογή","100%","Κάλυψη"}.Select((name,index)=>(name,index))){
             var b=ToolButton(entry.name,entry.index);
             monitorTips.SetToolTip(b,new[]{"Προσαρμογή χωρίς μεγέθυνση","Πραγματικό μέγεθος εικόνας","Πλήρης κάλυψη"}[entry.index]);
@@ -356,7 +280,18 @@ internal sealed class RemoteForm : Form
         join.Click += async (_,_) => await JoinAsync();
         targetId.KeyDown += (_,e) => {if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;remotePassword.Focus();}};
         remotePassword.KeyDown += async (_,e) => { if(e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await JoinAsync(); } };
-        copy.Click += async (_,_) => { try { Clipboard.SetText(ownId.Text);copy.Text="Αντιγράφηκε";await Task.Delay(1200);if(!closing)copy.Text="Αντιγραφή"; } catch {status.Text="Αδυναμία αντιγραφής.";} };
+        copy.Click+=async (_,_)=>{
+            try{
+                Clipboard.SetText(ownId.Text);
+                copy.Glyph=ButtonGlyph.Check;
+                monitorTips.SetToolTip(copy,"Αντιγράφηκε");
+                await Task.Delay(1200);
+                if(!copy.IsDisposed){
+                    copy.Glyph=ButtonGlyph.Copy;
+                    monitorTips.SetToolTip(copy,"Αντιγραφή του ID");
+                }
+            }catch{status.Text="Αδυναμία αντιγραφής.";}
+        };
         stop.Click += (_,_) => { if(session?.Host==true)paused=true; End("Η πρόσβαση διακόπηκε."); };
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
         listener.Tick += async (_,_) => await ListenAsync();
@@ -397,6 +332,194 @@ internal sealed class RemoteForm : Form
             if(appTray!=null){appTray.Visible=false;appTray.Dispose();appTray=null;}
             appTrayMenu?.Dispose();appTrayMenu=null;activeNoticeItem=trayStatusItem=trayDisconnectItem=trayPauseItem=trayResumeItem=null;identity.Dispose(); };
     }
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        WindowChrome.Apply(this);
+    }
+
+    TableLayoutPanel CreateHomeHeading()
+    {
+        var heading=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,Margin=new Padding(0,0,0,18)};
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var brand=new FlowLayoutPanel{AutoSize=true,WrapContents=false,Margin=Padding.Empty,Anchor=AnchorStyles.Left};
+        var brandTitle=Theme.Caption("FlameSupport",18,true);
+        brandTitle.Margin=new Padding(0,4,0,0);
+        brand.Controls.Add(new FlameMark());
+        brand.Controls.Add(brandTitle);
+        settings.Anchor=AnchorStyles.Right;
+        settings.Margin=Padding.Empty;
+        heading.Controls.Add(brand,0,0);
+        heading.Controls.Add(settings,1,0);
+        return heading;
+    }
+
+    TableLayoutPanel CreateHomeWorkspace()
+    {
+        var connection=CreateConnectionPanel();
+        var device=CreateDevicePanel();
+        var deviceTitle=device.Controls.OfType<Label>().Single(label=>label.Name=="DeviceHeading");
+        var connectionTitle=connection.Controls.OfType<Label>().Single(label=>label.Name=="ConnectionHeading");
+
+        void ApplyDensity(bool wide)
+        {
+            deviceTitle.Visible=wide;
+            device.Padding=wide?new Padding(18,15,18,16):new Padding(14,10,14,10);
+            connection.Padding=wide?new Padding(19,15,19,16):new Padding(14,12,14,12);
+            connectionTitle.Margin=new Padding(0,0,0,wide?13:7);
+            foreach(var field in connection.Controls.OfType<Surface>())
+                field.Margin=new Padding(0,0,0,wide?13:9);
+        }
+        var workspace=new TableLayoutPanel{
+            Name="HomeWorkspace",Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+            ColumnCount=1,RowCount=2,Margin=Padding.Empty
+        };
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        workspace.Controls.Add(device,0,0);
+        workspace.Controls.Add(connection,0,1);
+        device.Margin=new Padding(0,0,0,12);
+        ApplyDensity(false);
+
+        void Arrange()
+        {
+            bool wide=workspace.ClientSize.Width>=620*DeviceDpi/96;
+            if(wide==(workspace.ColumnCount==2))return;
+
+            workspace.SuspendLayout();
+            if(wide){
+                workspace.ColumnCount=2;
+                workspace.SetCellPosition(device,new TableLayoutPanelCellPosition(1,0));
+                workspace.SetCellPosition(connection,new TableLayoutPanelCellPosition(0,0));
+                workspace.RowCount=1;
+                workspace.ColumnStyles.Clear();
+                workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,57));
+                workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,43));
+                device.Margin=new Padding(8,0,0,0);
+                connection.Margin=new Padding(0,0,8,0);
+            }else{
+                workspace.RowCount=2;
+                workspace.SetCellPosition(connection,new TableLayoutPanelCellPosition(0,1));
+                workspace.SetCellPosition(device,new TableLayoutPanelCellPosition(0,0));
+                workspace.ColumnCount=1;
+                workspace.ColumnStyles.Clear();
+                workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                device.Margin=new Padding(0,0,0,12);
+                connection.Margin=Padding.Empty;
+            }
+            ApplyDensity(wide);
+            device.TabIndex=wide?1:0;
+            connection.TabIndex=wide?0:1;
+            workspace.ResumeLayout(true);
+        }
+
+        workspace.SizeChanged+=(_,_)=>Arrange();
+        return workspace;
+    }
+
+    Surface CreateConnectionPanel()
+    {
+        var connect=new Surface(1){Name="ConnectionForm",RowCount=7,Padding=new Padding(19,15,19,16),Margin=Padding.Empty};
+        for(int i=0;i<6;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        connect.RowStyles.Add(new RowStyle(SizeType.Absolute,47));
+        var title=Theme.Caption("Σύνδεση σε άλλο PC",15,true);
+        title.Name="ConnectionHeading";
+        title.Margin=new Padding(0,0,0,13);
+        connect.Controls.Add(title,0,0);
+        connect.Controls.Add(Theme.Caption("ID υπολογιστή",9,true),0,1);
+        targetId.PlaceholderText="123 456 789";
+        connect.Controls.Add(Theme.Input(targetId,"ID υπολογιστή"),0,2);
+        connect.Controls.Add(Theme.Caption("Κωδικός πρόσβασης",9,true),0,3);
+        remotePassword.PlaceholderText="";
+        connect.Controls.Add(Theme.Input(remotePassword,"Κωδικός πρόσβασης"),0,4);
+
+        var profile=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,RowCount=1,Margin=new Padding(0,0,0,10)};
+        profile.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        profile.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        try{if(Registry.GetValue(RegistryPath,"Quality",0) is int q && q is >=0 and <=3)qualityMode=q;}catch{}
+        var qualityLabel=Theme.Caption("Ποιότητα εικόνας",9);
+        qualityLabel.Anchor=AnchorStyles.Left;
+        qualityLabel.Margin=Padding.Empty;
+        profileButton.Text=ProfileLabel(qualityMode);
+        profileButton.Margin=Padding.Empty;
+        profileButton.Anchor=AnchorStyles.Right;
+        InitializeQualityMenu();
+        profileButton.Click+=(_,_)=>qualityMenu.Show(profileButton,new Point(0,profileButton.Height));
+        profile.Controls.Add(qualityLabel,0,0);
+        profile.Controls.Add(profileButton,1,0);
+        connect.Controls.Add(profile,0,5);
+
+        join.BackColor=Theme.Accent;
+        join.Font=new Font("Segoe UI Semibold",11);
+        join.Dock=DockStyle.None;
+        join.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+        join.Margin=Padding.Empty;
+        join.Height=44;
+        join.MinimumSize=new Size(0,44);
+        join.MaximumSize=new Size(0,44);
+        connect.Controls.Add(join,0,6);
+        return connect;
+    }
+
+    Surface CreateDevicePanel()
+    {
+        var local=new Surface(1){Name="DevicePanel",RowCount=4,Padding=new Padding(18,15,18,16),Margin=Padding.Empty};
+        for(int i=0;i<4;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var title=Theme.Caption("Αυτός ο υπολογιστής",15,true);
+        title.Name="DeviceHeading";
+        title.Margin=new Padding(0,0,0,11);
+        local.Controls.Add(title,0,0);
+
+        var idRow=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,RowCount=2,Margin=Padding.Empty};
+        idRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        idRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var idLabel=Theme.Caption("Το ID μου",9);
+        idLabel.Margin=new Padding(0,0,0,1);
+        idRow.Controls.Add(idLabel,0,0);
+        ownId.Font=new Font("Consolas",21);
+        ownId.BackColor=Theme.Card;
+        ownId.ForeColor=Theme.Text;
+        ownId.BorderStyle=BorderStyle.None;
+        ownId.TabStop=false;
+        ownId.Margin=Padding.Empty;
+        ownId.AccessibleName="Το ID μου";
+        copy.Anchor=AnchorStyles.Right;
+        copy.Margin=new Padding(6,0,0,0);
+        monitorTips.SetToolTip(copy,"Αντιγραφή του ID");
+        idRow.Controls.Add(ownId,0,1);
+        idRow.Controls.Add(copy,1,0);
+        idRow.SetRowSpan(copy,2);
+        local.Controls.Add(idRow,0,1);
+        local.Controls.Add(new Panel{Dock=DockStyle.Top,Height=1,BackColor=Theme.Line,Margin=new Padding(0,11,0,6)},0,2);
+
+        var actions=new FlowLayoutPanel{
+            Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty
+        };
+        stop.BackColor=Theme.Danger;
+        actions.Controls.AddRange(new Control[]{stop,resume,retry});
+        status.ForeColor=Theme.Muted;
+        status.Margin=new Padding(0,3,0,0);
+        status.TextChanged+=(_,_)=>status.ForeColor=status.Text.StartsWith("Online",StringComparison.Ordinal)
+            ?Theme.Ready:status.Text.StartsWith("Απορρίφθηκε",StringComparison.Ordinal)||
+                status.Text.StartsWith("Αδυναμία",StringComparison.Ordinal)?Theme.Error:Theme.Muted;
+
+        var sessionPanel=new TableLayoutPanel{
+            Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+            ColumnCount=1,RowCount=2,Margin=Padding.Empty
+        };
+        sessionPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        sessionPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        sessionPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        sessionPanel.Controls.Add(actions,0,0);
+        sessionPanel.Controls.Add(status,0,1);
+        sessionPanel.SizeChanged+=(_,_)=>{
+            int width=sessionPanel.ClientSize.Width;
+            if(width>24&&status.MaximumSize.Width!=width)status.MaximumSize=new Size(width,0);
+        };
+        local.Controls.Add(sessionPanel,0,3);
+        return local;
+    }
+
     static ActionButton ToolButton(string text,int index)=>new(){
         Text=text,Tag=index,AutoSize=true,Padding=new Padding(8,3,8,3),Margin=new Padding(2),
         MinimumSize=new Size(0,32),BackColor=Theme.Button,Font=new Font("Segoe UI Semibold",9)
@@ -424,6 +547,7 @@ internal sealed class RemoteForm : Form
 
     void InitializeQualityMenu()
     {
+        Theme.StyleMenu(qualityMenu);
         for(int i=0;i<Modes.Length;i++){
             int mode=i;
             var item=new ToolStripMenuItem(Modes[i]);
@@ -458,6 +582,7 @@ internal sealed class RemoteForm : Form
     {
         if(appTray!=null||closing)return;
         var menu=new ContextMenuStrip();
+        Theme.StyleMenu(menu);
         trayStatusItem=menu.Items.Add("FlameSupport");trayStatusItem.Enabled=false;
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Άνοιγμα FlameSupport",null,(_,_)=>RestoreApp());
@@ -613,7 +738,8 @@ internal sealed class RemoteForm : Form
         try{
             using var form=new Form{Text="FlameSupport — Ρυθμίσεις",ClientSize=new Size(490,510),
                 StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
-                MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Color.White};
+                MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Theme.Text};
+            form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
             var box=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(22),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
             var pass=new TextBox{Width=420,Text=localPassword,UseSystemPasswordChar=true,MaxLength=256,PlaceholderText="Κωδικός (12+ χαρακτήρες)"};
             var show=new CheckBox{Text="Εμφάνιση κωδικού",AutoSize=true};
@@ -625,11 +751,13 @@ internal sealed class RemoteForm : Form
             var hint=new Label{Text="Ένα ID ανά γραμμή. Έως 16 υπολογιστές.",AutoSize=true,ForeColor=Theme.Muted};
             var save=new ActionButton{Text="Αποθήκευση",AutoSize=true,BackColor=Theme.Accent};
             var remove=new ActionButton{Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Theme.Danger};
-            box.Controls.Add(Theme.Caption("Πρόσβαση σε αυτό το PC",15,true));
+            box.Controls.Add(Theme.Caption("Πρόσβαση σε αυτό το PC",17,true));
             box.Controls.Add(Theme.Caption("Κωδικός πρόσβασης",10,true));
             var field=Theme.Input(pass,"Κωδικός πρόσβασης");field.Dock=DockStyle.None;field.AutoSize=false;field.Size=new Size(420,49);
             box.Controls.Add(field);box.Controls.Add(show);
-            box.Controls.Add(Theme.Caption("Επιτρεπόμενα ID",12,true));box.Controls.Add(any);box.Controls.Add(ids);box.Controls.Add(hint);
+            box.Controls.Add(Theme.Caption("Επιτρεπόμενα ID",12,true));box.Controls.Add(any);
+            var idField=Theme.Input(ids,"Επιτρεπόμενα ID");idField.Dock=DockStyle.None;idField.AutoSize=false;idField.Size=new Size(420,122);
+            box.Controls.Add(idField);box.Controls.Add(hint);
             box.Controls.Add(save);box.Controls.Add(remove);form.Controls.Add(box);form.AcceptButton=save;
             bool saving=false;
             form.FormClosing+=(_,e)=>{if(saving)e.Cancel=true;};
@@ -1146,17 +1274,18 @@ internal sealed class RemoteForm : Form
         {
             fullscreen = false; FormBorderStyle = FormBorderStyle.Sizable;
             WindowState = FormWindowState.Normal; Bounds = windowedBounds; WindowState = windowedState;
+            WindowChrome.Apply(this);
         }
         ApplyViewerLayout();
         if (CanControl) screen.Focus();
     }
     void ApplyViewerLayout()
     {
-        if (mainLayout == null || homePanel==null || sessionBar==null || WindowState==FormWindowState.Minimized) return;
+        if (mainLayout == null || homePanel==null || WindowState==FormWindowState.Minimized) return;
         bool remote=CanControl;
         mainLayout.SuspendLayout();
         homePanel.Visible=!remote;
-        sessionBar.Visible=!remote;remoteBar.Visible=remote;
+        remoteBar.Visible=remote;
         viewport.Visible=remote;
         fullscreenButton.Text=fullscreen?"Έξοδος πλήρους οθόνης":"Πλήρης οθόνη";
         mainLayout.AutoScroll=!remote;
