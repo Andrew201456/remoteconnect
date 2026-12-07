@@ -29,6 +29,7 @@ internal sealed class RemoteForm : Form
     readonly DeviceDirectory directory;
     readonly TextBox ownId = new() { Dock = DockStyle.Fill, ReadOnly = true, Text = "…" };
     readonly TextBox targetId = new() { Dock = DockStyle.Fill, PlaceholderText = "123 456 789" };
+    readonly TextBox remotePassword = new() { Dock=DockStyle.Fill, PlaceholderText="Κωδικός άλλου PC", UseSystemPasswordChar=true, MaxLength=256 };
     readonly Button settings = new() { Text = "Ρυθμίσεις", AutoSize = true };
     readonly Button join = new() { Text = "Σύνδεση", AutoSize = true };
     readonly Button copy = new() { Text = "Αντιγραφή", AutoSize = true };
@@ -70,8 +71,8 @@ internal sealed class RemoteForm : Form
     {
         directory = new DeviceDirectory(identity);
         Text = "RemoteConnect";
-        Size = new Size(475, 320);
-        MinimumSize = new Size(420, 300);
+        Size = new Size(490, 405);
+        MinimumSize = new Size(435, 375);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(12,22,38);
         ForeColor = Color.WhiteSmoke;
@@ -83,20 +84,28 @@ internal sealed class RemoteForm : Form
         var heading = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
         heading.Controls.Add(new Label { Text = "RemoteConnect", Font = new Font("Segoe UI",20,FontStyle.Bold), AutoSize = true });
         heading.Controls.Add(settings);
+        ownId.BackColor=BackColor; ownId.ForeColor=Color.FromArgb(127,205,255);
+        ownId.BorderStyle=BorderStyle.None; ownId.TabStop=false;
         layout.Controls.Add(heading,0,0);
-        layout.Controls.Add(new Label { Text = "Το ID μου", AutoSize = true },0,1);
+        layout.Controls.Add(new Label { Text = "Το ID αυτού του υπολογιστή", AutoSize = true },0,1);
         ownId.Font = new Font("Segoe UI",20,FontStyle.Bold);
         var identityRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
         identityRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         identityRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         identityRow.Controls.Add(ownId,0,0); identityRow.Controls.Add(copy,1,0);
         layout.Controls.Add(identityRow,0,2);
-        layout.Controls.Add(new Label { Text = "Σύνδεση σε:", AutoSize = true, Margin = new Padding(3,12,3,3) },0,3);
+        layout.Controls.Add(new Label { Text = "Σύνδεση σε άλλο PC", AutoSize = true, Margin = new Padding(3,12,3,3) },0,3);
         targetId.Font = new Font("Segoe UI",14);
         var connectRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
         connectRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         connectRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        connectRow.Controls.Add(targetId,0,0); connectRow.Controls.Add(join,1,0);
+        targetId.PlaceholderText="ID άλλου PC";
+        remotePassword.Font=targetId.Font;
+        connectRow.Controls.Add(targetId,0,0);
+        connectRow.Controls.Add(remotePassword,0,1);
+        connectRow.Controls.Add(join,1,0); connectRow.SetRowSpan(join,2);
+        join.Dock=DockStyle.Fill;join.MinimumSize=new Size(110,40);
+        status.ForeColor=Color.FromArgb(157,183,212);
         layout.Controls.Add(connectRow,0,4);
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
         foreach (var b in new[] { stop, resume, retry, fullscreenButton }) bottom.Controls.Add(b);
@@ -104,7 +113,7 @@ internal sealed class RemoteForm : Form
         layout.Controls.Add(screen,0,6);
         foreach (var b in new[] { settings,copy,join,stop,resume,retry,fullscreenButton }) {
             b.FlatStyle = FlatStyle.Flat; b.BackColor = b == stop ? Color.FromArgb(150,45,50) : Color.FromArgb(31,70,125);
-            b.ForeColor = Color.White; b.Padding = new Padding(4);
+            b.FlatAppearance.BorderSize=0; if(b==join)b.BackColor=Color.FromArgb(36,108,207); b.ForeColor = Color.White; b.Padding = new Padding(4);
         }
         Controls.Add(layout);
         fullscreenButton.Click += (_,_) => ToggleFullscreen();
@@ -113,11 +122,12 @@ internal sealed class RemoteForm : Form
         UpdateButtons();
         Shown += async (_,_) => await RegisterAsync();
         retry.Click += async (_,_) => await RegisterAsync();
-        settings.Click += async (_,_) => await OpenSettingsAsync();
+        settings.Click += (_,_) => OpenSettings();
         join.Click += async (_,_) => await JoinAsync();
-        targetId.KeyDown += async (_,e) => { if(e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await JoinAsync(); } };
+        targetId.KeyDown += (_,e) => {if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;remotePassword.Focus();}};
+        remotePassword.KeyDown += async (_,e) => { if(e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await JoinAsync(); } };
         copy.Click += (_,_) => { try { Clipboard.SetText(ownId.Text); } catch {} };
-        stop.Click += (_,_) => { paused = true; End("Η πρόσβαση διακόπηκε."); };
+        stop.Click += (_,_) => { if(session?.Host==true)paused=true; End("Η πρόσβαση διακόπηκε."); };
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
         listener.Tick += async (_,_) => await ListenAsync();
         listener.Start();
@@ -136,16 +146,16 @@ internal sealed class RemoteForm : Form
         FormClosing += (_,_) => { closing=true; listener.Stop(); End("Closed"); identity.Dispose(); };
     }
     bool CanControl => session is { Host:false, Authenticated:true } && accepted;
-    bool Configured => DeviceDirectory.ValidId(allowedId) && pinnedKey != null && localPassword.Length >= 12;
+    bool Configured => localPassword.Length is >=12 and <=256;
     void LoadSettings()
     {
         try {
             var stored = Registry.GetValue(RegistryPath,"PrivateSettingsV3",null) as byte[];
-            if(stored == null) return;
+            if(stored == null || stored.Length==0) return;
             var bytes = ProtectedData.Unprotect(stored,null,DataProtectionScope.CurrentUser);
             try {
                 var value = System.Text.Json.JsonSerializer.Deserialize<Saved>(bytes);
-                if(value != null && DeviceDirectory.ValidId(value.Id) && value.PublicKey.Length>0 && value.Password.Length>=12) {
+                if(value != null && ((value.Id=="" && value.PublicKey=="") || (DeviceDirectory.ValidId(value.Id) && value.PublicKey.Length>0)) && value.Password.Length is >=12 and <=256) {
                     allowedId=value.Id; pinnedKey=value.PublicKey; localPassword=value.Password;
                     targetId.Text=DeviceDirectory.Format(allowedId);
                 }
@@ -167,7 +177,7 @@ internal sealed class RemoteForm : Form
         copy.Enabled=registered;
         settings.Enabled=registered&&idle;
         join.Enabled=registered&&idle;
-        targetId.Enabled=idle;
+        targetId.Enabled=remotePassword.Enabled=idle;
         stop.Visible=session!=null&&!listening;
         fullscreenButton.Visible=CanControl && !fullscreen;
         resume.Visible=paused&&Configured&&session==null&&!busy;
@@ -185,106 +195,77 @@ internal sealed class RemoteForm : Form
         finally { busy=false; UpdateButtons(); }
         _=ListenAsync();
     }
-    async Task OpenSettingsAsync()
+    void OpenSettings()
     {
         if(busy||(session!=null&&!listening))return;
-        busy=true; if(listening)End("Ρυθμίσεις"); UpdateButtons();
+        busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try {
-            using var form=new Form { Text="Ρυθμίσεις", Width=470, Height=300, StartPosition=FormStartPosition.CenterParent,
-                FormBorderStyle=FormBorderStyle.FixedDialog, MaximizeBox=false, MinimizeBox=false };
-            var box=new TableLayoutPanel { Dock=DockStyle.Fill, Padding=new Padding(14), ColumnCount=1, RowCount=7 };
-            var id=new TextBox { Dock=DockStyle.Fill, Text=DeviceDirectory.Format(allowedId), PlaceholderText="123 456 789" };
-            var pass=new TextBox { Dock=DockStyle.Fill, UseSystemPasswordChar=true, Text=localPassword };
-            var save=new Button { Text="Αποθήκευση", AutoSize=true };
-            var remove=new Button { Text="Απενεργοποίηση πρόσβασης", AutoSize=true };
-            var note=new Label { Text="Μόνο το συγκεκριμένο PC μπορεί να συνδεθεί με τον κωδικό, χωρίς νέα αποδοχή, όσο το RemoteConnect είναι ανοιχτό.", AutoSize=true, MaximumSize=new Size(420,0) };
-            box.Controls.Add(new Label {Text="Επιτρεπόμενο ID",AutoSize=true});
-            box.Controls.Add(id);
-            box.Controls.Add(new Label {Text="Κωδικός αυτού του PC (τουλάχιστον 12 χαρακτήρες)",AutoSize=true});
-            box.Controls.Add(pass);box.Controls.Add(note);
-            var row=new FlowLayoutPanel {Dock=DockStyle.Fill,AutoSize=true}; row.Controls.Add(save);row.Controls.Add(remove);box.Controls.Add(row);
+            using var form=new Form {Text="Πρόσβαση σε αυτό το PC",ClientSize=new Size(420,255),
+                StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
+                MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=BackColor,ForeColor=ForeColor};
+            var box=new FlowLayoutPanel {Dock=DockStyle.Fill,Padding=new Padding(16),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
+            var pass=new TextBox {Width=370,UseSystemPasswordChar=true,MaxLength=256,PlaceholderText="Νέος κωδικός (12+ χαρακτήρες)"};
+            var show=new CheckBox {Text="Εμφάνιση κωδικού",AutoSize=true};
+            show.CheckedChanged+=(_,_)=>pass.UseSystemPasswordChar=!show.Checked;
+            var save=new Button {Text="Αποθήκευση",AutoSize=true,BackColor=Color.RoyalBlue,FlatStyle=FlatStyle.Flat};
+            var remove=new Button {Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Color.FromArgb(128,45,58),FlatStyle=FlatStyle.Flat};
+            box.Controls.Add(new Label {Text=allowedId.Length>0?"Πρόσβαση μόνο από "+DeviceDirectory.Format(allowedId):Configured?"Η πρόσβαση με κωδικό είναι ενεργή.":"Κωδικός αυτού του PC",AutoSize=true});
+            box.Controls.Add(pass);box.Controls.Add(show);box.Controls.Add(save);box.Controls.Add(remove);
             form.Controls.Add(box);form.AcceptButton=save;
-            save.Click+=async (_,_)=>{
-                var other=Normalize(id.Text);
-                if(!DeviceDirectory.ValidId(other)||other==directory.Id||pass.Text.Length<12||pass.Text.Length>256) {
-                    MessageBox.Show(form,"Έλεγξε το ID και βάλε κωδικό 12–256 χαρακτήρων.");return;
-                }
-                save.Enabled=remove.Enabled=false;form.ControlBox=false;
-                try {
-                    var key=await directory.LookupAsync(other);
-                    if(other==allowedId&&pinnedKey!=null&&key!=pinnedKey) {
-                        MessageBox.Show(form,"Το κλειδί του υπολογιστή άλλαξε. Απενεργοποίησε πρώτα την παλιά πρόσβαση και επαλήθευσε τη συσκευή.");return;
-                    }
-                    if(MessageBox.Show(form,"Επιτρέπεις στο PC "+DeviceDirectory.Format(other)+" να χειρίζεται αυτόν τον υπολογιστή με τον κωδικό, χωρίς επιπλέον αποδοχή;","Ενεργοποίηση πρόσβασης",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
-                    SaveSettings(other,key,pass.Text);
-                    paused=false;form.DialogResult=DialogResult.OK;form.Close();
-                } catch(Exception ex) {MessageBox.Show(form,ex.Message);}
-                finally {if(!form.IsDisposed){save.Enabled=remove.Enabled=true;form.ControlBox=true;}}
+            save.Click+=(_,_)=>{
+                if(pass.Text.Trim().Length<12){MessageBox.Show(form,"Χρειάζονται τουλάχιστον 12 χαρακτήρες.");return;}
+                if(MessageBox.Show(form,"Όποιος γνωρίζει το ID και τον κωδικό θα μπορεί να χειρίζεται αυτό το PC χωρίς νέα αποδοχή όσο η εφαρμογή είναι ανοιχτή. Ενεργοποίηση;",
+                    "Πρόσβαση με κωδικό",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                try{SaveSettings("","",pass.Text);paused=false;form.Close();}
+                catch(Exception ex){MessageBox.Show(form,ex.Message);}
             };
             remove.Click+=(_,_)=>{
-                if(MessageBox.Show(form,"Να αφαιρεθεί η πρόσβαση;","Ανάκληση",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-                try {
+                try{
                     Registry.SetValue(RegistryPath,"PrivateSettingsV3",Array.Empty<byte>(),RegistryValueKind.Binary);
-                    allowedId="";pinnedKey=null;localPassword="";targetId.Clear();paused=true;
-                    form.DialogResult=DialogResult.OK;form.Close();
-                } catch(Exception ex){MessageBox.Show(form,ex.Message);}
+                    allowedId="";pinnedKey=null;localPassword="";paused=true;form.Close();
+                }catch(Exception ex){MessageBox.Show(form,ex.Message);}
             };
             form.ShowDialog(this);
-        } finally {busy=false;UpdateButtons();}
-        status.Text=Configured?"Online • Πρόσβαση μόνο από "+DeviceDirectory.Format(allowedId):"Online • Η εισερχόμενη πρόσβαση είναι κλειστή.";
+        }finally{busy=false;UpdateButtons();}
+        status.Text=Configured?(paused?"Πρόσβαση σε παύση":"Online"):"Εισερχόμενη πρόσβαση κλειστή";
         _=ListenAsync();
-        await Task.CompletedTask;
-    }
-    string? PromptPassword()
-    {
-        using var form=new Form {Text="Σύνδεση",Width=375,Height=165,StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
-        var layout=new TableLayoutPanel {Dock=DockStyle.Fill,Padding=new Padding(12),ColumnCount=1,RowCount=3};
-        layout.Controls.Add(new Label {Text="Κωδικός απομακρυσμένου PC",AutoSize=true});
-        var field=new TextBox {Dock=DockStyle.Fill,UseSystemPasswordChar=true};layout.Controls.Add(field);
-        var ok=new Button {Text="Σύνδεση",DialogResult=DialogResult.OK,AutoSize=true};layout.Controls.Add(ok);form.Controls.Add(layout);form.AcceptButton=ok;
-        return form.ShowDialog(this)==DialogResult.OK?field.Text:null;
     }
     async Task JoinAsync()
     {
         if(busy||(session!=null&&!listening)||directory.Id==null)return;
         var id=Normalize(targetId.Text);
         if(!DeviceDirectory.ValidId(id)||id==directory.Id){status.Text="Γράψε ένα έγκυρο ID άλλου PC.";return;}
-        if(!Configured||id!=allowedId){status.Text="Όρισε αυτό το PC στις Ρυθμίσεις πρώτα.";return;}
-        busy=true;
+        var pass=remotePassword.Text;
+        if(pass.Length<12){status.Text="Συμπλήρωσε τον κωδικό του άλλου PC.";remotePassword.Focus();return;}
         if(listening)End("Σύνδεση…");
-        UpdateButtons();
-        string? pass;
-        try {pass=PromptPassword();}
-        finally {busy=false;UpdateButtons();}
-        if(pass==null){_=ListenAsync();return;}
-        if(pass.Length<12||pass.Length>256){status.Text="Μη έγκυρος κωδικός.";return;}
-        await StartAsync(false,pass);
+        remotePassword.Clear();
+        await StartAsync(false,pass,id);
     }
     async Task ListenAsync()
     {
         if(closing||paused||busy||session!=null||directory.Id==null||!Configured)return;
-        await StartAsync(true,localPassword);
+        await StartAsync(true,localPassword,directory.Id);
     }
-    async Task StartAsync(bool asHost,string password)
+    async Task StartAsync(bool asHost,string password,string hostId)
     {
         if(session!=null||busy||closing)return;
         Session? current=null;
         try {
-            if(directory.Id==null||!Configured)return;
+            if(directory.Id==null||(asHost&&!Configured))return;
             bounds=Screen.PrimaryScreen?.Bounds??throw new Exception("No display.");
-            var hostId=asHost?directory.Id:allowedId;var viewerId=asHost?allowedId:directory.Id;
-            current=new Session(hostId+"/"+viewerId,asHost);
+            current=new Session("direct/"+hostId,asHost);
             session=current;accepted=false;listening=asHost;UpdateButtons();
-            status.Text=asHost?"Online • Αναμονή σύνδεσης":"Σύνδεση…";
+            status.Text=asHost?"Ενεργοποίηση πρόσβασης…":"Σύνδεση…";
             using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(current.Token)){
-                deadline.CancelAfter(TimeSpan.FromSeconds(15));await directory.ConnectAsync(current,hostId,viewerId,deadline.Token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));await directory.ConnectAsync(current,hostId,deadline.Token);
             }
             if(session!=current)return;
+            if(asHost)status.Text=allowedId.Length>0?"Online • Μόνο "+DeviceDirectory.Format(allowedId):"Online";
             if(!asHost)_=Expire(current,TimeSpan.FromSeconds(60),true);
-            await ReadLoop(current,password);
-            if(session==current)End("Η σύνδεση τερματίστηκε.");
+            await ReadLoop(current,password,hostId);
+            if(session==current)End(!asHost&&!accepted?"Δεν έγινε σύνδεση. Έλεγξε τον κωδικό.":"Η σύνδεση τερματίστηκε.");
         } catch(Exception ex) {
-            if(session==current)End(ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message);
+            if(session==current)End(!asHost&&ex is WebSocketException?"Το PC δεν είναι διαθέσιμο. Έλεγξε το ID ή δοκίμασε αργότερα.":ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message);
         }
     }
     async Task Expire(Session s,TimeSpan delay,bool onlyUnapproved)
@@ -292,18 +273,27 @@ internal sealed class RemoteForm : Form
         try{await Task.Delay(delay,s.Token);if(session==s&&(!onlyUnapproved||!accepted))End("Η σύνδεση έληξε.");}
         catch(OperationCanceledException){}
     }
-    async Task ReadLoop(Session s, string password)
+    async Task ReadLoop(Session s, string password,string hostId)
     {
         bool helloSent = false;
+        string? expectedKey=null;
         while (!s.Token.IsCancellationRequested)
         {
             var msg = await s.ReceiveAsync();
             if (session != s || msg == null) return;
             if (msg.Value.Type == WebSocketMessageType.Text)
             {
-                if (helloSent || Encoding.UTF8.GetString(msg.Value.Data) != "paired") throw new InvalidDataException("Unexpected server message.");
-                helloSent = true; listening = false; UpdateButtons();
-                _ = Expire(s, TimeSpan.FromMinutes(1), true);
+                var notice=Encoding.UTF8.GetString(msg.Value.Data);
+                if(helloSent||!notice.StartsWith("paired:",StringComparison.Ordinal))throw new InvalidDataException();
+                var peer=notice[7..];
+                if(!DeviceDirectory.ValidId(peer)||peer==directory.Id||(!s.Host&&peer!=hostId))throw new CryptographicException();
+                if(s.Host&&allowedId.Length!=0&&peer!=allowedId)throw new CryptographicException();
+                helloSent=true;listening=false;UpdateButtons();
+                _=Expire(s,TimeSpan.FromSeconds(30),true);
+                expectedKey=await directory.LookupAsync(peer);
+                if(session!=s)return;
+                if(peer==allowedId&&expectedKey!=pinnedKey)throw new CryptographicException();
+                s.PeerId=peer;
                 await s.SendHandshakeAsync(new Packet("hello", PublicKey: identity.PublicKey, Challenge: s.Challenge, EphemeralKey: s.EphemeralKey));
                 continue;
             }
@@ -311,19 +301,20 @@ internal sealed class RemoteForm : Form
             {
                 if (!helloSent || msg.Value.Data.Length > 4096) throw new CryptographicException();
                 var handshake = System.Text.Json.JsonSerializer.Deserialize<Packet>(msg.Value.Data) ?? throw new CryptographicException();
-                if (handshake.Type == "hello" && s.PeerKey == null && handshake.PublicKey == pinnedKey &&
+                if (handshake.Type == "hello" && s.PeerKey == null && expectedKey != null && handshake.PublicKey == expectedKey &&
                     handshake.Challenge != null && handshake.EphemeralKey != null)
                 {
                     if (Convert.FromBase64String(handshake.Challenge).Length != 32 || handshake.EphemeralKey.Length > 256) throw new CryptographicException();
                     s.PeerKey = handshake.PublicKey; s.PeerChallenge = handshake.Challenge; s.PeerEphemeral = handshake.EphemeralKey;
-                    s.PeerId = allowedId;
+
                     await s.SendHandshakeAsync(new Packet("proof", Signature: identity.Sign(s.Transcript(s.Host, identity.PublicKey))));
                 }
                 else if (handshake.Type == "proof" && s.PeerKey != null && handshake.Signature != null &&
                     Identity.Verify(Convert.FromBase64String(s.PeerKey), s.Transcript(!s.Host, identity.PublicKey), handshake.Signature))
                 {
                     s.EstablishKeys(password, identity.PublicKey);
-                    await s.SendAsync(new Packet("auth", BinaryFrames: true, DeltaFrames: true));
+                    // A caller must prove password knowledge before receiving any password-bound ciphertext.
+                    if(!s.Host)await s.SendAsync(new Packet("auth", BinaryFrames: true, DeltaFrames: true));
                 }
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
@@ -362,8 +353,10 @@ internal sealed class RemoteForm : Form
                 s.BinaryFrames = p.BinaryFrames;
                 s.DeltaFrames = p.BinaryFrames && p.DeltaFrames;
                 s.Authenticated = true;
-                status.Text = (s.Host ? "Verified connection request from " : "Verified host; awaiting local approval: ") + DeviceDirectory.Format(allowedId);
-                if (s.Host) await ApproveAsync();
+                if(s.Host){
+                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true));
+                    if(session==s)await ApproveAsync();
+                }
                 continue;
             }
             if (s.Host)
@@ -399,7 +392,7 @@ internal sealed class RemoteForm : Form
         if (session is not { Host: true, Authenticated: true } s || accepted) return;
         accepted = true; listening = false; UpdateButtons();
         Text = "RemoteConnect — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
-        status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(allowedId);
+        status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
         pendingFrames = 0; frameSentAt.Clear(); ackDelayMs = 0; lastFrameAt = 0; lastCaptureAt = 0; captureCostMs = 0; idleCaptures = 0; streamWidth = 1024; lastAckAt = Environment.TickCount64;
         fastCapture = new FastCapture();
         ShowAccessNotice();
@@ -472,7 +465,7 @@ internal sealed class RemoteForm : Form
             BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,100),
             Font = new Font("Segoe UI",10,FontStyle.Bold)
         };
-        var label = new Label { Text = "Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: " + DeviceDirectory.Format(allowedId),
+        var label = new Label { Text = "Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: " + DeviceDirectory.Format(session!.PeerId!),
             Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
         var disconnect = new Button { Text = "Διακοπή πρόσβασης", Dock = DockStyle.Bottom, Height = 38,
             BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };

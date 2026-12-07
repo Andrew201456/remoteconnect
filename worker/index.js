@@ -16,7 +16,7 @@ async function verify(req, key) {
 export default {
   async fetch(req,env) {
     const path=new URL(req.url).pathname;
-    if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:3,ok:true});
+    if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:4,ok:true});
     if(!path.startsWith("/v2/")) return fail(404);
     return env.DIRECTORY.get(env.DIRECTORY.idFromName("private-v2")).fetch(req);
   }
@@ -71,6 +71,14 @@ export class Directory extends DurableObject {
       const pub=await store.get("device:"+lookup[1]);
       return pub?Response.json({id:lookup[1],publicKey:pub}):fail(404);
     }
+    // The signed caller ID, never a client-supplied peer label, identifies the viewer.
+    const direct=/^\/v2\/direct\/([1-9]\d{8})\/(host|viewer)$/.exec(path);
+    if(direct){
+      const [,host,role]=direct;
+      if(req.method!=="GET"||req.headers.get("Upgrade")?.toLowerCase()!=="websocket")return fail(404);
+      if(role==="host"?id!==host:id===host||!await store.get("device:"+host))return fail();
+      return this.env.ROOMS.get(this.env.ROOMS.idFromName("direct:"+host)).fetch(req);
+    }
     const room=/^\/v2\/room\/([1-9]\d{8})\/([1-9]\d{8})\/(host|viewer)$/.exec(path);
     if(!room||req.method!=="GET"||req.headers.get("Upgrade")?.toLowerCase()!=="websocket") return fail(404);
     const [,host,viewer,role]=room;
@@ -92,10 +100,17 @@ export class Room extends DurableObject {
         attempts.push(now);await tx.put("attempts",attempts);return true;
       });
       if(!allowed)return fail(429);
+      // Another request or disconnect can run while the transaction awaits storage.
+      if(this.ctx.getWebSockets("host")[0]!==host||this.ctx.getWebSockets("viewer").length)return fail(409);
     }
     const [client,server]=Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server,[role]);
-    if(role==="viewer"){server.send("paired");host.send("paired");}
+    if(role==="viewer"){
+      const path=new URL(req.url).pathname;
+      const direct=path.startsWith("/v2/direct/");
+      server.send(direct?"paired:"+path.split("/")[3]:"paired");
+      host.send(direct?"paired:"+req.headers.get("X-Device"):"paired");
+    }
     return new Response(null,{status:101,webSocket:client});
   }
   async webSocketMessage(ws,message){

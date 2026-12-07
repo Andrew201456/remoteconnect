@@ -57,9 +57,9 @@ internal sealed class DeviceDirectory
         if (used != bytes.Length || key.KeySize != 256) throw new CryptographicException("Invalid directory key.");
         return device.PublicKey;
     }
-    public async Task ConnectAsync(Session s, string host, string viewer, CancellationToken token)
+    public async Task ConnectAsync(Session s, string host, CancellationToken token)
     {
-        var path = "/v2/room/" + host + "/" + viewer + "/" + (s.Host ? "host" : "viewer");
+        var path = "/v2/direct/" + host + "/" + (s.Host ? "host" : "viewer");
         foreach (var h in Headers("GET",path)) s.Socket.Options.SetRequestHeader(h.Key,h.Value);
         await s.Socket.ConnectAsync(new Uri("wss://remoteconnect.asmylonas8.workers.dev" + path), token);
     }
