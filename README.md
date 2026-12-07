@@ -22,7 +22,7 @@ Update both PCs for live quality control. Choose before connecting or during a s
 - **Detail** uses up to 1920×1080 with a higher bitrate target.
 - **Automatic** uses the Balanced resolution limit and adjusts compression according to acknowledgment delay and capture cost.
 
-Modern streams target up to 30 FPS and preserve the source aspect ratio. Balanced, Detail and Automatic use a smaller canvas for smaller displays. JPEG fallback follows the same resolution settings on modern connections. The original stream format keeps its 1280×720 canvas for compatibility.
+Speed, Balanced and Automatic target up to 60 FPS on modern streams and fall back to 30 FPS when capture takes longer or frame acknowledgments slow down. Detail targets up to 30 FPS. All profiles preserve the source aspect ratio. Balanced, Detail and Automatic use a smaller canvas for smaller displays. JPEG fallback follows the same resolution settings on modern connections. The original stream format keeps its 1280×720 canvas for compatibility.
 
 Separate changed areas can travel together without resending the intervening desktop. Large JPEG images travel in authenticated parts. The viewer acknowledges the final patch of each update. Older clients negotiate the original single-region format. No Worker update is needed for these stream changes.
 

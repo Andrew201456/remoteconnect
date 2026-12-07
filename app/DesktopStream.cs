@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Net.WebSockets;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 // One decoded frame waiting for presentation. The UI never gates receive/ACK.
 internal sealed class LatestDesktopFrame : IDisposable
@@ -80,6 +82,17 @@ internal sealed class DesktopFrameWindow
 internal sealed class CapturePacer
 {
     long deadline,interval;
+    long slowUntil;
+
+    internal static int MaxFps(int mode)=>mode==3?30:60;
+
+    internal int TargetFps(int maximum,long now,long acknowledgmentDelay,int captureMs)
+    {
+        if(acknowledgmentDelay>=180||captureMs>22)slowUntil=now+1200;
+        return now<slowUntil?Math.Min(maximum,30):maximum;
+    }
+
+    internal long Remaining(long now)=>Math.Max(0,deadline-now);
 
     internal bool TryStart(long now,long period)
     {
@@ -95,6 +108,46 @@ internal sealed class CapturePacer
             :Math.Max(deadline+period,now+period*3/4);
         return true;
     }
+}
+
+// The capture pump runs in the background. A per-session timer avoids rounding
+// a 60 FPS deadline up to the next coarse Windows scheduler tick.
+internal sealed class CaptureWait : WaitHandle
+{
+    const uint HighResolution=0x2;
+    const uint SynchronizeAndModify=0x00100002;
+    static readonly TimeSpan PollInterval=TimeSpan.FromMilliseconds(2);
+    static readonly TimeSpan MaxWait=TimeSpan.FromMilliseconds(8);
+    readonly CancellationToken token;
+    readonly WaitHandle[] handles;
+
+    internal CaptureWait(CancellationToken token)
+    {
+        this.token=token;
+        SafeWaitHandle=CreateWaitableTimerExW(0,null,HighResolution,SynchronizeAndModify);
+        handles=[token.WaitHandle,this];
+    }
+
+    internal Task WaitAsync(long remaining=0)
+    {
+        token.ThrowIfCancellationRequested();
+        TimeSpan delay=remaining>0?Stopwatch.GetElapsedTime(0,remaining):PollInterval;
+        long due=-Math.Clamp(delay.Ticks,1,MaxWait.Ticks);
+        if(SafeWaitHandle.IsInvalid||
+            !SetWaitableTimer(SafeWaitHandle,ref due,0,0,0,false))
+            return Task.Delay(PollInterval,token);
+        WaitAny(handles);
+        token.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
+    }
+
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern SafeWaitHandle CreateWaitableTimerExW(nint attributes,string? name,uint flags,uint access);
+
+    [DllImport("kernel32.dll",ExactSpelling=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool SetWaitableTimer(SafeWaitHandle timer,ref long due,int period,nint callback,nint state,
+        [MarshalAs(UnmanagedType.Bool)] bool resume);
 }
 
 internal static class DesktopStream
@@ -153,6 +206,8 @@ internal static class DesktopStream
             using var video=new MfDesktopCapture();
             bool usedVideo=false;
             var pacer=new CapturePacer();
+            using var captureWait=new CaptureWait(token);
+            bool videoAt60=true;
             long lastFrame=0,lastKeyframe=0,lastAdapt=Environment.TickCount64;
             long reportAt=lastAdapt;
             long sentBytes=0;
@@ -194,12 +249,17 @@ internal static class DesktopStream
                 var profile=StreamProfile.SelectV3(selected,adaptive,desktop.Size);
                 profile=profile with {ByteBudget=profile.CongestionBudget(flow.Delay)};
                 var videoSpec=useVideo?VideoSpec.Select(selected,adaptive,flow.Delay,desktop.Size):default;
-                int fps=useVideo?videoSpec.Fps:30;
+                if(useVideo&&!videoAt60)videoSpec=videoSpec with {Fps=30};
+                int maximum=useVideo?videoSpec.Fps:CapturePacer.MaxFps(selected);
+                int fps=pacer.TargetFps(maximum,now,flow.Delay,cost);
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 if(!useVideo)period=Math.Max(period,(long)profile.Interval*Stopwatch.Frequency/1000);
-                if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})||
-                    !pacer.TryStart(Stopwatch.GetTimestamp(),period)){
-                    await Task.Delay(2,token).ConfigureAwait(false);continue;
+                if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})){
+                    await captureWait.WaitAsync().ConfigureAwait(false);continue;
+                }
+                long captureStarted=Stopwatch.GetTimestamp();
+                if(!pacer.TryStart(captureStarted,period)){
+                    await captureWait.WaitAsync(pacer.Remaining(captureStarted)).ConfigureAwait(false);continue;
                 }
                 bool switched=current.Epoch!=sentEpoch;
                 bool keyframe=switched||lastFrame==0||now-lastKeyframe>=5000;
@@ -207,6 +267,11 @@ internal static class DesktopStream
                 if(useVideo){
                     try{
                         frames=video.Capture(desktop,videoSpec,current.Epoch);
+                    }catch(Exception ex) when(videoSpec.Fps>30){
+                        StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
+                        videoAt60=false;
+                        video.Reset();lastFrame=0;
+                        continue;
                     }catch(Exception ex){
                         StreamTrace.Write("H264 capture fallback: "+ex.GetType().Name+" "+ex.Message);
                         Interlocked.Exchange(ref videoEnabled,0);usedVideo=false;useVideo=false;
@@ -214,8 +279,8 @@ internal static class DesktopStream
                     }
                 }
                 if(!useVideo)frames=capture.Capture(desktop,profile,s.StreamV4,true,keyframe||(!s.StreamV4&&StreamProfile.NeedsRefresh(now,lastFrame)));
-                cost=(int)Math.Min(500,Environment.TickCount64-now);
-                if(frames==null){await Task.Delay(2,token).ConfigureAwait(false);continue;}
+                cost=(int)Math.Min(500,Stopwatch.GetElapsedTime(captureStarted).TotalMilliseconds);
+                if(frames==null)continue;
                 token.ThrowIfCancellationRequested();
                 var timing=useVideo?video.Timing:capture.Timing;
                 long readyAt=Stopwatch.GetTimestamp();
@@ -223,7 +288,7 @@ internal static class DesktopStream
                 // All batches are sent in capture order, so patch dependencies stay intact.
                 if(outgoing!=null)await outgoing.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                while(!flow.CanCapture){if(flow.Expired(Environment.TickCount64))throw new IOException("Frame acknowledgment timeout.");await Task.Delay(2,token).ConfigureAwait(false);}
+                while(!flow.CanCapture){if(flow.Expired(Environment.TickCount64))throw new IOException("Frame acknowledgment timeout.");await captureWait.WaitAsync().ConfigureAwait(false);}
                 int size=frames.Sum(f=>f.Jpeg.Length);lastFrame=Environment.TickCount64;
                 if(frames[0].Full)lastKeyframe=lastFrame;
                 long sendStarted=Stopwatch.GetTimestamp();

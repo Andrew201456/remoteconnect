@@ -17,7 +17,7 @@ internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitra
         int bitrate=delay>=400?target/2:delay>=220?target*3/4:target;
         // Auto adjusts bitrate without changing encoder tuning on every tier change.
         var tuning=mode switch {1=>EncoderTuning.Speed,3=>EncoderTuning.Default,_=>EncoderTuning.Balanced};
-        return new VideoSpec(canvas.Width,canvas.Height,30,Math.Max(1_500_000,bitrate),tuning);
+        return new VideoSpec(canvas.Width,canvas.Height,CapturePacer.MaxFps(mode),Math.Max(1_500_000,bitrate),tuning);
     }
 }
 
@@ -96,7 +96,7 @@ internal sealed class RealtimeMfEncoder(uint width,uint height,uint fps,uint bit
 
 internal static class MfVideo
 {
-    static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(()=>Probe(VideoSpec.Select(1,1,0),roundtrip:false)));
+    static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(()=>Probe(VideoSpec.Select(1,1,0) with {Fps=30},roundtrip:false)));
     static readonly Lazy<Task<bool>> decoderReady=new(()=>Task.Run(ProbeDecoder));
 
     // Check each role independently and leave the handshake free to proceed.
@@ -191,7 +191,7 @@ internal static class MfVideo
                     }
                     using var image=decoder.Decode(VideoWire.Pack(output.AsSpan(0,(int)count).ToArray(),size,1));
                     if(image!=null&&image.Size==size&&image.GetPixel(size.Width/2,size.Height/2).R>160){
-                        StreamTrace.Write($"H264 local codec roundtrip OK {size.Width}x{size.Height}");
+                        StreamTrace.Write($"H264 local codec roundtrip OK {size.Width}x{size.Height} at {spec.Fps} FPS");
                         return true;
                     }
                 }
@@ -223,8 +223,8 @@ internal sealed class MfDesktopCapture:IDisposable
         long started=Stopwatch.GetTimestamp();
         var frameSize=new Size(requested.Width,requested.Height);
         var target=VirtualDesktop.Content(desktop.Size,frameSize);
-        // A new picture size, monitor or encoder tune starts a new coded generation.
-        bool changed=encoder==null||size!=frameSize||spec.Tuning!=requested.Tuning||epoch!=monitorEpoch;
+        // Changes to the coded video or monitor start a new generation.
+        bool changed=encoder==null||size!=frameSize||spec.Tuning!=requested.Tuning||spec.Fps!=requested.Fps||epoch!=monitorEpoch;
         if(changed){
             Reset();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
             w=MfVideo.Align(size.Width);h=MfVideo.Align(size.Height);

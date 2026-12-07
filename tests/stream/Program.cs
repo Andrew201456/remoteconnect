@@ -68,6 +68,26 @@ Check(stableStarts>=28&&stableStarts<=31&&stableStarts>previousStarts,
     "absolute frame deadlines avoid accumulating coarse timer delay");
 Check(pacer.TryStart(50_000_000,tickPeriod)&&!pacer.TryStart(50_000_001,tickPeriod)
     &&pacer.TryStart(50_000_000+tickPeriod,tickPeriod),"capture does not burst after prolonged backpressure");
+var fastPacer=new CapturePacer();
+int fastStarts=0;
+for(long wake=1;wake<=10_000_001;wake+=10_000){
+    if(fastPacer.TryStart(wake,166_667))fastStarts++;
+}
+Check(fastStarts==60,"capture pacer reaches 60 FPS without sending a burst");
+Check(fastPacer.TargetFps(60,0,50,12)==60&&fastPacer.TargetFps(60,500,50,23)==30
+    &&fastPacer.TargetFps(60,1500,50,12)==30&&fastPacer.TargetFps(60,1800,50,12)==60
+    &&fastPacer.TargetFps(60,1900,180,12)==30&&fastPacer.TargetFps(30,3200,50,12)==30,
+    "capture cadence drops under load and recovers after the hold interval");
+Task.Run(async ()=>{
+    using var cts=new CancellationTokenSource();
+    using var timer=new CaptureWait(cts.Token);
+    await timer.WaitAsync();
+    cts.Cancel();
+    try { await timer.WaitAsync(); }
+    catch(OperationCanceledException) { return; }
+    throw new Exception("Capture wait ignored cancellation");
+}).GetAwaiter().GetResult();
+Check(true,"Windows capture wait completes and respects cancellation");
 Check(DesktopFrameWindow.WindowAllows(4,4000,400)&&!DesktopFrameWindow.WindowAllows(6,6000,400),"small patches high RTT pipeline");
 Check(!DesktopFrameWindow.WindowAllows(2,200000,400)&&!DesktopFrameWindow.WindowAllows(4,400000,100),"large frame backlog bounded");
 Check(RemoteForm.TrayState(true,false,false,true,false)=="Ενεργή εισερχόμενη σύνδεση","tray active host");
@@ -88,9 +108,10 @@ Check(Enumerable.Range(0,profileSizes.Length).All(mode=>Enumerable.Range(0,3).Al
     var expected=profileSizes[mode];
     var jpegProfile=StreamProfile.SelectV3(mode,level,fullHd);
     var avc=VideoSpec.Select(mode,level,450,fullHd);
-    return new Size(jpegProfile.Width,jpegProfile.Height)==expected&&jpegProfile.Interval==33
-        &&new Size(avc.Width,avc.Height)==expected&&avc.Fps==30;
-})), "Speed 720p, Balanced and Auto 900p, and Detail 1080p at 30 fps on both codecs, even under congestion");
+    int expectedFps=mode==3?30:60;
+    return new Size(jpegProfile.Width,jpegProfile.Height)==expected&&jpegProfile.Interval==1000/expectedFps
+        &&new Size(avc.Width,avc.Height)==expected&&avc.Fps==expectedFps;
+})), "Speed, Balanced and Auto target 60 FPS; Detail keeps 1080p at 30 FPS on both codecs");
 var smallDisplay=new Size(1024,576);
 Check(VirtualDesktop.ForMode(1,new Size(3840,2160))==speedSize
     &&VirtualDesktop.ForMode(2,new Size(3840,2160))==balancedSize
@@ -135,8 +156,8 @@ unsafe{
 }
 var speed=VideoSpec.Select(1,1,0);
 var balanced=VideoSpec.Select(2,1,0,fullHd);
-Check(speed==new VideoSpec(1280,720,30,2_800_000,EncoderTuning.Speed),"H264 Speed profile and 30 FPS cap");
-Check(balanced==new VideoSpec(1600,900,30,4_800_000,EncoderTuning.Balanced),
+Check(speed==new VideoSpec(1280,720,60,2_800_000,EncoderTuning.Speed),"H264 Speed profile and 60 FPS cap");
+Check(balanced==new VideoSpec(1600,900,60,4_800_000,EncoderTuning.Balanced),
     "H264 Balanced uses fast encoder tuning and a moderate bitrate");
 Check(videoDetail==new VideoSpec(1920,1080,30,8_000_000),"H264 Detail keeps the Full HD bitrate");
 Check(VideoSpec.Select(1,1,450).Bitrate==1_500_000
@@ -168,14 +189,14 @@ bool h264Available=Task.Run(()=>MfVideo.Probe(new VideoSpec(64,64,30,500_000,Enc
 if(h264Available||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     Check(h264Available,"Media Foundation H264 capability probe");
     Check(Task.Run(MfVideo.ProbeDecoder).GetAwaiter().GetResult(),"720p H264 decoder initializes without a local encoder");
-    Check(Task.Run(()=>MfVideo.Probe(speed,roundtrip:false)).GetAwaiter().GetResult(),
+    Check(Task.Run(()=>MfVideo.Probe(speed with {Fps=30},roundtrip:false)).GetAwaiter().GetResult(),
         "720p H264 encoder probe produces output without a local decoder");
     Check(Task.Run(()=>MfVideo.Probe(speed)).GetAwaiter().GetResult(),
-        "Media Foundation H264 Speed 720p roundtrip");
+        "Media Foundation H264 Speed 720p60 roundtrip");
     Check(Task.Run(()=>MfVideo.Probe(balanced)).GetAwaiter().GetResult(),
-        "Media Foundation H264 Balanced 900p roundtrip");
+        "Media Foundation H264 Balanced 900p60 roundtrip");
     Check(Task.Run(()=>MfVideo.Probe(videoDetail)).GetAwaiter().GetResult(),
-        "Media Foundation H264 Detail 1080p roundtrip");
+        "Media Foundation H264 Detail 1080p30 roundtrip");
 }else Console.WriteLine("SKIP Media Foundation H264 unavailable; JPEG fallback remains active");
 using(var ready=new LatestDesktopFrame()){
     int signals=0;ready.FrameAvailable=()=>signals++;

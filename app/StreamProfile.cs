@@ -18,7 +18,7 @@ internal readonly record struct StreamProfile(int Width,int Height,int Quality,i
             3=>(95,380_000),
             _=>adaptiveLevel switch {0=>(80,150_000),2=>(92,270_000),_=>(88,215_000)}
         };
-        return new StreamProfile(size.Width,size.Height,quality,33,budget);
+        return new StreamProfile(size.Width,size.Height,quality,1000/CapturePacer.MaxFps(mode),budget);
     }
     public static StreamProfile Select(int mode,int adaptiveLevel,bool modern) =>
         !modern ? new(VirtualDesktop.Width,VirtualDesktop.Height,70,100) : mode switch {
