@@ -89,6 +89,8 @@ internal sealed class RemoteForm : Form
     readonly ComboBox quality=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=165,AccessibleName="Ποιότητα εικόνας"};
     static readonly string[] Modes=["Αυτόματη","Ταχύτητα","Ισορροπημένη","Υψηλή · Full HD"];
     Form? accessNotice;
+    NotifyIcon? accessTray;
+    ContextMenuStrip? accessTrayMenu;
     bool fullscreen;
     Rectangle windowedBounds;
     FormWindowState windowedState;
@@ -680,8 +682,9 @@ internal sealed class RemoteForm : Form
     void ShowAccessNotice()
     {
         var notice = new AccessNoticeForm {
-            Text = "FlameSupport • Ενεργή πρόσβαση", FormBorderStyle = FormBorderStyle.FixedToolWindow,
-            ControlBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
+            Text = "FlameSupport • Ενεργή πρόσβαση", FormBorderStyle = FormBorderStyle.FixedSingle,
+            ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
+            Icon=SystemIcons.Shield,
             BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,100),
             Font = new Font("Segoe UI",10,FontStyle.Bold)
         };
@@ -690,14 +693,27 @@ internal sealed class RemoteForm : Form
         var disconnect = new Button { Text = "Διακοπή πρόσβασης", Dock = DockStyle.Bottom, Height = 38,
             BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };
         disconnect.Click += (_,_) => { paused = true; End("Η πρόσβαση διακόπηκε."); };
-        notice.FormClosing += (_,e) => { if (accessNotice == notice && !closing) { e.Cancel = true; } };
+        notice.FormClosing += (_,e) => { if (accessNotice == notice && !closing) { e.Cancel = true; notice.WindowState=FormWindowState.Minimized; } };
         notice.Controls.Add(label); notice.Controls.Add(disconnect);
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromControl(this).WorkingArea;
         notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
-        accessNotice = notice; notice.Show();
+        accessNotice = notice;
+        var menu=new ContextMenuStrip();
+        void RestoreNotice(){if(accessNotice!=notice)return;notice.WindowState=FormWindowState.Normal;notice.Activate();}
+        menu.Items.Add("Ενεργή απομακρυσμένη πρόσβαση").Enabled=false;
+        menu.Items.Add("Εμφάνιση ειδοποίησης",null,(_,_)=>RestoreNotice());
+        menu.Items.Add("Διακοπή πρόσβασης",null,(_,_)=>{if(accessNotice==notice){paused=true;End("Η πρόσβαση διακόπηκε.");}});
+        var tray=new NotifyIcon{Icon=SystemIcons.Shield,Text="FlameSupport — Ενεργή απομακρυσμένη πρόσβαση",ContextMenuStrip=menu,Visible=true};
+        tray.DoubleClick+=(_,_)=>RestoreNotice();
+        accessTray=tray;accessTrayMenu=menu;
+        notice.Show();notice.WindowState=FormWindowState.Minimized;
+        tray.ShowBalloonTip(5000,"FlameSupport — Ενεργή πρόσβαση","Ο υπολογιστής ελέγχεται απομακρυσμένα. Από το εικονίδιο μπορείς να διακόψεις την πρόσβαση.",ToolTipIcon.Warning);
     }
     void HideAccessNotice()
     {
+        var tray=accessTray;accessTray=null;
+        if(tray!=null){tray.Visible=false;tray.Dispose();}
+        accessTrayMenu?.Dispose();accessTrayMenu=null;
         var notice = accessNotice; accessNotice = null;
         if (notice != null) { notice.Close(); notice.Dispose(); }
     }
