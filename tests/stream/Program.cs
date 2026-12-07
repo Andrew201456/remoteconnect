@@ -101,13 +101,22 @@ static IEnumerable<Control> Children(Control root){
         foreach(var child in Children(c))yield return child;
     }
 }
-foreach(int width in new[]{520,460}){
+foreach(int width in new[]{520,460,520}){
     form.ClientSize=new Size(width,590);
+    // Reproduce layout invalidations from minimize/restore and a large window.
+    int originalHeight=Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση").Height;
+    form.WindowState=FormWindowState.Minimized;
+    form.WindowState=FormWindowState.Normal;
+    form.ClientSize=new Size(width,900);form.PerformLayout();
+    Check(Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση").Height==originalHeight,"connect height after restore and resize");
+    form.ClientSize=new Size(width,590);form.PerformLayout();
     using var preview=new Bitmap(form.Width,form.Height);
     form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
     var controls=Children(form).ToList();
     Check(controls.OfType<Button>().Count(b=>b.Text=="Έλεγχος για ενημερώσεις")==1,"single home updater");
     Check(controls.OfType<TextBox>().Count()==3,"ID and connection inputs");
-    Check(controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση").Width>150,"full width connect button");
+    var connect=controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση");
+    Check(connect.Width>150,"full width connect button");
+    Check(connect.Height==connect.MinimumSize.Height&&connect.Height==connect.MaximumSize.Height,"fixed connect button height");
 }
 }}
