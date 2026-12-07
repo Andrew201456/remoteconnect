@@ -150,7 +150,9 @@ internal static class DesktopStream
                 usedVideo=useVideo;
                 var profile=StreamProfile.SelectV3(selected,adaptive);
                 profile=profile with {ByteBudget=profile.CongestionBudget(flow.Delay)};
-                if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})||now-lastCapture<profile.Interval){
+                var videoSpec=useVideo?VideoSpec.Select(selected,adaptive,flow.Delay):default;
+                int interval=useVideo?videoSpec.FrameIntervalMs:profile.Interval;
+                if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})||now-lastCapture<interval){
                     await Task.Delay(2,token).ConfigureAwait(false);continue;
                 }
                 lastCapture=now;
@@ -160,8 +162,7 @@ internal static class DesktopStream
                 List<CapturedFrame>? frames=null;
                 if(useVideo){
                     try{
-                        var spec=VideoSpec.Select(selected,adaptive,flow.Delay);
-                        frames=video.Capture(displays[current.Index],spec,current.Epoch);
+                        frames=video.Capture(displays[current.Index],videoSpec,current.Epoch);
                     }catch(Exception ex){
                         StreamTrace.Write("H264 capture fallback: "+ex.GetType().Name+" "+ex.Message);
                         Interlocked.Exchange(ref videoEnabled,0);usedVideo=false;useVideo=false;
