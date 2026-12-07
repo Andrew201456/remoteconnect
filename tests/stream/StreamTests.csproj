@@ -7,6 +7,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../app/FastCapture.cs;../../app/ImageParts.cs;../../app/StreamProfile.cs" />
+    <Compile Include="../../app/Updater.cs;../../app/FastCapture.cs;../../app/ImageParts.cs;../../app/StreamProfile.cs" />
   </ItemGroup>
 </Project>

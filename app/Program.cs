@@ -9,10 +9,10 @@ using Microsoft.Win32;
 internal static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        try { Application.Run(new RemoteForm()); }
+        try { if(!Updater.Handle(args))Application.Run(new RemoteForm()); }
         catch (Exception ex) { MessageBox.Show(ex.Message, "RemoteConnect"); }
     }
 }
@@ -193,7 +193,7 @@ internal sealed class RemoteForm : Form
         bool registered=directory.Id!=null;
         retry.Visible=!registered&&!busy; retry.Enabled=idle;
         copy.Enabled=registered;
-        settings.Enabled=registered&&idle;
+        settings.Enabled=idle;
         join.Enabled=registered&&idle;
         targetId.Enabled=remotePassword.Enabled=idle;
         quality.Enabled=idle||(CanControl&&session?.StreamV2==true);
@@ -219,7 +219,7 @@ internal sealed class RemoteForm : Form
         if(busy||(session!=null&&!listening))return;
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try {
-            using var form=new Form {Text="Πρόσβαση σε αυτό το PC",ClientSize=new Size(420,255),
+            using var form=new Form {Text="Ρυθμίσεις",ClientSize=new Size(420,365),
                 StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
                 MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=BackColor,ForeColor=ForeColor};
             var box=new FlowLayoutPanel {Dock=DockStyle.Fill,Padding=new Padding(16),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
@@ -230,6 +230,25 @@ internal sealed class RemoteForm : Form
             var remove=new Button {Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Color.FromArgb(128,45,58),FlatStyle=FlatStyle.Flat};
             box.Controls.Add(new Label {Text=allowedId.Length>0?"Πρόσβαση μόνο από "+DeviceDirectory.Format(allowedId):Configured?"Η πρόσβαση με κωδικό είναι ενεργή.":"Κωδικός αυτού του PC",AutoSize=true});
             box.Controls.Add(pass);box.Controls.Add(show);box.Controls.Add(save);box.Controls.Add(remove);
+            var update=new Button {Text="Έλεγχος για ενημερώσεις",AutoSize=true,BackColor=Color.FromArgb(31,70,125),FlatStyle=FlatStyle.Flat,Margin=new Padding(3,20,3,3)};
+            var version=new Label {Text="RemoteConnect "+Updater.Current.ToString(3),AutoSize=true,MaximumSize=new Size(370,0)};
+            box.Controls.Add(update);box.Controls.Add(version);
+            box.Controls.Add(new Label {Text="Αν υπάρχει νέα έκδοση, θα εγκατασταθεί με επανεκκίνηση.",AutoSize=true,MaximumSize=new Size(370,0)});
+            using var cancel=new CancellationTokenSource();
+            bool updating=false,restart=false;
+            form.FormClosing+=(_,e)=>{
+                if(updating){cancel.Cancel();e.Cancel=true;version.Text="Ακύρωση…";}
+            };
+            update.Click+=async (_,_)=>{
+                if(updating)return;
+                if(pass.Text.Length>0&&MessageBox.Show(form,"Ο νέος κωδικός δεν έχει αποθηκευτεί. Αν γίνει ενημέρωση, θα χαθεί η αλλαγή. Συνέχεια;","RemoteConnect",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+                updating=true;box.Enabled=false;cancel.CancelAfter(TimeSpan.FromMinutes(6));
+                try{restart=await Updater.CheckAsync(text=>version.Text=text,cancel.Token);}
+                catch(OperationCanceledException){version.Text="Ο έλεγχος ακυρώθηκε ή έληξε. Άνοιξε ξανά τις Ρυθμίσεις.";}
+                catch(Exception ex){version.Text="Η ενημέρωση απέτυχε. "+ex.Message;}
+                finally{updating=false;box.Enabled=true;}
+                if(restart||cancel.IsCancellationRequested)form.Close();
+            };
             form.Controls.Add(box);form.AcceptButton=save;
             save.Click+=(_,_)=>{
                 if(pass.Text.Trim().Length<12){MessageBox.Show(form,"Χρειάζονται τουλάχιστον 12 χαρακτήρες.");return;}
@@ -245,6 +264,7 @@ internal sealed class RemoteForm : Form
                 }catch(Exception ex){MessageBox.Show(form,ex.Message);}
             };
             form.ShowDialog(this);
+            if(restart){Close();return;}
         }finally{busy=false;UpdateButtons();}
         status.Text=Configured?(paused?"Πρόσβαση σε παύση":"Online"):"Εισερχόμενη πρόσβαση κλειστή";
         _=ListenAsync();

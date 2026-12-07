@@ -1,0 +1,137 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+internal static class Updater
+{
+    const string Repo="Andrew201456/remoteconnect";
+    const string Asset="RemoteConnect.exe";
+    const long MaxSize=180L*1024*1024;
+    public static Version Current => Assembly.GetExecutingAssembly().GetName().Version!;
+    public sealed record Release(Version Version,Uri Url,long Size,string Hash);
+    static readonly HttpClient Http=new(){Timeout=TimeSpan.FromMinutes(5)};
+    static Updater(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("RemoteConnect/1.0");}
+
+    internal static Release? Parse(string json,Version installed)
+    {
+        using var doc=JsonDocument.Parse(json);
+        var root=doc.RootElement;
+        if(root.GetProperty("draft").GetBoolean()||root.GetProperty("prerelease").GetBoolean())
+            throw new InvalidDataException("Μη έγκυρη έκδοση.");
+        var tag=root.GetProperty("tag_name").GetString()!;
+        if(!tag.StartsWith('v')||!Version.TryParse(tag[1..],out var v)||v.Build<0||v.Revision>=0||tag!="v"+v)
+            throw new InvalidDataException("Μη έγκυρος αριθμός έκδοσης.");
+        var version=new Version(v.Major,v.Minor,v.Build,0);
+        if(version<=installed)return null;
+        var file=root.GetProperty("assets").EnumerateArray().Single(a=>a.GetProperty("name").GetString()==Asset);
+        var url="https://github.com/"+Repo+"/releases/download/"+tag+"/"+Asset;
+        var digest=file.GetProperty("digest").GetString()??"";
+        long size=file.GetProperty("size").GetInt64();
+        if(file.GetProperty("browser_download_url").GetString()!=url||size<1||size>MaxSize||
+           !digest.StartsWith("sha256:",StringComparison.Ordinal)||digest.Length!=71||!digest[7..].All(Uri.IsHexDigit))
+            throw new InvalidDataException("Δεν επιβεβαιώθηκε η προέλευση του αρχείου.");
+        return new(version,new Uri(url),size,digest[7..]);
+    }
+
+    internal static void Verify(string path,Release release)
+    {
+        using var file=File.OpenRead(path);
+        if(file.Length!=release.Size||!Convert.ToHexString(SHA256.HashData(file)).Equals(release.Hash,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Ο έλεγχος SHA-256 απέτυχε.");
+    }
+
+    static bool IsRemoteConnect(FileVersionInfo info)=>info.ProductName=="RemoteConnect" && (info.OriginalFilename is "RemoteConnect.exe" or "RemoteConnect.dll");
+
+    static Process Launch(string path,params string[] args)
+    {
+        var info=new ProcessStartInfo(path){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(path)!};
+        foreach(var arg in args)info.ArgumentList.Add(arg);
+        return Process.Start(info)??throw new IOException("Αποτυχία εκκίνησης.");
+    }
+
+    public static async Task<bool> CheckAsync(Action<string> report,CancellationToken token)
+    {
+        report("Έλεγχος…");
+        string json=await Http.GetStringAsync("https://api.github.com/repos/"+Repo+"/releases/latest",token);
+        var release=Parse(json,Current);
+        if(release==null){report("Έχεις την τελευταία έκδοση.");return false;}
+        string target=Environment.ProcessPath!;
+        string stage=target+".rc-"+Guid.NewGuid().ToString("N")+".exe";
+        bool started=false,created=false;
+        try{
+            report("Λήψη "+release.Version.ToString(3)+"…");
+            using var response=await Http.GetAsync(release.Url,HttpCompletionOption.ResponseHeadersRead,token);
+            response.EnsureSuccessStatusCode();
+            if(response.RequestMessage?.RequestUri?.Scheme!="https")throw new InvalidDataException();
+            await using var input=await response.Content.ReadAsStreamAsync(token);
+            await using(var output=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true)){
+                created=true;
+                var buffer=new byte[65536];long total=0,last=-1;
+                int read;
+                while((read=await input.ReadAsync(buffer,token))>0){
+                    total+=read;
+                    if(total>release.Size)throw new InvalidDataException();
+                    await output.WriteAsync(buffer.AsMemory(0,read),token);
+                    long percent=total*100/release.Size;
+                    if(percent!=last){report("Λήψη "+release.Version.ToString(3)+" · "+percent+"%");last=percent;}
+                }
+            }
+            report("Έλεγχος αρχείου…");
+            await Task.Run(()=>Verify(stage,release),token);
+            var info=FileVersionInfo.GetVersionInfo(stage);
+            if(!IsRemoteConnect(info)||new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart)!=release.Version)
+                throw new InvalidDataException("Το αρχείο δεν αντιστοιχεί στην έκδοση.");
+            token.ThrowIfCancellationRequested();
+            Launch(stage,"--apply-update",Environment.ProcessId.ToString(),release.Hash).Dispose();
+            started=true;
+            return true;
+        }finally{if(created&&!started)TryDelete(stage);}
+    }
+
+    static void TryDelete(string path){try{File.Delete(path);}catch{}}
+    static void WaitForExit(int pid){
+        try{using var parent=Process.GetProcessById(pid);if(!parent.WaitForExit(30000))throw new IOException("Κλείσε το RemoteConnect και δοκίμασε ξανά.");}
+        catch(ArgumentException){} // The parent already exited.
+    }
+    internal static void Replace(string source,string target,string hash,Action restart)
+    {
+        string temp=source+".new",backup=target+".previous";
+        File.Copy(source,temp,false);
+        try{
+            using(var input=File.OpenRead(temp))
+                if(!Convert.ToHexString(SHA256.HashData(input)).Equals(hash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+            for(int i=0;;i++){
+                try{File.Replace(temp,target,backup);break;}
+                catch(IOException)when(i<30){Thread.Sleep(150);}
+                catch(UnauthorizedAccessException)when(i<30){Thread.Sleep(150);}
+            }
+            try{restart();}
+            catch{File.Replace(backup,target,null);throw;}
+        }finally{TryDelete(temp);}
+    }
+    public static bool Handle(string[] args)
+    {
+        string self=Environment.ProcessPath!;
+        if(args.Length==3&&args[0]=="--apply-update"){
+            int split=self.LastIndexOf(".rc-",StringComparison.Ordinal);
+            if(split<0||!self.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||
+                !Guid.TryParseExact(self[(split+4)..^4],"N",out var id))throw new InvalidDataException();
+            string target=self[..split];
+            if(!target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||!IsRemoteConnect(FileVersionInfo.GetVersionInfo(target)))
+                throw new InvalidDataException();
+            WaitForExit(int.Parse(args[1]));
+            try{
+                Replace(self,target,args[2],()=>Launch(target,"--updated",Environment.ProcessId.ToString(),id.ToString("N")).Dispose());
+            }catch(Exception ex){
+                MessageBox.Show("Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,"RemoteConnect");
+                if(File.Exists(target))Launch(target).Dispose();
+            }
+            return true;
+        }
+        if(args.Length==3&&args[0]=="--updated"&&int.TryParse(args[1],out int pid)&&Guid.TryParseExact(args[2],"N",out var key)){
+            _=Task.Run(()=>{try{WaitForExit(pid);TryDelete(self+".rc-"+key.ToString("N")+".exe");}catch{}});
+        }
+        return false;
+    }
+}

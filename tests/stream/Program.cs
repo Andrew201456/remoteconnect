@@ -37,3 +37,21 @@ foreach(var part in ImageParts.Split(packet)){
 }
 Check(received!=null&&packet.SequenceEqual(received),"exact reassembly");
 Check(FastCapture.Encode(image,70,false).Length<=350000,"legacy fallback compression");
+
+var dir=Directory.CreateTempSubdirectory();
+try{
+    string target=Path.Combine(dir.FullName,"old app.exe"),stage=target+".stage";
+    File.WriteAllText(target,"old");File.WriteAllText(stage,"new");
+    string hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(stage)));
+    string json=System.Text.Json.JsonSerializer.Serialize(new {draft=false,prerelease=false,tag_name="v1.0.25",assets=new[]{new{name="RemoteConnect.exe",browser_download_url="https://github.com/Andrew201456/remoteconnect/releases/download/v1.0.25/RemoteConnect.exe",size=3,digest="sha256:"+hash}}});
+    var release=Updater.Parse(json,new Version(1,0,24,0))!;
+    Check(release.Version==new Version(1,0,25,0),"new release");
+    Check(Updater.Parse(json,release.Version)==null&&Updater.Parse(json,new Version(1,0,26,0))==null,"no downgrade");
+    try{Updater.Parse(json.Replace("github.com","invalid.example"),new Version(1,0));throw new Exception("foreign URL accepted");}catch(InvalidDataException){}
+    Updater.Verify(stage,release);
+    try{Updater.Verify(target,release);throw new Exception("bad digest accepted");}catch(InvalidDataException){}
+    try{Updater.Replace(stage,target,hash,()=>throw new IOException("restart failed"));}catch(IOException){}
+    Check(File.ReadAllText(target)=="old","rollback");
+    Updater.Replace(stage,target,hash,()=>{});
+    Check(File.ReadAllText(target)=="new"&&File.ReadAllText(target+".previous")=="old","replace and backup");
+}finally{dir.Delete(true);}
