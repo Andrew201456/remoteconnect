@@ -40,6 +40,11 @@ Check(!AccessSettings.TryRead(new AccessSettings("123456789","key","abcdefghijkl
 Check(AccessSettings.TryRead(new AccessSettings("123456789","key","abcdefghijkl",new(){{"123456789","key"},{"987654321","key2"}}),out var multi)&&multi.Count==2,"multiple pinned peers");
 Check(DesktopFrameWindow.WindowAllows(4,4000,400)&&!DesktopFrameWindow.WindowAllows(6,6000,400),"small patches high RTT pipeline");
 Check(!DesktopFrameWindow.WindowAllows(2,200000,400)&&!DesktopFrameWindow.WindowAllows(4,400000,100),"large frame backlog bounded");
+Check(RemoteForm.TrayState(true,false,false,true,false)=="Ενεργή εισερχόμενη σύνδεση","tray active host");
+Check(RemoteForm.TrayState(false,true,false,true,false)=="Ενεργή εξερχόμενη σύνδεση","tray active viewer");
+Check(RemoteForm.TrayState(false,false,false,true,true)=="Διαθέσιμο για σύνδεση","tray returns to idle after disconnect");
+Check(RemoteForm.TrayState(false,false,true,true,false)=="Πρόσβαση σε παύση","tray paused status");
+Check(RemoteForm.TrayState(false,false,false,false,false)=="Πρόσβαση απενεργοποιημένη","tray disabled status");
 const int w=641,h=359;
 var old=new byte[w*h*4];var next=new byte[old.Length];
 Check(FastCapture.Changes(next,old,w,h,true,true).Count==0,"idle skips encoding");
@@ -172,6 +177,7 @@ foreach(int width in new[]{520,460,520}){
     var controls=Children(form).ToList();
     Check(controls.OfType<Button>().Count(b=>b.Text=="Έλεγχος για ενημερώσεις")==1,"single home updater");
     Check(controls.OfType<TextBox>().Count()==3,"ID and connection inputs");
+    Check(controls.Count(c=>c.Name=="ToolbarSeparator")==4,"four toolbar category separators");
     var connect=controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση");
     Check(connect.Width>150,"full width connect button");
     Check(connect.Height==connect.MinimumSize.Height&&connect.Height==connect.MaximumSize.Height,"fixed connect button height");

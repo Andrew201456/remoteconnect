@@ -142,7 +142,7 @@ internal sealed class RemoteForm : Form
     ContextMenuStrip? appTrayMenu;
     bool exitRequested;
     int displayedCursor=-1;
-    ToolStripItem? activeNoticeItem;
+    ToolStripItem? activeNoticeItem,trayStatusItem,trayDisconnectItem,trayPauseItem,trayResumeItem;
     bool fullscreen;
     Rectangle windowedBounds;
     FormWindowState windowedState;
@@ -241,7 +241,12 @@ internal sealed class RemoteForm : Form
         RefreshToolButtons(viewButtons,viewerMode);RefreshToolButtons(qualityButtons,savedMode);
         remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
         status.TextChanged+=(_,_)=>remoteStats.Text=status.Text;
-        foreach(Control control in new Control[]{peerLabel,monitorBar,monitorLabel,viewButtons,qualityButtons,fullscreenButton,remoteStop,remoteStats})remoteBar.Controls.Add(control);
+        // Keep each category together when the outer toolbar wraps.
+        remoteBar.Controls.Add(ToolbarGroup(false,peerLabel,monitorBar,monitorLabel));
+        remoteBar.Controls.Add(ToolbarGroup(true,viewButtons));
+        remoteBar.Controls.Add(ToolbarGroup(true,qualityButtons));
+        remoteBar.Controls.Add(ToolbarGroup(true,fullscreenButton,remoteStop));
+        remoteBar.Controls.Add(ToolbarGroup(true,remoteStats));
         viewport.Controls.Add(screen);layout.Controls.Add(viewport,0,2);
         viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
         update.BackColor=Theme.Night;update.Padding=new Padding(1,3,1,3);
@@ -304,26 +309,65 @@ internal sealed class RemoteForm : Form
             }
             closing=true; listener.Stop(); timer.Stop(); clipboardTimer.Stop(); End("Closed");
             if(appTray!=null){appTray.Visible=false;appTray.Dispose();appTray=null;}
-            appTrayMenu?.Dispose();activeNoticeItem=null;identity.Dispose(); };
+            appTrayMenu?.Dispose();appTrayMenu=null;activeNoticeItem=trayStatusItem=trayDisconnectItem=trayPauseItem=trayResumeItem=null;identity.Dispose(); };
     }
     static ActionButton ToolButton(string text,int index)=>new(){Text=text,Tag=index,AutoSize=true,Padding=new Padding(7,3,7,3),Margin=new Padding(2),MinimumSize=new Size(0,36),BackColor=IdleTool,Font=new Font("Segoe UI",9,FontStyle.Bold)};
     static void RefreshToolButtons(FlowLayoutPanel group,int index){foreach(var b in group.Controls.OfType<ActionButton>())b.BackColor=b.Tag is int n&&n==index?SelectedTool:IdleTool;}
+    static FlowLayoutPanel ToolbarGroup(bool separator,params Control[] controls)
+    {
+        var group=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,Margin=Padding.Empty,BackColor=Theme.Card};
+        if(separator)group.Controls.Add(new Panel{Name="ToolbarSeparator",Size=new Size(1,28),Margin=new Padding(8,5,8,0),BackColor=Color.FromArgb(78,98,124)});
+        foreach(var control in controls)group.Controls.Add(control);
+        return group;
+    }
     void InitializeAppTray()
     {
-        if(appTray!=null)return;
+        if(appTray!=null||closing)return;
         var menu=new ContextMenuStrip();
+        trayStatusItem=menu.Items.Add("FlameSupport");trayStatusItem.Enabled=false;
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Άνοιγμα FlameSupport",null,(_,_)=>RestoreApp());
-        activeNoticeItem=menu.Items.Add("Ενεργή πρόσβαση — Εμφάνιση ειδοποίησης",null,(_,_)=>RestoreAccessNotice());
-        activeNoticeItem.Visible=false;
-        menu.Items.Add("Διακοπή / παύση εισερχόμενης πρόσβασης",null,(_,_)=>{paused=true;if(session is {Host:true})End("Η πρόσβαση διακόπηκε.");UpdateButtons();});
-        menu.Items.Add("Ενεργοποίηση πρόσβασης",null,(_,_)=>{paused=false;RestoreApp();UpdateButtons();_=ListenAsync();});
+        activeNoticeItem=menu.Items.Add("Εμφάνιση ενεργής σύνδεσης",null,(_,_)=>RestoreAccessNotice());
+        trayDisconnectItem=menu.Items.Add("Αποσύνδεση τώρα",null,(_,_)=>{
+            if(session!=null&&!listening)End("Η σύνδεση τερματίστηκε.");
+        });
+        trayPauseItem=menu.Items.Add("Παύση εισερχόμενης πρόσβασης",null,(_,_)=>{
+            paused=true;if(session is {Host:true})End("Η πρόσβαση διακόπηκε.");UpdateButtons();
+        });
+        trayResumeItem=menu.Items.Add("Ενεργοποίηση πρόσβασης",null,(_,_)=>{
+            paused=false;UpdateButtons();_=ListenAsync();
+        });
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Έξοδος FlameSupport",null,(_,_)=>{exitRequested=true;BeginInvoke((Action)Close);});
         var tray=new NotifyIcon{Icon=FlameMark.AppIcon,Text="FlameSupport",ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>RestoreApp();appTray=tray;appTrayMenu=menu;
+        menu.Opening+=(_,_)=>RefreshTray();
+        RefreshTray();
+    }
+    internal static string TrayState(bool incoming,bool outgoing,bool paused,bool configured,bool listening)=>
+        incoming?"Ενεργή εισερχόμενη σύνδεση":outgoing?"Ενεργή εξερχόμενη σύνδεση":
+        paused?"Πρόσβαση σε παύση":!configured?"Πρόσβαση απενεργοποιημένη":
+        listening?"Διαθέσιμο για σύνδεση":"Αναμονή σύνδεσης στον server";
+
+    void RefreshTray()
+    {
+        if(appTray==null||closing)return;
+        bool incoming=accepted&&session is {Host:true};
+        bool outgoing=CanControl;
+        string state=TrayState(incoming,outgoing,paused,Configured,listening&&session?.Socket.State==WebSocketState.Open);
+        if(trayStatusItem!=null)trayStatusItem.Text=state;
+        if(activeNoticeItem!=null)activeNoticeItem.Available=incoming;
+        if(trayDisconnectItem!=null)trayDisconnectItem.Available=session!=null&&!listening;
+        if(trayPauseItem!=null)trayPauseItem.Available=Configured&&!paused;
+        if(trayResumeItem!=null)trayResumeItem.Available=Configured&&paused;
+        var icon=incoming?SystemIcons.Shield:FlameMark.AppIcon;
+        if(!ReferenceEquals(appTray.Icon,icon))appTray.Icon=icon;
+        string tip="FlameSupport — "+state;
+        if(appTray.Text!=tip)appTray.Text=tip;
     }
     internal void RestoreFromTray()=>RestoreApp();
     void RestoreApp(){if(closing||IsDisposed)return;Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
-    void RestoreAccessNotice(){if(accessNotice is {IsDisposed:false} notice){notice.WindowState=FormWindowState.Normal;notice.Activate();}}
+    void RestoreAccessNotice(){if(accepted&&session is {Host:true}&&accessNotice is {IsDisposed:false} notice){notice.WindowState=FormWindowState.Normal;notice.Activate();}}
 
     bool CanControl => session is { Host:false, Authenticated:true } && accepted;
     bool Configured => localPassword.Length is >=12 and <=256;
@@ -369,6 +413,7 @@ internal sealed class RemoteForm : Form
         fullscreenButton.Visible=CanControl;
         qualityButtons.Enabled=CanControl&&session?.StreamV2==true;
         resume.Visible=paused&&Configured&&session==null&&!busy;
+        RefreshTray();
     }
     async Task RegisterAsync()
     {
@@ -527,7 +572,7 @@ internal sealed class RemoteForm : Form
                 }
             }
             if(session!=current)return;
-            if(asHost){hostFailures=0;nextListenAt=0;status.Text=OnlineStatus();}
+            if(asHost){hostFailures=0;nextListenAt=0;status.Text=OnlineStatus();RefreshTray();}
             if(!asHost)_=Expire(current,TimeSpan.FromSeconds(60),true);
             await ReadLoop(current,password,hostId);
             if(session==current)End(!asHost&&!accepted?"Δεν έγινε σύνδεση. Έλεγξε τον κωδικό.":"Η σύνδεση τερματίστηκε.");
@@ -956,6 +1001,8 @@ internal sealed class RemoteForm : Form
     }
     void ShowAccessNotice()
     {
+        if(!accepted||session is not {Host:true} active)return;
+        HideAccessNotice();
         var notice = new AccessNoticeForm {
             Text = "FlameSupport • Ενεργή πρόσβαση", FormBorderStyle = FormBorderStyle.FixedSingle,
             ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
@@ -963,28 +1010,27 @@ internal sealed class RemoteForm : Form
             BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,100),
             Font = new Font("Segoe UI",10,FontStyle.Bold)
         };
-        var label = new Label { Text = "Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: " + DeviceDirectory.Format(session!.PeerId!),
+        var label = new Label { Text = "Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: " + DeviceDirectory.Format(active.PeerId!),
             Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
         var disconnect = new Button { Text = "Διακοπή πρόσβασης", Dock = DockStyle.Bottom, Height = 38,
             BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };
-        disconnect.Click += (_,_) => { paused = true; End("Η πρόσβαση διακόπηκε."); };
+        disconnect.Click += (_,_) => { if(session==active&&accessNotice==notice){paused=true;End("Η πρόσβαση διακόπηκε.");} };
         notice.FormClosing += (_,e) => { if (accessNotice == notice && !closing) { e.Cancel = true; notice.WindowState=FormWindowState.Minimized; } };
         notice.Controls.Add(label); notice.Controls.Add(disconnect);
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromControl(this).WorkingArea;
         notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
         accessNotice = notice;
-        // Use the existing tray icon to expose the active-session notice and controls.
-        if(activeNoticeItem!=null)activeNoticeItem.Visible=true;
-        if(appTray!=null){appTray.Icon=SystemIcons.Shield;appTray.Text="FlameSupport — Ενεργή απομακρυσμένη πρόσβαση";}
+        // A live window and tray status are tied to the session. Windows toast
+        // notifications may persist in notification history after disconnect.
+        // Do not generate one for transient session state.
         notice.Show();notice.WindowState=FormWindowState.Minimized;
-        appTray?.ShowBalloonTip(5000,"FlameSupport — Ενεργή πρόσβαση","Ο υπολογιστής ελέγχεται απομακρυσμένα. Από το εικονίδιο μπορείς να διακόψεις την πρόσβαση.",ToolTipIcon.Warning);
+        RefreshTray();
     }
     void HideAccessNotice()
     {
-        if(activeNoticeItem!=null)activeNoticeItem.Visible=false;
-        if(appTray!=null){appTray.Icon=FlameMark.AppIcon;appTray.Text="FlameSupport";}
-        var notice = accessNotice; accessNotice = null;
-        if (notice != null) { notice.Close(); notice.Dispose(); }
+        var notice=accessNotice;accessNotice=null;
+        if(notice!=null&&!notice.IsDisposed){notice.Close();notice.Dispose();}
+        RefreshTray();
     }
     async Task CaptureAsync()
     {
@@ -1107,7 +1153,7 @@ internal sealed class RemoteForm : Form
     }
     void End(string message)
     {
-        var s = session; session = null; accepted = false;
+        var s = session; session = null; accepted = false; listening=false;
         timer.Stop(); clipboardTimer.Stop(); clipboardBridge?.Dispose(); clipboardBridge=null;
         keyboardSend=Task.CompletedTask; capturing=false;
         SetMonitorButtons([]);displayedCursor=-1;screen.Cursor=Cursors.Default;
