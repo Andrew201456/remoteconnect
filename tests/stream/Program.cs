@@ -335,6 +335,36 @@ foreach(int width in new[]{500,460,520}){
     Check(updateButton.Visible&&updateButton.Bottom<=updateButton.Parent!.ClientSize.Height
         &&form.PointToClient(updateButton.PointToScreen(new Point(0,updateButton.Height))).Y<=form.ClientSize.Height,
         "update action fits in the compact home window");
+    var progress=controls.OfType<Label>().Single(l=>l.Name=="UpdateProgress");
+    var footer=(TableLayoutPanel)progress.Parent!;
+    var content=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="MainContent");
+    Check(content.Parent==footer.Parent&&content.Bottom<=footer.Top,"footer is outside the scrollable home content");
+
+    const string progressText="Λήψη νέας έκδοσης v1.0.60 · 52%";
+    updateButton.Enabled=false;
+    connectionStatus.Text="Προσωρινή παύση πρόσβασης";
+    form.SetUpdateProgress(progressText);
+    footer.PerformLayout();
+    form.PerformLayout();
+    Application.DoEvents();
+    var measured=TextRenderer.MeasureText(progressText,progress.Font,Size.Empty,TextFormatFlags.SingleLine);
+    var screenBounds=new Rectangle(form.PointToClient(progress.PointToScreen(Point.Empty)),progress.Size);
+    Check(progress.Visible&&progress.Text==progressText&&progress.Width>=measured.Width&&progress.Height>=measured.Height
+        &&footer.ClientRectangle.Contains(progress.Bounds)&&form.ClientRectangle.Contains(screenBounds)
+        &&content.Bottom<=footer.Top&&updateButton.Text=="Έλεγχος για ενημερώσεις",
+        "download progress remains fully visible in the compact updater footer");
+
+    if(width==460&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+        form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
+        using var buffer=new MemoryStream();
+        preview.Save(buffer,ImageFormat.Png);
+        string encoded=Convert.ToBase64String(buffer.ToArray());
+        for(int i=0;i<encoded.Length;i+=1_000)
+            Console.WriteLine("UI_UPDATE_PREVIEW_PNG "+encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
+    }
+    form.SetUpdateProgress(null);
+    updateButton.Enabled=true;
+    Check(!progress.Visible,"updater footer releases its progress row after the download");
     if(width==500&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
         inputs.Single(b=>b.ReadOnly).Text="123 456 789";
         foreach(var input in inputs.Where(b=>!b.ReadOnly))input.Enabled=true;

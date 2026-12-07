@@ -87,8 +87,15 @@ internal sealed class RemoteForm : Form
     readonly TextBox remotePassword = new() { Dock=DockStyle.Fill, PlaceholderText="Κωδικός άλλου PC", UseSystemPasswordChar=true, MaxLength=256 };
     const string UpdateLabel="Έλεγχος για ενημερώσεις";
     readonly ActionButton update=new(){Text=UpdateLabel,AutoSize=true,Quiet=true,ForeColor=Theme.Text};
-    readonly TableLayoutPanel updates=new(){Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty,ColumnCount=2,RowCount=2};
-    static readonly Padding HomeInsets=new(24,18,24,12);
+    readonly TableLayoutPanel updates=new(){
+        Name="UpdateFooter",Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty,Padding=new Padding(24,0,24,12),
+        ColumnCount=2,RowCount=3
+    };
+    readonly Label updateProgress=new(){
+        Name="UpdateProgress",AutoSize=true,Visible=false,Anchor=AnchorStyles.Left|AnchorStyles.Right,
+        ForeColor=Theme.Text,Margin=new Padding(9,0,0,6),UseMnemonic=false
+    };
+    static readonly Padding HomeInsets=new(24,18,24,0);
     CancellationTokenSource? updateCancel;
     bool closeAfterCancel;
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
@@ -181,12 +188,14 @@ internal sealed class RemoteForm : Form
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
         ClientSize=new Size(500,530);MinimumSize=new Size(450,530);
-        var layout=new TableLayoutPanel{AutoScroll=true,Dock=DockStyle.Fill,Padding=HomeInsets,ColumnCount=1,RowCount=4};
+        var layout=new TableLayoutPanel{
+            Name="MainContent",AutoScroll=true,Dock=DockStyle.Fill,Padding=HomeInsets,Margin=Padding.Empty,
+            ColumnCount=1,RowCount=3
+        };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         mainLayout=layout;
         var home=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,RowCount=3,Margin=Padding.Empty};
         home.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -307,6 +316,7 @@ internal sealed class RemoteForm : Form
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         updates.RowStyles.Add(new RowStyle(SizeType.Absolute,1));
         updates.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        updates.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var footerRule=new Panel{Dock=DockStyle.Fill,BackColor=Theme.Line,Margin=Padding.Empty};
         updates.Controls.Add(footerRule,0,0);
         updates.SetColumnSpan(footerRule,2);
@@ -317,9 +327,18 @@ internal sealed class RemoteForm : Form
         version.Anchor=AnchorStyles.Right;
         version.Margin=new Padding(0,4,0,0);
         updates.Controls.Add(version,1,1);
-        layout.Controls.Add(updates,0,3);
+        updates.Controls.Add(updateProgress,0,2);
+        updates.SetColumnSpan(updateProgress,2);
         update.Click+=async (_,_)=>await CheckUpdatesAsync();
-        Controls.Add(layout);
+
+        // Resize or scroll the home content independently of the updater.
+        var windowLayout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=Padding.Empty};
+        windowLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        windowLayout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        windowLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        windowLayout.Controls.Add(layout,0,0);
+        windowLayout.Controls.Add(updates,0,1);
+        Controls.Add(windowLayout);
         ResumeLayout(true);
         fullscreenButton.Click += (_,_) => ToggleFullscreen();
         Resize += (_,_) => {
@@ -544,6 +563,12 @@ internal sealed class RemoteForm : Form
         finally { busy=false; UpdateButtons(); }
         _=ListenAsync();
     }
+    internal void SetUpdateProgress(string? text)
+    {
+        updateProgress.Text=text??string.Empty;
+        updateProgress.Visible=text!=null;
+    }
+
     async Task CheckUpdatesAsync()
     {
         if(busy||closing||(session!=null&&!listening))return;
@@ -554,7 +579,7 @@ internal sealed class RemoteForm : Form
         UpdateButtons();
         bool restart=false;
         try{
-            update.Text="Έλεγχος για νέα έκδοση…";
+            SetUpdateProgress("Έλεγχος για νέα έκδοση…");
             // Fail open on an unavailable release service rather than block normal startup.
             using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
             check.CancelAfter(TimeSpan.FromSeconds(10));
@@ -567,14 +592,14 @@ internal sealed class RemoteForm : Form
                 "FlameSupport — Ενημέρωση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2)==DialogResult.Yes){
                 cancel.Token.ThrowIfCancellationRequested();
-                restart=await Updater.InstallAsync(release,text=>update.Text=text,cancel.Token);
+                restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token);
             }
         }catch(Exception ex){
             StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);
             if(!closeAfterCancel)MessageBox.Show(this,"Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,
                 "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }finally{
-            updateCancel=null;busy=false;update.Text=UpdateLabel;UpdateButtons();
+            updateCancel=null;busy=false;SetUpdateProgress(null);UpdateButtons();
         }
         if(restart||closeAfterCancel){exitRequested=true;Close();return;}
         if(!Configured||paused)status.Text=directory.Id==null?"Εκτός σύνδεσης":"Online • Εισερχόμενη πρόσβαση κλειστή";
