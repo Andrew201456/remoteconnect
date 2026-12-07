@@ -190,7 +190,7 @@ internal sealed class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        ClientSize=new Size(780,490);MinimumSize=new Size(450,520);
+        ClientSize=new Size(780,490);MinimumSize=new Size(450,550);
         var layout=new TableLayoutPanel{
             Name="MainContent",AutoScroll=true,Dock=DockStyle.Fill,Padding=HomeInsets,Margin=Padding.Empty,
             ColumnCount=1,RowCount=3
@@ -209,8 +209,9 @@ internal sealed class RemoteForm : Form
         home.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         homePanel=home;
         layout.Controls.Add(home,0,0);
-        home.Controls.Add(CreateHomeHeading(),0,0);
-        home.Controls.Add(CreateHomeWorkspace(),0,1);
+        var heading=CreateHomeHeading();
+        home.Controls.Add(heading,0,0);
+        home.Controls.Add(CreateHomeWorkspace(heading),0,1);
         layout.Controls.Add(remoteBar,0,1);
 
         foreach(var entry in new[]{"Προσαρμογή","100%","Κάλυψη"}.Select((name,index)=>(name,index))){
@@ -355,21 +356,28 @@ internal sealed class RemoteForm : Form
         return heading;
     }
 
-    TableLayoutPanel CreateHomeWorkspace()
+    TableLayoutPanel CreateHomeWorkspace(Control heading)
     {
         var connection=CreateConnectionPanel();
         var device=CreateDevicePanel();
         var deviceTitle=device.Controls.OfType<Label>().Single(label=>label.Name=="DeviceHeading");
         var connectionTitle=connection.Controls.OfType<Label>().Single(label=>label.Name=="ConnectionHeading");
+        var deviceRule=device.GetControlFromPosition(0,2)!;
+        var profile=connection.GetControlFromPosition(0,5)!;
 
         void ApplyDensity(bool wide)
         {
+            heading.Margin=new Padding(0,0,0,wide?18:9);
             deviceTitle.Visible=wide;
-            device.Padding=wide?new Padding(18,15,18,16):new Padding(14,10,14,10);
-            connection.Padding=wide?new Padding(19,15,19,16):new Padding(14,12,14,12);
-            connectionTitle.Margin=new Padding(0,0,0,wide?13:7);
-            foreach(var field in connection.Controls.OfType<Surface>())
-                field.Margin=new Padding(0,0,0,wide?13:9);
+            device.Padding=wide?new Padding(18,15,18,16):new Padding(14,6,14,6);
+            deviceRule.Margin=wide?new Padding(0,11,0,6):new Padding(0,5,0,3);
+            connection.Padding=wide?new Padding(19,15,19,16):new Padding(14,9,14,9);
+            connectionTitle.Margin=new Padding(0,0,0,wide?13:6);
+            profile.Margin=new Padding(0,0,0,wide?10:7);
+            foreach(var field in connection.Controls.OfType<Surface>()){
+                field.Margin=new Padding(0,0,0,wide?13:6);
+                field.Padding=wide?new Padding(13,10,13,10):new Padding(13,7,13,7);
+            }
         }
         var workspace=new TableLayoutPanel{
             Name="HomeWorkspace",Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
@@ -378,7 +386,7 @@ internal sealed class RemoteForm : Form
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         workspace.Controls.Add(device,0,0);
         workspace.Controls.Add(connection,0,1);
-        device.Margin=new Padding(0,0,0,12);
+        device.Margin=new Padding(0,0,0,8);
         ApplyDensity(false);
 
         void Arrange()
@@ -404,7 +412,7 @@ internal sealed class RemoteForm : Form
                 workspace.ColumnCount=1;
                 workspace.ColumnStyles.Clear();
                 workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-                device.Margin=new Padding(0,0,0,12);
+                device.Margin=new Padding(0,0,0,8);
                 connection.Margin=Padding.Empty;
             }
             ApplyDensity(wide);

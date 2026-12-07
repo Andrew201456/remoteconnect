@@ -422,13 +422,17 @@ foreach(int width in new[]{780,460,740}){
         &&content.Bottom<=footer.Top&&updateButton.Text=="Έλεγχος για ενημερώσεις",
         "download progress remains fully visible in the compact updater footer");
 
-    if(width==460&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
-        form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
-        using var buffer=new MemoryStream();
-        preview.Save(buffer,ImageFormat.Png);
-        string encoded=Convert.ToBase64String(buffer.ToArray());
-        for(int i=0;i<encoded.Length;i+=1_000)
-            Console.WriteLine("UI_UPDATE_PREVIEW_PNG "+encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
+    if(width==460){
+        var connectionBounds=new Rectangle(content.PointToClient(connectionForm.PointToScreen(Point.Empty)),connectionForm.Size);
+        Check(content.ClientRectangle.Contains(connectionBounds),"compact connection card remains fully visible during an update");
+        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+            form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
+            using var buffer=new MemoryStream();
+            preview.Save(buffer,ImageFormat.Png);
+            string encoded=Convert.ToBase64String(buffer.ToArray());
+            for(int i=0;i<encoded.Length;i+=1_000)
+                Console.WriteLine("UI_UPDATE_PREVIEW_PNG "+encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
+        }
     }
     form.SetUpdateProgress(null);
     updateButton.Enabled=true;
