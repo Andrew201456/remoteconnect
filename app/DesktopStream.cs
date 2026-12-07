@@ -108,21 +108,22 @@ internal static class DesktopStream
             using var capture=new FastCapture();
             long lastFrame=0,lastCapture=0,lastLog=0,lastKeyframe=0,lastAdapt=Environment.TickCount64;
             int adaptive=1,cost=0,previousMode=initialMode;
-            Task? outgoing=null;
+            Task? outgoing=null,cursorOutgoing=null;
             int sentEpoch=-1;
             int lastCursor=-1,lastCursorEpoch=-1;
             long lastCursorPoll=0;
             StreamTrace.Write("v3 background host started");
             while(!token.IsCancellationRequested){
                 if(outgoing is {IsCompleted:true}){await outgoing.ConfigureAwait(false);outgoing=null;}
+                if(cursorOutgoing is {IsCompleted:true}){await cursorOutgoing.ConfigureAwait(false);cursorOutgoing=null;}
                 long now=Environment.TickCount64;
                 if(flow.Expired(now))throw new IOException("Δεν επιβεβαιώνονται τα frames.");
-                if(s.CursorSync&&now-lastCursorPoll>=25){
+                if(s.CursorSync&&cursorOutgoing==null&&now-lastCursorPoll>=25){
                     lastCursorPoll=now;var cursorSelection=Volatile.Read(ref selection);
                     int kind=RemoteCursor.ReadKind();
                     if(kind!=lastCursor||cursorSelection.Epoch!=lastCursorEpoch){
                         lastCursor=kind;lastCursorEpoch=cursorSelection.Epoch;
-                        await s.SendAsync(new Packet("cursor",CursorKind:kind,MonitorEpoch:cursorSelection.Epoch)).ConfigureAwait(false);
+                        cursorOutgoing=s.SendAsync(new Packet("cursor",CursorKind:kind,MonitorEpoch:cursorSelection.Epoch));
                     }
                 }
                 int selected=Volatile.Read(ref mode);
@@ -139,7 +140,7 @@ internal static class DesktopStream
                 lastCapture=now;
                 var current=Volatile.Read(ref selection);
                 bool switched=current.Epoch!=sentEpoch;
-                bool keyframe=switched||lastFrame==0||now-lastKeyframe>=2000;
+                bool keyframe=switched||lastFrame==0||now-lastKeyframe>=5000;
                 var frames=capture.Capture(displays[current.Index],profile,s.StreamV4,true,keyframe||(!s.StreamV4&&StreamProfile.NeedsRefresh(now,lastFrame)));
                 cost=(int)Math.Min(500,Environment.TickCount64-now);
                 if(frames==null){await Task.Delay(5,token).ConfigureAwait(false);continue;}
@@ -157,6 +158,7 @@ internal static class DesktopStream
                 outgoing=Transmit(frames,size,cost,lastFrame,log,switched,current);
             }
             if(outgoing!=null)await outgoing.ConfigureAwait(false);
+            if(cursorOutgoing!=null)await cursorOutgoing.ConfigureAwait(false);
             async Task Transmit(List<CapturedFrame> frames,int size,int captureMs,long started,bool log,bool switched,MonitorSelection current){
                 if(switched&&s.MultiMonitor)await s.SendAsync(new Packet("monitorChanged",Monitor:current.Index,MonitorEpoch:current.Epoch)).ConfigureAwait(false);
                 for(int i=0;i<frames.Count;i++)

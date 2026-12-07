@@ -77,6 +77,22 @@ internal sealed class DeviceDirectory
             if(!response.IsSuccessStatusCode)StreamTrace.Write("relay auth credit status="+(int)response.StatusCode);
         }catch(Exception){/* Older relays and temporary failures must not interrupt an approved session. */}
     }
+    // The failed upgrade status is sometimes unavailable on a disposed ClientWebSocket.
+    // Prefer structured status, using the .NET upgrade exception only as a last resort.
+    internal static HttpStatusCode RelayStatus(Exception ex,HttpStatusCode socketStatus)
+    {
+        if((int)socketStatus>=400&&(int)socketStatus<=599)return socketStatus;
+        for(Exception? e=ex;e!=null;e=e.InnerException){
+            if(e is HttpRequestException {StatusCode: { } http}&&(int)http>=400&&(int)http<=599)return http;
+            if(e.Message.Contains("'101'",StringComparison.Ordinal)){
+                foreach(int value in new[]{409,429,502,503,504})
+                    if(e.Message.Contains($"'{value}'",StringComparison.Ordinal))return (HttpStatusCode)value;
+            }
+        }
+        return 0;
+    }
+    internal static bool RetryableStatus(HttpStatusCode code)=>code is HttpStatusCode.Conflict or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
+    internal static int RetryDelay(int attempt)=>Math.Min(3000,500*(1<<Math.Clamp(attempt,0,3)));
     public static bool ValidId(string? id) => id is { Length: 9 } && id[0] != '0' && id.All(c=>c >= '0' && c <= '9');
     public static string Format(string id) => ValidId(id) ? id[..3]+" "+id[3..6]+" "+id[6..] : id;
 }

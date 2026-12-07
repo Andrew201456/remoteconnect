@@ -12,6 +12,10 @@ Check(RemoteForm.PointerButton(MouseButtons.XButton1)==4&&RemoteForm.PointerButt
 Check(RemoteForm.MouseButtonEvent(4,false)==(0x0080u,1)&&RemoteForm.MouseButtonEvent(4,true)==(0x0100u,1),"back button press and release");
 Check(RemoteForm.MouseButtonEvent(5,false)==(0x0080u,2)&&RemoteForm.MouseButtonEvent(5,true)==(0x0100u,2),"forward button press and release");
 Check(RemoteForm.MouseButtonEvent(1,false)==(2u,0)&&RemoteForm.MouseButtonEvent(1,true)==(4u,0),"left button unchanged");
+Check(DeviceDirectory.RelayStatus(new Exception("The server returned status code '409' when status code '101' was expected."),0)==System.Net.HttpStatusCode.Conflict,"failed upgrade status fallback");
+Check(DeviceDirectory.RelayStatus(new HttpRequestException("rate limited",null,System.Net.HttpStatusCode.TooManyRequests),0)==System.Net.HttpStatusCode.TooManyRequests,"structured rate limit status");
+Check(!DeviceDirectory.RetryableStatus(System.Net.HttpStatusCode.TooManyRequests)&&DeviceDirectory.RetryableStatus(System.Net.HttpStatusCode.Conflict),"retry conflict but respect rate limits");
+Check(DeviceDirectory.RetryDelay(0)==500&&DeviceDirectory.RetryDelay(10)==3000,"bounded reconnect backoff");
 const int w=641,h=359;
 var old=new byte[w*h*4];var next=new byte[old.Length];
 Check(FastCapture.Changes(next,old,w,h,true,true).Count==0,"idle skips encoding");

@@ -35,8 +35,14 @@ test('signed direct routing, persistent IDs, replay rejection, exclusivity and r
  const req=await a.request(path+'host',a.id);
  assert.equal((await dir.fetch(req)).status,101);
  assert.equal((await dir.fetch(req)).status,429);
+ const idle=sockets.host;
+ assert.equal(await call(a,'host'),101);
+ assert.equal(idle.readyState,3);
+ await room.webSocketClose(idle);
+ assert.equal(sockets.host.readyState,1);
  assert.equal(await call(a,'viewer'),403);
  assert.equal(await call(b,'viewer'),101);
+ assert.equal(await call(a,'host'),409);
  assert.equal(await call(b,'viewer'),409);
  assert.deepEqual(sockets.host.messages,['paired:'+b.id]);
  assert.deepEqual(sockets.viewer.messages,['paired:'+a.id]);

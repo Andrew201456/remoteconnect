@@ -23,4 +23,4 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify live relay version
-        run: curl --fail --silent --show-error --retry 5 --retry-delay 3 https://remoteconnect.asmylonas8.workers.dev/health | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const j=JSON.parse(s);if(!j.ok||j.version<6)process.exit(1);console.log(j)})'
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 3 https://remoteconnect.asmylonas8.workers.dev/health | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const j=JSON.parse(s);if(!j.ok||j.version<7)process.exit(1);console.log(j)})'

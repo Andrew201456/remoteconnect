@@ -16,7 +16,7 @@ async function verify(req, key) {
 export default {
   async fetch(req,env) {
     const path=new URL(req.url).pathname;
-    if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:6,ok:true});
+    if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:7,ok:true});
     if(!path.startsWith("/v2/")) return fail(404);
     return env.DIRECTORY.get(env.DIRECTORY.idFromName("private-v2")).fetch(req);
   }
@@ -98,7 +98,23 @@ export class Room extends DurableObject {
     const path=new URL(req.url).pathname;
     if(req.method==="POST"&&path.includes("/authenticated/"))return this.creditAuthenticated(req,path.split("/").pop());
     const role=path.split("/").pop();
-    const host=this.live("host")[0], viewer=this.live("viewer")[0];
+    let host=this.live("host")[0], viewer=this.live("viewer")[0];
+    // Repair orphaned pairs, but never evict a live matched session.
+    // The directory authenticates the host's signature before this code.
+    if(host&&viewer&&host.deserializeAttachment()?.pair!==viewer.deserializeAttachment()?.pair)
+      return fail(409);
+    if(role==="host"&&!viewer&&host){
+      // A freshly authenticated listener can supersede an idle listener with
+      // the same device identity. A delayed close cannot affect the new pair.
+      host.serializeAttachment({pair:null});
+      try{host.close(1000,"Listener replaced");}catch{}
+      host=null;
+    }
+    if(role==="host"&&!host&&viewer){
+      viewer.serializeAttachment({pair:null});
+      try{viewer.close(1000,"Host disconnected");}catch{}
+      viewer=null;
+    }
     if(role==="host"?host||viewer:!host||viewer) return fail(409);
     const attemptId=crypto.randomUUID();
     if(role==="viewer"){

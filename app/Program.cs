@@ -87,6 +87,7 @@ internal sealed class RemoteForm : Form
     bool accepted, capturing, moving, busy, listening, paused, closing;
     long nextListenAt,nextJoinAt;
     int hostFailures;
+    Task disconnecting=Task.CompletedTask;
     MouseEventArgs? latestMove;
     Task keyboardSend=Task.CompletedTask;
     Size homeSize;
@@ -420,7 +421,7 @@ internal sealed class RemoteForm : Form
     }
     async Task ListenAsync()
     {
-        if(closing||paused||busy||session!=null||directory.Id==null||!Configured||Environment.TickCount64<nextListenAt)return;
+        if(closing||paused||busy||session!=null||directory.Id==null||!Configured||!disconnecting.IsCompleted||Environment.TickCount64<nextListenAt)return;
         await StartAsync(true,localPassword,directory.Id);
     }
     async Task StartAsync(bool asHost,string password,string hostId)
@@ -430,17 +431,23 @@ internal sealed class RemoteForm : Form
         try {
             if(directory.Id==null||(asHost&&!Configured))return;
             bounds=Screen.PrimaryScreen?.Bounds??throw new Exception("No display.");
+            var previousClose=disconnecting;
             for(int attempt=0;;attempt++){
                 current=new Session("direct/"+hostId,asHost);
                 session=current;accepted=false;listening=asHost;UpdateButtons();
                 status.Text=asHost?"Ενεργοποίηση πρόσβασης…":"Σύνδεση…";
                 try{
+                    await previousClose.WaitAsync(current.Token);
                     using var deadline=CancellationTokenSource.CreateLinkedTokenSource(current.Token);
                     deadline.CancelAfter(TimeSpan.FromSeconds(15));await directory.ConnectAsync(current,hostId,deadline.Token);
                     break;
-                }catch(WebSocketException) when(session==current && attempt<3 &&
-                    current.Socket.HttpStatusCode is System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.BadGateway or System.Net.HttpStatusCode.ServiceUnavailable){
-                    await Task.Delay(700*(attempt+1),current.Token);
+                }catch(Exception ex) when(session==current && !current.Token.IsCancellationRequested && attempt<5 &&
+                    DeviceDirectory.RetryableStatus(DeviceDirectory.RelayStatus(ex,current.Socket.HttpStatusCode))){
+                    var code=DeviceDirectory.RelayStatus(ex,current.Socket.HttpStatusCode);
+                    status.Text=code==System.Net.HttpStatusCode.Conflict
+                        ? $"Αναμονή διαθεσιμότητας PC… ({attempt+1}/5)"
+                        : $"Επανασύνδεση στον server… ({attempt+1}/5)";
+                    await Task.Delay(DeviceDirectory.RetryDelay(attempt),current.Token);
                     if(session!=current)return;
                     current.Dispose();
                 }
@@ -452,8 +459,8 @@ internal sealed class RemoteForm : Form
             if(session==current)End(!asHost&&!accepted?"Δεν έγινε σύνδεση. Έλεγξε τον κωδικό.":"Η σύνδεση τερματίστηκε.");
         } catch(Exception ex) {
             if(session!=current)return;
-            bool limited=current?.Socket.HttpStatusCode==System.Net.HttpStatusCode.TooManyRequests||
-                ex is HttpRequestException {StatusCode:System.Net.HttpStatusCode.TooManyRequests};
+            var code=DeviceDirectory.RelayStatus(ex,current?.Socket.HttpStatusCode??0);
+            bool limited=code==System.Net.HttpStatusCode.TooManyRequests;
             if(limited){
                 // Stop automatic retries during server rate limiting, including old servers without Retry-After.
                 int seconds=300;
@@ -464,7 +471,10 @@ internal sealed class RemoteForm : Form
                 End($"Προσωρινός περιορισμός server · {seconds}s");
             }else{
                 if(asHost){hostFailures=Math.Min(hostFailures+1,6);nextListenAt=Environment.TickCount64+Math.Min(60000,2000*(1<<hostFailures));}
-                End(!asHost&&ex is WebSocketException?"Το PC δεν είναι διαθέσιμο. Έλεγξε το ID ή δοκίμασε αργότερα."
+                StreamTrace.Write($"connection {(asHost?"host":"viewer")} failed status={(int)code} {ex.GetType().Name}");
+                End(code==System.Net.HttpStatusCode.Conflict
+                    ? (asHost?"Αναμονή λήξης παλιάς σύνδεσης…":"Το άλλο PC είναι απασχολημένο ή δεν είναι ακόμη διαθέσιμο.")
+                    :!asHost&&ex is WebSocketException?"Το PC δεν είναι διαθέσιμο. Έλεγξε το ID ή δοκίμασε αργότερα."
                     :ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message);
             }
         }
@@ -721,7 +731,7 @@ internal sealed class RemoteForm : Form
         long age=now-lastReceivedAt;
         double fps=receivedFrames*1000.0/elapsed;
         receivedFrames=0;lastStatsAt=now;
-        if(age>3500) { status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s"; StreamTrace.Write($"viewer no frame for {age}ms"); }
+        if(age>(session?.StreamV4==true?7500:3500)) { status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s"; StreamTrace.Write($"viewer no frame for {age}ms"); }
         else if(screen.Image is Image image) {
             status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · {lastImageBytes/1024} KB";
             StreamTrace.Write($"viewer {image.Width}x{image.Height} fps={fps:F1} age={age}ms bytes={lastImageBytes}");
@@ -1007,7 +1017,7 @@ internal sealed class RemoteForm : Form
         keyboardSend=Task.CompletedTask; capturing=false;
         SetMonitorButtons([]);displayedCursor=-1;screen.Cursor=Cursors.Default;
         lock(inputGate){inputSession=null;ReleaseInput();}
-        if(s!=null)_=s.CloseGracefullyAsync();
+        if(s!=null)disconnecting=Task.WhenAll(disconnecting,s.CloseGracefullyAsync());
         latestDesktop?.Dispose(); latestDesktop=null;
         HideAccessNotice(); pendingFrames = 0; frameSentAt.Clear();
         var capture = fastCapture; fastCapture = null;
@@ -1024,7 +1034,8 @@ internal sealed class RemoteForm : Form
 
     async Task ReconnectListenerAsync()
     {
-        await Task.Delay(750);
+        await disconnecting;
+        await Task.Delay(250);
         if(!closing&&!paused&&!busy&&session==null)await ListenAsync();
     }
 

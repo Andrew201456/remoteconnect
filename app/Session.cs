@@ -64,6 +64,8 @@ internal sealed class Session : IDisposable
         Room = room;
         Token = cancel.Token;
         Socket.Options.CollectHttpResponseDetails=true;
+        Socket.Options.KeepAliveInterval=TimeSpan.FromSeconds(20);
+        Socket.Options.KeepAliveTimeout=TimeSpan.FromSeconds(15);
     }
     public byte[] Transcript(bool signerIsHost, string ownPublicKey)
     {
@@ -153,16 +155,19 @@ internal sealed class Session : IDisposable
     public async Task<(WebSocketMessageType Type, byte[] Data)?> ReceiveAsync()
     {
         var buffer = readBuffer;
-        using var ms = new MemoryStream();
-        WebSocketReceiveResult result;
-        do
-        {
-            result = await Socket.ReceiveAsync(new ArraySegment<byte>(buffer), Token).ConfigureAwait(false);
-            if (result.MessageType == WebSocketMessageType.Close) return null;
-            ms.Write(buffer, 0, result.Count);
-            if (ms.Length > 524288) throw new InvalidDataException("Packet too large.");
-        } while (!result.EndOfMessage);
-        return (result.MessageType, ms.ToArray());
+        var result=await Socket.ReceiveAsync(new ArraySegment<byte>(buffer),Token).ConfigureAwait(false);
+        if(result.MessageType==WebSocketMessageType.Close)return null;
+        // Small input, cursor and ACK packets do not need a MemoryStream allocation.
+        if(result.EndOfMessage)return (result.MessageType,buffer.AsSpan(0,result.Count).ToArray());
+        using var ms=new MemoryStream(Math.Min(524288,Math.Max(65536,result.Count*2)));
+        ms.Write(buffer,0,result.Count);
+        do{
+            result=await Socket.ReceiveAsync(new ArraySegment<byte>(buffer),Token).ConfigureAwait(false);
+            if(result.MessageType==WebSocketMessageType.Close)return null;
+            if(ms.Length+result.Count>524288)throw new InvalidDataException("Packet too large.");
+            ms.Write(buffer,0,result.Count);
+        }while(!result.EndOfMessage);
+        return (result.MessageType,ms.ToArray());
     }
     public Packet Open(byte[] b) => JsonSerializer.Deserialize<Packet>(OpenPayload(b)) ?? throw new InvalidDataException();
     public byte[] OpenPayload(byte[] b)
