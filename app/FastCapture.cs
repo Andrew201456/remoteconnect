@@ -60,7 +60,19 @@ internal sealed class FastCapture : IDisposable
             var frames=new List<CapturedFrame>(regions.Count);
             int dirtyArea=regions.Sum(r=>r.Width*r.Height);
             if(lastQuality!=profile.Quality)previousFullQuality=previousFullBytes=previousFullBudget=0;
-            foreach(var region in regions){
+            if(ParallelRegions(regions.Count,dirtyArea,Environment.ProcessorCount)){
+                // Clone on the capture thread; independent bitmaps can be encoded
+                // concurrently without sharing a GDI+ image or changing frame order.
+                var crops=new Bitmap?[regions.Count];var encoded=new CapturedFrame[regions.Count];
+                try{
+                    for(int i=0;i<regions.Count;i++)crops[i]=captured.Clone(regions[i],PixelFormat.Format32bppRgb);
+                    Parallel.For(0,regions.Count,new ParallelOptions{MaxDegreeOfParallelism=2},i=>{
+                        var r=regions[i];int budget=modern?RegionBudget(profile.ByteBudget,r.Width*r.Height,dirtyArea):0;
+                        encoded[i]=new CapturedFrame(Encode(crops[i]!,profile.Quality,modern,budget),r,false);
+                    });
+                    frames.AddRange(encoded);
+                }finally{foreach(var crop in crops)crop?.Dispose();}
+            }else foreach(var region in regions){
                 bool full=region.Width==w && region.Height==h;
                 using var crop=full?null:captured.Clone(region,PixelFormat.Format32bppRgb);
                 int budget=modern?RegionBudget(profile.ByteBudget,region.Width*region.Height,dirtyArea):0;
@@ -153,6 +165,7 @@ internal sealed class FastCapture : IDisposable
 
     // Allocate the batch budget by dirty area, with room for JPEG headers and
     // crisp small text patches. Large partial frames are no longer unbounded.
+    internal static bool ParallelRegions(int count,int area,int processors)=>count>=2&&area>=180000&&processors>=4;
     internal static int RegionBudget(int budget,int area,int totalArea)=>
         Math.Max(12000,(int)((long)budget*area/Math.Max(1,totalArea)));
 

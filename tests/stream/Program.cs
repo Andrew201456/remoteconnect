@@ -27,6 +27,11 @@ using(var buffer=new NativeDesktopBuffer(64,48)){
     using var decoded=Image.FromStream(jpegStream);
     Check(decoded.Width==64&&decoded.Height==48,"native DIB JPEG encoding");
 }
+Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),0)==new Rectangle(0,119,1000,562),"fit geometry");
+Check(ViewerBox.ImageBounds(new Size(1920,1080),new Size(1920,1080),1)==new Rectangle(0,0,1920,1080),"native image geometry");
+Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),2)==new Rectangle(0,0,1000,800),"stretch geometry");
+Check(ViewerBox.RemotePoint(new Point(500,400),new Rectangle(0,0,1000,800))==new Point(5000,5000),"stretch pointer coordinates");
+Check(FastCapture.ParallelRegions(3,200000,4)&&!FastCapture.ParallelRegions(1,200000,4)&&!FastCapture.ParallelRegions(3,10000,4),"bounded parallel patch encoding");
 const int w=641,h=359;
 var old=new byte[w*h*4];var next=new byte[old.Length];
 Check(FastCapture.Changes(next,old,w,h,true,true).Count==0,"idle skips encoding");

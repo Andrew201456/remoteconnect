@@ -36,6 +36,7 @@ internal sealed class DesktopFrameWindow
     long delay;
     internal bool CanCapture {get{lock(gate)return queue.Count<4&&bytes<420000&&(delay<220||queue.Count<2);}}
     internal int Pending {get{lock(gate)return queue.Count;}}
+    internal bool CanPrepare(bool sending)=>!sending||Delay<120;
     internal long Delay {get{lock(gate)return delay;}}
     internal void Add(long at,int size)
     {
@@ -135,7 +136,7 @@ internal static class DesktopStream
                 }
                 var profile=StreamProfile.SelectV3(selected,adaptive);
                 profile=profile with {ByteBudget=profile.CongestionBudget(flow.Delay)};
-                if(!flow.CanCapture||now-lastCapture<Math.Max(profile.Interval,cost+2)){
+                if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})||now-lastCapture<profile.Interval){
                     await Task.Delay(5,token).ConfigureAwait(false);continue;
                 }
                 lastCapture=now;

@@ -39,15 +39,26 @@ internal sealed class ViewerBox : PictureBox
             ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         TabStop = true;
     }
+    internal int ViewMode {get;set;}
+    internal static Rectangle ImageBounds(Size client,Size image,int mode)
+    {
+        if(client.Width<1||client.Height<1||image.Width<1||image.Height<1)return Rectangle.Empty;
+        if(mode==2)return new Rectangle(Point.Empty,client);
+        double scale=mode==1?1:Math.Min(client.Width/(double)image.Width,client.Height/(double)image.Height);
+        int w=Math.Max(1,(int)Math.Round(image.Width*scale)),h=Math.Max(1,(int)Math.Round(image.Height*scale));
+        return new Rectangle((client.Width-w)/2,(client.Height-h)/2,w,h);
+    }
+    internal static Point RemotePoint(Point point,Rectangle image)=>new(
+        (int)Math.Clamp((point.X-image.X)/(double)Math.Max(1,image.Width)*10000,0,10000),
+        (int)Math.Clamp((point.Y-image.Y)/(double)Math.Max(1,image.Height)*10000,0,10000));
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Image is not Image image || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
-        double scale = Math.Min(ClientSize.Width / (double)image.Width, ClientSize.Height / (double)image.Height);
-        int w = Math.Max(1, (int)Math.Round(image.Width * scale)), h = Math.Max(1, (int)Math.Round(image.Height * scale));
-        int x = (ClientSize.Width - w) / 2, y = (ClientSize.Height - h) / 2;
+        var rect=ImageBounds(ClientSize,image.Size,ViewMode);
+        int x=rect.X,y=rect.Y,w=rect.Width,h=rect.Height;
         if (w == image.Width && h == image.Height) e.Graphics.DrawImageUnscaled(image, x, y);
         else {
-            e.Graphics.InterpolationMode = scale < 1 ? InterpolationMode.HighQualityBilinear : InterpolationMode.Bilinear;
+            e.Graphics.InterpolationMode = InterpolationMode.Bilinear;
             e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
             e.Graphics.DrawImage(image, new Rectangle(x,y,w,h), 0,0,image.Width,image.Height,GraphicsUnit.Pixel);
         }
@@ -108,7 +119,16 @@ internal sealed class RemoteForm : Form
     long lastAdaptAt,queuedBytes;
     readonly Queue<int> frameSizes=new();
     readonly ComboBox quality=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=165,AccessibleName="Ποιότητα εικόνας"};
-    readonly FlowLayoutPanel monitorBar=new(){AutoSize=true,WrapContents=false,Margin=new Padding(5,0,5,0),Visible=false};
+    readonly FlowLayoutPanel monitorBar=new(){AutoSize=true,WrapContents=true,Margin=new Padding(0,0,4,0),Visible=false};
+    readonly FlowLayoutPanel remoteBar=new(){Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty,Padding=new Padding(8,5,8,5),BackColor=Theme.Card,Visible=false};
+    readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Color.FromArgb(8,15,26),Margin=Padding.Empty};
+    readonly Label peerLabel=new(){AutoSize=true,Margin=new Padding(3,10,8,0),ForeColor=Color.White};
+    readonly Label remoteStats=new(){AutoSize=false,Size=new Size(220,32),TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Light,Margin=new Padding(4,2,0,0)};
+    readonly ComboBox remoteQuality=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=148,AccessibleName="Ποιότητα απομακρυσμένης εικόνας"};
+    readonly ComboBox viewMode=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=195,AccessibleName="Μέγεθος προβολής"};
+    readonly ComboBox monitorSelect=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=200,AccessibleName="Επιλογή οθόνης",Visible=false};
+    readonly ActionButton remoteStop=new(){Text="× Αποσύνδεση",AutoSize=true,BackColor=Color.FromArgb(182,46,57)};
+    bool syncingControls;
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];
     int requestedMonitor,requestedMonitorEpoch,presentedMonitorEpoch=-1;
@@ -181,13 +201,16 @@ internal sealed class RemoteForm : Form
         connect.Controls.Add(join,0,3);home.Controls.Add(connect,0,2);
         var bottom=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true,Margin=new Padding(0,6,0,0)};
         stop.BackColor=Color.FromArgb(151,47,61);
-        foreach(var b in new[]{stop,resume,retry,fullscreenButton})bottom.Controls.Add(b);
+        foreach(var b in new[]{stop,resume,retry})bottom.Controls.Add(b);
         quality.FlatStyle=FlatStyle.Flat;quality.BackColor=Theme.Card;quality.ForeColor=Color.White;
         quality.Items.AddRange(Modes);
         int savedMode=0;
         try{if(Registry.GetValue(RegistryPath,"Quality",0) is int q && q is >=0 and <=3)savedMode=q;}catch{}
         quality.SelectedIndex=savedMode;
         quality.SelectedIndexChanged+=async (_,_)=>{
+            if(remoteQuality.SelectedIndex!=quality.SelectedIndex){
+                syncingControls=true;remoteQuality.SelectedIndex=quality.SelectedIndex;syncingControls=false;
+            }
             try{Registry.SetValue(RegistryPath,"Quality",quality.SelectedIndex,RegistryValueKind.DWord);}catch{}
             if(CanControl && session?.StreamV2==true){
                 await SafeSend(new Packet("quality",Quality:quality.SelectedIndex));
@@ -196,11 +219,25 @@ internal sealed class RemoteForm : Form
         };
         bottom.Controls.Add(Theme.Caption("Ποιότητα"));
         bottom.Controls.Add(quality);
-        bottom.Controls.Add(monitorBar);
         status.ForeColor=Theme.Muted;status.Margin=new Padding(8,4,3,3);
         status.TextChanged+=(_,_)=>status.ForeColor=status.Text.StartsWith("Online")?Color.FromArgb(95,224,178):Theme.Muted;
-        bottom.Controls.Add(status);sessionBar=bottom;layout.Controls.Add(bottom,0,1);
-        layout.Controls.Add(screen,0,2);
+        bottom.Controls.Add(status);sessionBar=bottom;
+        var barHost=new Panel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,Margin=Padding.Empty};
+        barHost.Controls.Add(bottom);barHost.Controls.Add(remoteBar);layout.Controls.Add(barHost,0,1);
+        foreach(var combo in new[]{remoteQuality,viewMode,monitorSelect}){
+            combo.FlatStyle=FlatStyle.Flat;combo.BackColor=Theme.Field;combo.ForeColor=Color.White;combo.Margin=new Padding(3,7,3,3);
+        }
+        remoteQuality.Items.AddRange(Modes);remoteQuality.SelectedIndex=savedMode;
+        remoteQuality.SelectedIndexChanged+=(_,_)=>{if(!syncingControls&&remoteQuality.SelectedIndex>=0)quality.SelectedIndex=remoteQuality.SelectedIndex;};
+        viewMode.Items.AddRange(new object[]{"Προσαρμογή στο παράθυρο","100% εικόνας","Πλήρης κάλυψη"});
+        viewMode.SelectedIndex=0;
+        viewMode.SelectedIndexChanged+=(_,_)=>{ConfigureViewport();if(CanControl)screen.Focus();};
+        monitorSelect.SelectedIndexChanged+=async (_,_)=>{if(!syncingControls&&monitorSelect.SelectedIndex>=0)await SelectMonitorAsync(monitorSelect.SelectedIndex);};
+        remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
+        status.TextChanged+=(_,_)=>remoteStats.Text=status.Text;
+        foreach(Control control in new Control[]{peerLabel,monitorSelect,monitorBar,viewMode,remoteQuality,fullscreenButton,remoteStop,remoteStats})remoteBar.Controls.Add(control);
+        viewport.Controls.Add(screen);layout.Controls.Add(viewport,0,2);
+        viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
         update.BackColor=Theme.Night;update.Padding=new Padding(1,3,1,3);
         updates.Controls.Add(update);
         updates.Controls.Add(new Label{Text="v"+Updater.Current.ToString(3),AutoSize=true,ForeColor=Theme.Muted,Margin=new Padding(5,11,0,0)});
@@ -238,7 +275,7 @@ internal sealed class RemoteForm : Form
                 while(CanControl && latestMove is MouseEventArgs next){
                     latestMove=null;
                     await Pointer(next,"move");
-                    await Task.Delay(5);
+                    await Task.Yield();
                 }
             }finally{moving=false;}
         };
@@ -318,6 +355,7 @@ internal sealed class RemoteForm : Form
         quality.Enabled=idle||(CanControl&&session?.StreamV2==true);
         stop.Visible=session!=null&&!listening;
         fullscreenButton.Visible=CanControl;
+        remoteQuality.Enabled=CanControl&&session?.StreamV2==true;
         resume.Visible=paused&&Configured&&session==null&&!busy;
     }
     async Task RegisterAsync()
@@ -584,7 +622,7 @@ internal sealed class RemoteForm : Form
                 if(session!=s||!accepted){decoded.Dispose();return;}
                 batchDirty=Rectangle.Empty;
                 var previous=screen.Image;screen.Image=decoded;previous?.Dispose();
-                screen.Invalidate();
+                ConfigureViewport();
                 NoteFrame(payload.Length);
                 await s.SendAsync(new Packet("frameAck"));
                 await Task.Delay(1,s.Token);
@@ -646,7 +684,8 @@ internal sealed class RemoteForm : Form
                 if (p.Type == "approved" && !accepted) {
                     accepted = true; status.Text = "Αναμονή εικόνας…";
                     lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
-                    homeSize=Size; Size = new Size(1050,760); screen.Visible = true;
+                    homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
+                    peerLabel.Text="● "+DeviceDirectory.Format(s.PeerId??hostId);viewMode.SelectedIndex=0;
                     UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
                     StartClipboard(s);
                     if(s.StreamV3) {
@@ -663,7 +702,7 @@ internal sealed class RemoteForm : Form
                     using var stream = new MemoryStream(bytes);
                     using var source = Image.FromStream(stream, false, true);
                     if (source.Width > 1280 || source.Height > 900) throw new InvalidDataException();
-                    var old = screen.Image; screen.Image = new Bitmap(source); old?.Dispose();
+                    var old = screen.Image; screen.Image = new Bitmap(source); old?.Dispose();ConfigureViewport();
                     NoteFrame(bytes.Length); await Task.Delay(1,s.Token);
                 }
                 else throw new InvalidDataException("Unexpected host packet.");
@@ -676,13 +715,17 @@ internal sealed class RemoteForm : Form
         foreach(Control item in monitorBar.Controls.Cast<Control>().ToArray()){monitorTips.SetToolTip(item,null);item.Dispose();}
         monitorBar.Controls.Clear();remoteMonitors=monitors;
         requestedMonitor=0;requestedMonitorEpoch=0;presentedMonitorEpoch=-1;
+        syncingControls=true;monitorSelect.Items.Clear();
         foreach(var monitor in monitors){
             int index=monitor.Index;
-            var button=new ActionButton{Text=(index+1).ToString(),Size=new Size(38,36),Padding=Padding.Empty,Margin=new Padding(2),Tag=index,AccessibleName=$"Οθόνη {index+1}"};
+            monitorSelect.Items.Add($"Οθόνη {index+1}{(index==0?" *":"")} · {monitor.Width}×{monitor.Height}");
+            var button=new ActionButton{Text=$"Οθόνη {index+1}{(index==0?"*":"")}",AutoSize=true,Padding=new Padding(6,3,6,3),Margin=new Padding(2),Tag=index,AccessibleName=$"Οθόνη {index+1}"};
             monitorTips.SetToolTip(button,$"Οθόνη {index+1} · {monitor.Width}×{monitor.Height}"+(index==0?" · Κύρια":""));
             button.Click+=async (_,_)=>await SelectMonitorAsync(index);
             monitorBar.Controls.Add(button);
         }
+        monitorSelect.SelectedIndex=monitors.Length>0?0:-1;syncingControls=false;
+        monitorSelect.Visible=CanControl&&monitors.Length>0;
         monitorBar.Visible=CanControl&&monitors.Length>1;RefreshMonitorButtons();
     }
     void RefreshMonitorButtons(){
@@ -693,6 +736,7 @@ internal sealed class RemoteForm : Form
     {
         if(!CanControl||session is not {MultiMonitor:true} active||index<0||index>=remoteMonitors.Length||index==requestedMonitor)return;
         requestedMonitor=index;requestedMonitorEpoch++;
+        syncingControls=true;monitorSelect.SelectedIndex=index;syncingControls=false;
         int epoch=requestedMonitorEpoch;
         latestMove=null;displayedCursor=-1;screen.Cursor=Cursors.Default;RefreshMonitorButtons();
         var previous=screen.Image;screen.Image=null;previous?.Dispose();screen.Invalidate();
@@ -712,8 +756,10 @@ internal sealed class RemoteForm : Form
         if(!CanControl || WindowState==FormWindowState.Minimized || latestDesktop?.Take() is not { } next)return;
         if(session?.MultiMonitor==true && next.Epoch!=requestedMonitorEpoch){next.Image.Dispose();return;}
         presentedMonitorEpoch=next.Epoch;
-        var previous=screen.Image; screen.Image=next.Image; previous?.Dispose();
-        screen.Invalidate(); NoteFrame(next.Bytes); PresentRemoteCursor();
+        var previous=screen.Image;bool changedSize=previous?.Size!=next.Image.Size;
+        screen.Image=next.Image;previous?.Dispose();
+        if(changedSize)ConfigureViewport();
+        NoteFrame(next.Bytes);PresentRemoteCursor();
     }
 
     void NoteFrame(int bytes)
@@ -842,15 +888,32 @@ internal sealed class RemoteForm : Form
     void ApplyViewerLayout()
     {
         if (mainLayout == null || homePanel==null || sessionBar==null || WindowState==FormWindowState.Minimized) return;
-        bool clean = CanControl && (fullscreen || WindowState == FormWindowState.Maximized);
+        bool remote=CanControl;
         mainLayout.SuspendLayout();
-        homePanel.Visible=!CanControl;
-        sessionBar.Visible=true;
-        fullscreenButton.Text=fullscreen?"Έξοδος fullscreen (F11)":"Πλήρης οθόνη (F11)";
-        mainLayout.Padding=clean?Padding.Empty:new Padding(CanControl?8:22);
-        screen.Margin = clean ? Padding.Empty : new Padding(3);
+        homePanel.Visible=!remote;
+        sessionBar.Visible=!remote;remoteBar.Visible=remote;
+        fullscreenButton.Text=fullscreen?"Έξοδος F11":"Fullscreen F11";
+        mainLayout.AutoScroll=!remote;
+        mainLayout.Padding=remote?Padding.Empty:new Padding(22);
+        screen.Margin=Padding.Empty;
         mainLayout.ResumeLayout(true);
-        fullscreenButton.Visible = CanControl;
+        fullscreenButton.Visible=remote;
+        ConfigureViewport();
+    }
+    void ConfigureViewport()
+    {
+        int mode=Math.Max(0,viewMode.SelectedIndex);
+        screen.ViewMode=mode;
+        if(mode==1&&CanControl&&screen.Image is Image image){
+            viewport.AutoScroll=true;
+            screen.Dock=DockStyle.None;
+            var size=image.Size;
+            // Do not reset the scrollbar on every frame.
+            if(screen.Size!=size)screen.Size=size;
+        }else{
+            viewport.AutoScroll=false;screen.Dock=DockStyle.Fill;
+        }
+        screen.Invalidate();
     }
     sealed class AccessNoticeForm : Form
     {
@@ -948,12 +1011,10 @@ internal sealed class RemoteForm : Form
     async Task Pointer(MouseEventArgs e, string type)
     {
         if (!CanControl || screen.Image == null || (session?.MultiMonitor==true&&presentedMonitorEpoch!=requestedMonitorEpoch)) return;
-        var im = screen.Image;
-        double scale = Math.Min(screen.ClientSize.Width / (double)im.Width, screen.ClientSize.Height / (double)im.Height);
-        if (scale <= 0) return;
-        double w = im.Width * scale, h = im.Height * scale;
-        int x = (int)Math.Clamp((e.X - (screen.ClientSize.Width - w) / 2) / w * 10000, 0, 10000);
-        int y = (int)Math.Clamp((e.Y - (screen.ClientSize.Height - h) / 2) / h * 10000, 0, 10000);
+        var imageRect=ViewerBox.ImageBounds(screen.ClientSize,screen.Image.Size,screen.ViewMode);
+        if(imageRect.IsEmpty)return;
+        var point=ViewerBox.RemotePoint(e.Location,imageRect);
+        int x=point.X,y=point.Y;
         int button = PointerButton(e.Button);
         if ((type == "down" || type == "up") && button == 0) return;
         await SafeSend(new Packet(type, X: x, Y: y, Button: button, Delta: e.Delta,MonitorEpoch:presentedMonitorEpoch));
