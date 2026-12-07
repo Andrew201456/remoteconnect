@@ -39,7 +39,8 @@ internal sealed class ViewerBox : PictureBox
             ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         TabStop = true;
     }
-    internal int ViewMode {get;set;}
+    // Runtime viewer setting; not a WinForms designer-serialized property.
+    internal int ViewMode;
     internal static Rectangle ImageBounds(Size client,Size image,int mode)
     {
         if(client.Width<1||client.Height<1||image.Width<1||image.Height<1)return Rectangle.Empty;
