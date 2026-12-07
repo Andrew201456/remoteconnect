@@ -33,7 +33,7 @@ internal sealed class DeviceDirectory
         foreach (var h in headers) request.Headers.Add(h.Key, h.Value);
         using var response = await http.SendAsync(request);
         if (response.StatusCode == HttpStatusCode.Forbidden && path == "/v2/register") return null;
-        if (!response.IsSuccessStatusCode) throw new Exception("Server rejected request: " + (int)response.StatusCode);
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException("Server rejected request: " + (int)response.StatusCode,null,response.StatusCode);
         var device = JsonSerializer.Deserialize<RegisteredDevice>(await response.Content.ReadAsStringAsync(),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         if (device == null || !ValidId(device.Id)) throw new InvalidDataException("Invalid device directory response.");
@@ -60,8 +60,22 @@ internal sealed class DeviceDirectory
     public async Task ConnectAsync(Session s, string host, CancellationToken token)
     {
         var path = "/v2/direct/" + host + "/" + (s.Host ? "host" : "viewer");
-        foreach (var h in Headers("GET",path)) s.Socket.Options.SetRequestHeader(h.Key,h.Value);
+        var headers=Headers("GET",path);
+        if(s.Host)s.ListenerNonce=headers["X-Nonce"];
+        foreach (var h in headers) s.Socket.Options.SetRequestHeader(h.Key,h.Value);
         await s.Socket.ConnectAsync(new Uri("wss://remoteconnect.asmylonas8.workers.dev" + path), token);
+    }
+    public async Task CreditAuthenticatedAsync(Session s)
+    {
+        if(!s.Host||!s.Authenticated||s.ListenerNonce==null||Id==null||s.Token.IsCancellationRequested)return;
+        string path="/v2/direct/"+Id+"/authenticated/"+s.ListenerNonce;
+        try{
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(s.Token);timeout.CancelAfter(3000);
+            using var request=new HttpRequestMessage(HttpMethod.Post,BaseUrl+path);
+            foreach(var h in Headers("POST",path))request.Headers.Add(h.Key,h.Value);
+            using var response=await http.SendAsync(request,timeout.Token).ConfigureAwait(false);
+            if(!response.IsSuccessStatusCode)StreamTrace.Write("relay auth credit status="+(int)response.StatusCode);
+        }catch(Exception){/* Older relays and temporary failures must not interrupt an approved session. */}
     }
     public static bool ValidId(string? id) => id is { Length: 9 } && id[0] != '0' && id.All(c=>c >= '0' && c <= '9');
     public static string Format(string id) => ValidId(id) ? id[..3]+" "+id[3..6]+" "+id[6..] : id;

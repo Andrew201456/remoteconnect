@@ -53,6 +53,7 @@ internal sealed class Session : IDisposable
     public string Challenge { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
     public bool Host { get; }
     public string? PeerKey, PeerChallenge, PeerId;
+    public string? ListenerNonce;
     public bool Authenticated;
     public bool BinaryFrames;
     public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync;

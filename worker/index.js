@@ -3,7 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 const enc = new TextEncoder();
 const un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const hex = b => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2,"0")).join("");
-const fail = (status=403) => new Response("Request denied", {status});
+const fail = (status=403,retry=0) => new Response("Request denied", {status,headers:retry?{"Retry-After":String(retry)}:{}});
 const goodId = s => /^[1-9][0-9]{8}$/.test(s || "");
 async function verify(req, key) {
   try {
@@ -16,7 +16,7 @@ async function verify(req, key) {
 export default {
   async fetch(req,env) {
     const path=new URL(req.url).pathname;
-    if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:5,ok:true});
+    if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:6,ok:true});
     if(!path.startsWith("/v2/")) return fail(404);
     return env.DIRECTORY.get(env.DIRECTORY.idFromName("private-v2")).fetch(req);
   }
@@ -65,11 +65,17 @@ export class Directory extends DurableObject {
       if(recent.some(x=>x[0]===nonce)||recent.length>=60) return false;
       recent.push([nonce,now]);await tx.put("requests:"+id,recent);return true;
     });
-    if(!permitted) return fail(429);
+    if(!permitted) return fail(429,125);
     const lookup=/^\/v2\/device\/([1-9]\d{8})$/.exec(path);
     if(lookup&&req.method==="GET"){
       const pub=await store.get("device:"+lookup[1]);
       return pub?Response.json({id:lookup[1],publicKey:pub}):fail(404);
+    }
+    // Only the registered host may credit an authenticated connection, bound to its exact listener nonce.
+    const authenticated=/^\/v2\/direct\/([1-9]\d{8})\/authenticated\/([a-f0-9]{32})$/.exec(path);
+    if(authenticated){
+      if(req.method!=="POST"||authenticated[1]!==id)return fail();
+      return this.env.ROOMS.get(this.env.ROOMS.idFromName("direct:"+id)).fetch(req);
     }
     // The signed caller ID, never a client-supplied peer label, identifies the viewer.
     const direct=/^\/v2\/direct\/([1-9]\d{8})\/(host|viewer)$/.exec(path);
@@ -89,33 +95,52 @@ export class Directory extends DurableObject {
 
 export class Room extends DurableObject {
   async fetch(req) {
-    const role=new URL(req.url).pathname.split("/").pop();
+    const path=new URL(req.url).pathname;
+    if(req.method==="POST"&&path.includes("/authenticated/"))return this.creditAuthenticated(req,path.split("/").pop());
+    const role=path.split("/").pop();
     const host=this.live("host")[0], viewer=this.live("viewer")[0];
     if(role==="host"?host||viewer:!host||viewer) return fail(409);
+    const attemptId=crypto.randomUUID();
     if(role==="viewer"){
       const now=Date.now();
       const allowed=await this.ctx.storage.transaction(async tx=>{
-        const key="attempts:"+req.headers.get("X-Device");
-        const attempts=((await tx.get(key))||[]).filter(t=>t>now-300000);
-        const all=((await tx.get("attempts:all"))||[]).filter(t=>t>now-300000);
+        const key="unverified:v6:"+req.headers.get("X-Device");
+        const attempts=((await tx.get(key))||[]).filter(a=>a.at>now-300000);
+        const all=((await tx.get("unverified:v6:all"))||[]).filter(a=>a.at>now-300000);
         if(attempts.length>=12||all.length>=30)return false;
-        attempts.push(now);all.push(now);await tx.put(key,attempts);await tx.put("attempts:all",all);return true;
+        const entry={id:attemptId,at:now};
+        attempts.push(entry);all.push(entry);
+        await tx.put(key,attempts);await tx.put("unverified:v6:all",all);return true;
       });
-      if(!allowed)return fail(429);
+      if(!allowed)return fail(429,300);
       // Another request or disconnect can run while the transaction awaits storage.
       if(this.live("host")[0]!==host||this.live("viewer").length)return fail(409);
     }
     const [client,server]=Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server,[role]);
-    server.serializeAttachment({pair:null});
+    server.serializeAttachment({pair:null,nonce:req.headers.get("X-Nonce")});
     if(role==="viewer"){
-      const pair=crypto.randomUUID();host.serializeAttachment({pair});server.serializeAttachment({pair});
+      const pair=attemptId,viewerId=req.headers.get("X-Device");
+      host.serializeAttachment({...host.deserializeAttachment(),pair,viewerId});server.serializeAttachment({pair});
       const path=new URL(req.url).pathname;
       const direct=path.startsWith("/v2/direct/");
       server.send(direct?"paired:"+path.split("/")[3]:"paired");
       host.send(direct?"paired:"+req.headers.get("X-Device"):"paired");
     }
     return new Response(null,{status:101,webSocket:client});
+  }
+  async creditAuthenticated(req,nonce){
+    const host=this.live("host")[0],viewer=this.live("viewer")[0];
+    const a=host?.deserializeAttachment();
+    if(!a?.pair||a.nonce!==nonce||!goodId(a.viewerId)||viewer?.deserializeAttachment()?.pair!==a.pair)return fail(409);
+    // Idempotently remove only this verified pair, not previous failed attempts.
+    await this.ctx.storage.transaction(async tx=>{
+      for(const key of ["unverified:v6:"+a.viewerId,"unverified:v6:all"]){
+        const entries=(await tx.get(key))||[];
+        await tx.put(key,entries.filter(entry=>entry.id!==a.pair));
+      }
+    });
+    return new Response(null,{status:204});
   }
   live(role){return this.ctx.getWebSockets(role).filter(s=>s.readyState===1);}
   async webSocketMessage(ws,message){

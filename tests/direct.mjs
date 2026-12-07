@@ -17,8 +17,8 @@ test('signed direct routing, persistent IDs, replay rejection, exclusivity and r
  async function device(){
   const keys=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
   const pub=Buffer.from(await crypto.subtle.exportKey('spki',keys.publicKey)).toString('base64');
-  async function request(path,id=''){
-   const method=id?'GET':'POST',time=String(Math.floor(Date.now()/1000)),nonce=crypto.randomUUID().replaceAll('-','');
+  async function request(path,id='',method=id?'GET':'POST'){
+   const time=String(Math.floor(Date.now()/1000)),nonce=crypto.randomUUID().replaceAll('-','');
    const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,Buffer.from([method,path,time,nonce].join('|')));
    return new Request('https://test'+path,{method,headers:{Upgrade:'websocket','X-Device':id,'X-Time':time,'X-Nonce':nonce,'X-Signature':Buffer.from(sig).toString('base64'),'X-Public-Key':pub}});
   }
@@ -51,8 +51,24 @@ test('signed direct routing, persistent IDs, replay rejection, exclusivity and r
  await room.webSocketClose(oldViewer);
  assert.equal(sockets.host.readyState,1);
  assert.equal(sockets.viewer.readyState,1);
- for(let i=0;i<10;i++){
+ const credit=async()=>{
+   const nonce=sockets.host.deserializeAttachment().nonce;
+   return (await dir.fetch(await a.request(path+'authenticated/'+nonce,a.id,'POST'))).status;
+ };
+ assert.equal(await credit(),204);
+ assert.equal(await credit(),204);
+ const nonce=sockets.host.deserializeAttachment().nonce;
+ assert.equal((await dir.fetch(await b.request(path+'authenticated/'+nonce,b.id,'POST'))).status,403);
+ assert.equal((await dir.fetch(await a.request(path+'authenticated/'+'0'.repeat(32),a.id,'POST'))).status,409);
+ for(let i=0;i<15;i++){
    const prev=sockets.viewer;prev.close();await room.webSocketClose(prev);
+   assert.equal(await call(a,'host'),101);
+   assert.equal(await call(b,'viewer'),101);
+   assert.equal(await credit(),204);
+ }
+ // The very first uncredited connection remains counted; successes cannot clear it.
+ for(let i=0;i<11;i++){
+   sockets.viewer.close();await room.webSocketClose(sockets.viewer);
    assert.equal(await call(a,'host'),101);
    assert.equal(await call(b,'viewer'),101);
  }

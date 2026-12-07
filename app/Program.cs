@@ -70,6 +70,8 @@ internal sealed class RemoteForm : Form
     bool minimizing;
     Session? session;
     bool accepted, capturing, moving, busy, listening, paused, closing;
+    long nextListenAt,nextJoinAt;
+    int hostFailures;
     MouseEventArgs? latestMove;
     Task keyboardSend=Task.CompletedTask;
     Size homeSize;
@@ -374,6 +376,7 @@ internal sealed class RemoteForm : Form
     async Task JoinAsync()
     {
         if(busy||(session!=null&&!listening)||directory.Id==null)return;
+        if(Environment.TickCount64<nextJoinAt){status.Text=$"Προσωρινός περιορισμός · {Math.Ceiling((nextJoinAt-Environment.TickCount64)/1000.0):F0}s";return;}
         var id=Normalize(targetId.Text);
         if(!DeviceDirectory.ValidId(id)||id==directory.Id){status.Text="Γράψε ένα έγκυρο ID άλλου PC.";return;}
         var pass=remotePassword.Text;
@@ -384,7 +387,7 @@ internal sealed class RemoteForm : Form
     }
     async Task ListenAsync()
     {
-        if(closing||paused||busy||session!=null||directory.Id==null||!Configured)return;
+        if(closing||paused||busy||session!=null||directory.Id==null||!Configured||Environment.TickCount64<nextListenAt)return;
         await StartAsync(true,localPassword,directory.Id);
     }
     async Task StartAsync(bool asHost,string password,string hostId)
@@ -410,15 +413,27 @@ internal sealed class RemoteForm : Form
                 }
             }
             if(session!=current)return;
-            if(asHost)status.Text=allowedId.Length>0?"Online • Μόνο "+DeviceDirectory.Format(allowedId):"Online";
+            if(asHost){hostFailures=0;nextListenAt=0;status.Text=allowedId.Length>0?"Online • Μόνο "+DeviceDirectory.Format(allowedId):"Online";}
             if(!asHost)_=Expire(current,TimeSpan.FromSeconds(60),true);
             await ReadLoop(current,password,hostId);
             if(session==current)End(!asHost&&!accepted?"Δεν έγινε σύνδεση. Έλεγξε τον κωδικό.":"Η σύνδεση τερματίστηκε.");
         } catch(Exception ex) {
-            if(session==current)End(current?.Socket.HttpStatusCode==System.Net.HttpStatusCode.TooManyRequests
-                ?"Πολλές συνδέσεις. Δοκίμασε ξανά σε λίγα λεπτά."
-                :!asHost&&ex is WebSocketException?"Το PC δεν είναι διαθέσιμο. Έλεγξε το ID ή δοκίμασε αργότερα."
-                :ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message);
+            if(session!=current)return;
+            bool limited=current?.Socket.HttpStatusCode==System.Net.HttpStatusCode.TooManyRequests||
+                ex is HttpRequestException {StatusCode:System.Net.HttpStatusCode.TooManyRequests};
+            if(limited){
+                // Stop automatic retries during server rate limiting, including old servers without Retry-After.
+                int seconds=300;
+                if(current?.Socket.HttpResponseHeaders is { } headers&&headers.TryGetValue("Retry-After",out var values)&&int.TryParse(values.FirstOrDefault(),out int retry))
+                    seconds=Math.Clamp(retry,5,300);
+                if(asHost)nextListenAt=Environment.TickCount64+seconds*1000L;
+                else nextJoinAt=Environment.TickCount64+seconds*1000L;
+                End($"Προσωρινός περιορισμός server · {seconds}s");
+            }else{
+                if(asHost){hostFailures=Math.Min(hostFailures+1,6);nextListenAt=Environment.TickCount64+Math.Min(60000,2000*(1<<hostFailures));}
+                End(!asHost&&ex is WebSocketException?"Το PC δεν είναι διαθέσιμο. Έλεγξε το ID ή δοκίμασε αργότερα."
+                    :ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message);
+            }
         }
     }
     async Task Expire(Session s,TimeSpan delay,bool onlyUnapproved)
@@ -691,7 +706,7 @@ internal sealed class RemoteForm : Form
         fastCapture = s.StreamV3 ? null : new FastCapture();
         ShowAccessNotice();
         await SafeSend(new Packet("approved"));
-        if(session==s)StartClipboard(s);
+        if(session==s){StartClipboard(s);_=directory.CreditAuthenticatedAsync(s);}
         if (session == s && !s.StreamV3) { lastCaptureTrace=lastAckTrace=0; StreamTrace.Write("legacy host stream started"); _=RunHostCaptureAsync(s); }
     }
 
