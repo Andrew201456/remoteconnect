@@ -249,11 +249,11 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         var items=qualityMenu.Items.OfType<ToolStripMenuItem>().ToArray();
         int current=Array.FindIndex(items,item=>item.Checked);
         Check(current>=0,"current profile is checked when the menu opens");
-        var next=items[(current+1)%items.Length];
+        var nextProfile=items[(current+1)%items.Length];
         // This uses WinForms' item click and auto-close processing.
-        next.PerformClick();
+        nextProfile.PerformClick();
         Application.DoEvents();
-        Check(!qualityMenu.Visible&&!qualityMenu.IsDisposed&&profile.Text.StartsWith(next.Text,StringComparison.Ordinal),
+        Check(!qualityMenu.Visible&&!qualityMenu.IsDisposed&&profile.Text.StartsWith(nextProfile.Text,StringComparison.Ordinal),
             "selecting a quality keeps the WinForms menu reusable");
     }
 }
