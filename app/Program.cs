@@ -168,7 +168,9 @@ internal sealed class RemoteForm : Form
 
     static string Normalize(string s) => s.Replace(" ", "").Replace("-", "").Trim();
 
-    public RemoteForm()
+    public RemoteForm():this(startServices:true) { }
+
+    internal RemoteForm(bool startServices)
     {
         directory = new DeviceDirectory(identity);
         Text = "FlameSupport";
@@ -327,7 +329,7 @@ internal sealed class RemoteForm : Form
         VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();};
         LoadSettings();
         UpdateButtons();
-        Shown += async (_,_) => { InitializeAppTray(); await RegisterAsync(); };
+        if(startServices)Shown += async (_,_) => { InitializeAppTray(); await RegisterAsync(); };
         retry.Click += async (_,_) => await RegisterAsync();
         settings.Click += (_,_) => OpenSettings();
         join.Click += async (_,_) => await JoinAsync();
@@ -337,7 +339,7 @@ internal sealed class RemoteForm : Form
         stop.Click += (_,_) => { if(session?.Host==true)paused=true; End("Η πρόσβαση διακόπηκε."); };
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
         listener.Tick += async (_,_) => await ListenAsync();
-        listener.Start();
+        if(startServices)listener.Start();
         timer.Tick += (_,_) => { if(CanControl && Visible && WindowState!=FormWindowState.Minimized) { PresentLatestDesktop(); PresentRemoteCursor(); UpdateStreamStats(); } };
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
         screen.MouseMove += async (_,e)=>{

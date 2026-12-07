@@ -229,13 +229,15 @@ try{
     }
 }finally{dir.Delete(true);}
 
-using var form=new RemoteForm();
+using var form=new RemoteForm(startServices:false);
 static IEnumerable<Control> Children(Control root){
     foreach(Control c in root.Controls){
         yield return c;
         foreach(var child in Children(c))yield return child;
     }
 }
+form.Show();
+Application.DoEvents();
 foreach(int width in new[]{500,460,520}){
     form.ClientSize=new Size(width,530);
     // Reproduce layout invalidations from minimize/restore and a large window.
@@ -272,7 +274,7 @@ foreach(int width in new[]{500,460,520}){
     Check(connect.Width>150,"full width connect button");
     Check(connect.Height==connect.MinimumSize.Height&&connect.Height==connect.MaximumSize.Height,"fixed connect button height");
     var updateButton=controls.OfType<Button>().Single(b=>b.Text=="Έλεγχος για ενημερώσεις");
-    Check(updateButton.Bottom<=updateButton.Parent!.ClientSize.Height
+    Check(updateButton.Visible&&updateButton.Bottom<=updateButton.Parent!.ClientSize.Height
         &&form.PointToClient(updateButton.PointToScreen(new Point(0,updateButton.Height))).Y<=form.ClientSize.Height,
         "update action fits in the compact home window");
     if(width==500&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
@@ -282,7 +284,14 @@ foreach(int width in new[]{500,460,520}){
         controls.OfType<Button>().Single(b=>b.Text=="Αντιγραφή").Enabled=true;
         connectionStatus.Text="Online";
         form.PerformLayout();
+        Application.DoEvents();
         form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
+        var buttonOrigin=form.PointToClient(connect.PointToScreen(Point.Empty));
+        var buttonSamplePoint=connect.PointToScreen(new Point(14,10));
+        var sourcePoint=new Point(buttonSamplePoint.X-form.Left,buttonSamplePoint.Y-form.Top);
+        Check(form.ClientRectangle.Contains(buttonOrigin)&&connect.Visible&&
+            new Rectangle(Point.Empty,preview.Size).Contains(sourcePoint)&&
+            preview.GetPixel(sourcePoint.X,sourcePoint.Y).R>150,"WinForms preview paints the primary action");
         using var buffer=new MemoryStream();
         preview.Save(buffer,ImageFormat.Png);
         string encoded=Convert.ToBase64String(buffer.ToArray());
