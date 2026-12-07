@@ -15,8 +15,6 @@ internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitra
         int bitrate=delay>=400?target/2:delay>=220?target*3/4:target;
         return new VideoSpec(canvas.Width,canvas.Height,30,Math.Max(1_500_000,bitrate),level==1);
     }
-
-    internal int FrameIntervalMs => (1000+Fps-1)/Fps;
 }
 
 internal static class VideoWire

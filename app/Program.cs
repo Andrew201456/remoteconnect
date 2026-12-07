@@ -1065,6 +1065,7 @@ internal sealed class RemoteForm : Form
         pendingFrames = 0; frameSentAt.Clear(); ackDelayMs = 0; lastFrameAt = 0; lastCaptureAt = 0; captureCostMs = 0; idleCaptures = 0; adaptiveLevel=1;lastAdaptAt=Environment.TickCount64;queuedBytes=0;frameSizes.Clear(); lastAckAt = Environment.TickCount64;
         fastCapture = s.StreamV3 ? null : new FastCapture();
         ShowAccessNotice();
+        StreamTrace.Write($"host windows_client_animations={RemotePointer.ClientAnimationsEnabled() switch {true=>"on",false=>"off",_=>"unknown"}}");
         await SafeSend(new Packet("approved"));
         if(session==s){StartClipboard(s);_=directory.CreditAuthenticatedAsync(s);}
         if (session == s && !s.StreamV3) { lastCaptureTrace=lastAckTrace=0; StreamTrace.Write("legacy host stream started"); _=RunHostCaptureAsync(s); }
@@ -1301,13 +1302,17 @@ internal sealed class RemoteForm : Form
         if (p.X is < 0 or > 10000 || p.Y is < 0 or > 10000) return;
         var target=display??bounds;
         var point=VirtualDesktop.ToDesktopPoint(new Point(p.X,p.Y),target);
-        SetCursorPos(point.X,point.Y);
-        if (p.Type == "wheel") mouse_event(0x0800, 0, 0, Math.Clamp(p.Delta, -1200, 1200), UIntPtr.Zero);
-        if ((p.Type is "down" or "up") && p.Button is >= 1 and <= 5)
-        {
-            bool down = p.Type == "down";
-            if (down) heldButtons.Add(p.Button); else heldButtons.Remove(p.Button);
-            MouseButton(p.Button, !down);
+        var virtualScreen=SystemInformation.VirtualScreen;
+        if(p.Type=="wheel"){
+            RemotePointer.Send(point,virtualScreen,0x0800,Math.Clamp(p.Delta,-1200,1200));
+        }else if((p.Type is "down" or "up")&&p.Button is >=1 and <=5){
+            bool down=p.Type=="down";
+            var action=MouseButtonEvent(p.Button,!down);
+            if(RemotePointer.Send(point,virtualScreen,action.Flag,action.Data)){
+                if(down)heldButtons.Add(p.Button);else heldButtons.Remove(p.Button);
+            }
+        }else if(p.Type=="move"){
+            RemotePointer.Send(point,virtualScreen);
         }
     }
 
@@ -1367,7 +1372,6 @@ internal sealed class RemoteForm : Form
         if(!closing&&!paused&&!busy&&session==null)await ListenAsync();
     }
 
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, int data, UIntPtr extra);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 }

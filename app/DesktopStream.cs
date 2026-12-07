@@ -77,6 +77,26 @@ internal sealed class DesktopFrameWindow
     }
 }
 
+internal sealed class CapturePacer
+{
+    long deadline,interval;
+
+    internal bool TryStart(long now,long period)
+    {
+        if(interval!=period){
+            interval=period;
+            deadline=0;
+        }
+        if(now<deadline)return false;
+        // Keep the cadence through short scheduler delays, but never burst frames
+        // after congestion or a slow capture.
+        deadline=deadline==0||now-deadline>=period
+            ?now+period
+            :Math.Max(deadline+period,now+period*3/4);
+        return true;
+    }
+}
+
 internal static class DesktopStream
 {
     // All capture, encoding, socket I/O and ACK bookkeeping happen on background threads.
@@ -132,7 +152,8 @@ internal static class DesktopStream
             using var capture=new FastCapture();
             using var video=new MfDesktopCapture();
             bool usedVideo=false;
-            long lastFrame=0,lastCapture=0,lastKeyframe=0,lastAdapt=Environment.TickCount64;
+            var pacer=new CapturePacer();
+            long lastFrame=0,lastKeyframe=0,lastAdapt=Environment.TickCount64;
             long reportAt=lastAdapt;
             long sentBytes=0;
             TimingSamples setup=default,copy=default,prepare=default,encode=default,queue=default,send=default;
@@ -173,11 +194,13 @@ internal static class DesktopStream
                 var profile=StreamProfile.SelectV3(selected,adaptive,desktop.Size);
                 profile=profile with {ByteBudget=profile.CongestionBudget(flow.Delay)};
                 var videoSpec=useVideo?VideoSpec.Select(selected,adaptive,flow.Delay,desktop.Size):default;
-                int interval=useVideo?videoSpec.FrameIntervalMs:profile.Interval;
-                if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})||now-lastCapture<interval){
+                int fps=useVideo?videoSpec.Fps:30;
+                long period=(Stopwatch.Frequency+fps-1)/fps;
+                if(!useVideo)period=Math.Max(period,(long)profile.Interval*Stopwatch.Frequency/1000);
+                if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})||
+                    !pacer.TryStart(Stopwatch.GetTimestamp(),period)){
                     await Task.Delay(2,token).ConfigureAwait(false);continue;
                 }
-                lastCapture=now;
                 bool switched=current.Epoch!=sentEpoch;
                 bool keyframe=switched||lastFrame==0||now-lastKeyframe>=5000;
                 List<CapturedFrame>? frames=null;

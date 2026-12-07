@@ -12,6 +12,16 @@ Check(RemoteForm.PointerButton(MouseButtons.XButton1)==4&&RemoteForm.PointerButt
 Check(RemoteForm.MouseButtonEvent(4,false)==(0x0080u,1)&&RemoteForm.MouseButtonEvent(4,true)==(0x0100u,1),"back button press and release");
 Check(RemoteForm.MouseButtonEvent(5,false)==(0x0080u,2)&&RemoteForm.MouseButtonEvent(5,true)==(0x0100u,2),"forward button press and release");
 Check(RemoteForm.MouseButtonEvent(1,false)==(2u,0)&&RemoteForm.MouseButtonEvent(1,true)==(4u,0),"left button unchanged");
+var virtualScreen=new Rectangle(-1920,-240,4480,1680);
+var pointerPositions=new[]{virtualScreen.Location,new Point(-1600,100),new Point(0,0),
+    new Point(virtualScreen.Right-1,virtualScreen.Bottom-1)};
+foreach(var point in pointerPositions){
+    var normalized=RemotePointer.ToAbsolute(point,virtualScreen);
+    var restored=new Point(
+        virtualScreen.Left+(int)((long)normalized.X*virtualScreen.Width/65536),
+        virtualScreen.Top+(int)((long)normalized.Y*virtualScreen.Height/65536));
+    Check(point==restored,"native Windows pointer mapping preserves the virtual desktop pixel");
+}
 Check(DeviceDirectory.RelayStatus(new Exception("The server returned status code '409' when status code '101' was expected."),0)==System.Net.HttpStatusCode.Conflict,"failed upgrade status fallback");
 Check(DeviceDirectory.RelayStatus(new HttpRequestException("rate limited",null,System.Net.HttpStatusCode.TooManyRequests),0)==System.Net.HttpStatusCode.TooManyRequests,"structured rate limit status");
 Check(!DeviceDirectory.RetryableStatus(System.Net.HttpStatusCode.TooManyRequests)&&DeviceDirectory.RetryableStatus(System.Net.HttpStatusCode.Conflict),"retry conflict but respect rate limits");
@@ -46,6 +56,18 @@ var ackTimings=new DesktopFrameWindow();
 ackTimings.Add(100,50,1000);ackTimings.Add(120,50,1200);
 Check(ackTimings.Ack(130,out long firstStamp)==30&&firstStamp==1000
     &&ackTimings.Ack(140,out long secondStamp)==20&&secondStamp==1200,"ACK timing preserves send order");
+const long tickPeriod=333_334;
+var pacer=new CapturePacer();
+int stableStarts=0,previousStarts=0;
+long previous=-340_000;
+for(long wake=1;wake<=10_000_001;wake+=156_250){
+    if(pacer.TryStart(wake,tickPeriod))stableStarts++;
+    if(wake-previous>=340_000){previous=wake;previousStarts++;}
+}
+Check(stableStarts>=28&&stableStarts<=31&&stableStarts>previousStarts,
+    "absolute frame deadlines avoid accumulating coarse timer delay");
+Check(pacer.TryStart(50_000_000,tickPeriod)&&!pacer.TryStart(50_000_001,tickPeriod)
+    &&pacer.TryStart(50_000_000+tickPeriod,tickPeriod),"capture does not burst after prolonged backpressure");
 Check(DesktopFrameWindow.WindowAllows(4,4000,400)&&!DesktopFrameWindow.WindowAllows(6,6000,400),"small patches high RTT pipeline");
 Check(!DesktopFrameWindow.WindowAllows(2,200000,400)&&!DesktopFrameWindow.WindowAllows(4,400000,100),"large frame backlog bounded");
 Check(RemoteForm.TrayState(true,false,false,true,false)=="Ενεργή εισερχόμενη σύνδεση","tray active host");
@@ -105,7 +127,7 @@ unsafe{
         "resampling only updates the desktop content rectangle");
 }
 var speed=VideoSpec.Select(1,1,0);
-Check(speed==new VideoSpec(1280,720,30,2800000,true)&&speed.FrameIntervalMs==34,"H264 Speed profile and 30 FPS cap");
+Check(speed==new VideoSpec(1280,720,30,2800000,true),"H264 Speed profile and 30 FPS cap");
 Check(VideoSpec.Select(2,1,0).Bitrate==4200000&&VideoSpec.Select(3,1,0).Bitrate==8000000,
     "higher 720p profiles preserve more encoded detail");
 Check(VideoSpec.Select(1,1,450).Bitrate==1500000&&VideoSpec.Select(3,1,450).Bitrate==4000000,"H264 bitrate tiers");
@@ -285,6 +307,22 @@ form.Show();
 Application.DoEvents();
 if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     var profile=Children(form).OfType<Button>().Single(b=>b.Name=="ProfileButton");
+    var previousCursor=Cursor.Position;
+    var nativeBounds=SystemInformation.VirtualScreen;
+    var probePoint=profile.PointToScreen(new Point(profile.Width/2,profile.Height/2));
+    if(nativeBounds.Contains(probePoint)&&RemotePointer.Send(probePoint,nativeBounds)){
+        try{
+            long deadline=Environment.TickCount64+1_000;
+            while(Cursor.Position!=probePoint&&Environment.TickCount64<deadline){
+                Application.DoEvents();
+                Thread.Sleep(5);
+            }
+            Check(Cursor.Position==probePoint,"Windows accepts native pointer movement in a live window");
+        }finally{
+            RemotePointer.Send(previousCursor,nativeBounds);
+            Application.DoEvents();
+        }
+    }else Console.WriteLine("SKIP native pointer movement: no interactive input desktop");
     if(!SystemInformation.HighContrast){
         var hoverButton=(ActionButton)profile;
         var enter=typeof(ActionButton).GetMethod("OnMouseEnter",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
