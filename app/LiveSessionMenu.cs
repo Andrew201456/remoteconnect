@@ -17,11 +17,11 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     int hardware;
     Rectangle menuArea;
     internal const string DetailLabel="Προτεραιότητα στην ανάλυση",BalancedLabel="Ισορροπημένο",FastLabel="Βελτιστοποίηση απόκρισης";
-    internal static readonly LiveStreamOptions FastProfile=new(Chroma:420,Height:720,Fps:30,BitrateKbps:1600,Adaptive:true,Audio:false);
-    internal static readonly LiveStreamOptions BalancedProfile=new(Chroma:420,Height:900,Fps:30,BitrateKbps:2500);
-    internal static readonly LiveStreamOptions DetailProfile=new(Chroma:420,Height:1080,Fps:30,BitrateKbps:4000);
+    internal static readonly LiveStreamOptions FastProfile=LiveStreamOptions.ForProfile(1);
+    internal static readonly LiveStreamOptions BalancedProfile=LiveStreamOptions.ForProfile(0);
+    internal static readonly LiveStreamOptions DetailProfile=LiveStreamOptions.ForProfile(3);
     readonly List<(ToolStripMenuItem Item,LiveStreamOptions Profile)> profiles=[];
-    int profileHeight=900;
+    int selectedProfile;
 
     internal LiveSessionMenu(Action<LiveStreamOptions> optionChanged,Action<int> volumeChanged)
     {
@@ -40,7 +40,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             (BalancedLabel,BalancedProfile,"Ισορροπία ποιότητας και ταχύτητας"),
             (FastLabel,FastProfile,"Χαμηλότερη καθυστέρηση και λιγότερη χρήση πόρων")}){
             var item=new ToolStripMenuItem(label){ToolTipText=description};
-            item.Click+=(_,_)=>SelectOptions(profile);
+            item.Click+=(_,_)=>SelectOptions(profile with {Audio=options.Audio});
             profileMenu.DropDownItems.Add(item);
             profiles.Add((item,profile));
         }
@@ -59,8 +59,9 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             });
         AddChoices("Χρώμα",()=>options.Chroma,value=>options with {Chroma=value},
             [(0,"Αυτόματα"),(420,"4:2:0"),(444,"4:4:4")],value=>value!=444||Supports444((H264Backend)options.Encoder));
-        AddChoices("Ανάλυση",()=>options.Height==0?profileHeight:options.Height,value=>options with {Height=value},
-            [(1080,DetailLabel),(900,BalancedLabel),(720,FastLabel)]);
+        // Both existing entry points select the same complete profile, not a separate size override.
+        AddChoices("Ανάλυση",()=>selectedProfile,value=>LiveStreamOptions.ForProfile(value,options.Audio),
+            [(3,DetailLabel),(0,BalancedLabel),(1,FastLabel)]);
         AddChoices("Ρυθμός καρέ",()=>options.Fps,value=>options with {Fps=value},
             [(0,"Αυτόματα"),(15,"15 FPS"),(24,"24 FPS"),(30,"30 FPS"),(45,"45 FPS"),(60,"60 FPS")]);
         AddChoices("Bitrate",()=>options.BitrateKbps,value=>options with {BitrateKbps=value},
@@ -88,7 +89,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         measurements.DropDownItems.AddRange([Host(metrics),copyMetrics]);
         var reset=new ToolStripMenuItem("Επαναφορά προφίλ");
         reset.Click+=(_,_)=>{
-            SelectOptions(new LiveStreamOptions());
+            SelectOptions(LiveStreamOptions.ForProfile(selectedProfile,options.Audio));
             volume.Value=100;
         };
         Items.Add(reset);
@@ -98,7 +99,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     internal void Configure(LiveStreamOptions current,int currentVolume,bool windows,bool ffmpeg,bool chroma444,bool audioAllowed,int hardwareEncoders=0,int qualityMode=0)
     {
         options=current;
-        profileHeight=qualityMode==1?720:qualityMode==3?1080:900;
+        selectedProfile=current.Profile>=0?current.Profile:qualityMode==2?0:qualityMode;
         hardware=hardwareEncoders;
         canWindows=windows;canFfmpeg=ffmpeg;can444=chroma444;canAudio=audioAllowed;
         synchronizingVolume=true;
@@ -165,6 +166,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     {
         if(next==options)return;
         options=next;
+        if(next.Profile>=0)selectedProfile=next.Profile;
         RefreshSelections();
         optionChanged(next);
     }
@@ -175,7 +177,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             item.Enabled=available();
             item.Checked=value==selected();
         }
-        foreach(var (item,profile) in profiles)item.Checked=profile==options;
+        foreach(var (item,profile) in profiles)item.Checked=profile.Profile==selectedProfile;
         adaptive.Checked=options.Adaptive;
         audio.Checked=canAudio&&options.Audio;
         audio.Enabled=volume.Enabled=canAudio;

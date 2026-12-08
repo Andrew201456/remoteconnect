@@ -158,7 +158,7 @@ internal sealed unsafe class Avc444Encoder : IDisposable
             codec->framerate=new AVRational{num=spec.Fps,den=1};
             SetBitrate(spec.Bitrate);
             codec->gop_size=spec.Fps*2;codec->max_b_frames=0;codec->thread_count=4;
-            ConfigureBackend(backend,chroma444);
+            ConfigureBackend(backend,chroma444,spec.Tuning);
             if(backend==H264Backend.QuickSync){
                 AVBufferRef* device=null;
                 int result=ffmpeg.av_hwdevice_ctx_create(&device,AVHWDeviceType.AV_HWDEVICE_TYPE_QSV,"hw_any",null,0);
@@ -171,21 +171,21 @@ internal sealed unsafe class Avc444Encoder : IDisposable
         }catch{Dispose();throw;}
     }
 
-    void ConfigureBackend(H264Backend backend,bool chroma444)
+    void ConfigureBackend(H264Backend backend,bool chroma444,EncoderTuning tuning)
     {
         switch(backend){
             case H264Backend.Nvenc:
-                Set("preset","p1");Set("tune","ull");Set("delay","0");Set("zerolatency","1");
+                Set("preset",tuning switch {EncoderTuning.Speed=>"p1",EncoderTuning.Balanced=>"p3",_=>"p4"});Set("tune","ull");Set("delay","0");Set("zerolatency","1");
                 Set("rc-lookahead","0");Set("rc","cbr");Set("profile","baseline");
                 break;
             case H264Backend.QuickSync:
-                Set("preset","veryfast");Set("async_depth","1");Set("look_ahead","0");Set("profile","baseline");
+                Set("preset",tuning switch {EncoderTuning.Speed=>"veryfast",EncoderTuning.Balanced=>"faster",_=>"fast"});Set("async_depth","1");Set("look_ahead","0");Set("profile","baseline");
                 break;
             case H264Backend.Amf:
-                Set("usage","ultralowlatency");Set("quality","speed");Set("rc","cbr");Set("profile","constrained_baseline");
+                Set("usage","ultralowlatency");Set("quality",tuning switch {EncoderTuning.Speed=>"speed",EncoderTuning.Balanced=>"balanced",_=>"quality"});Set("rc","cbr");Set("profile","constrained_baseline");
                 break;
             default:
-                Set("preset","ultrafast");Set("tune","zerolatency");Set("profile",chroma444?"high444":"baseline");
+                Set("preset",tuning switch {EncoderTuning.Speed=>"ultrafast",EncoderTuning.Balanced=>"superfast",_=>"veryfast"});Set("tune","zerolatency");Set("profile",chroma444?"high444":"baseline");
                 Set("x264-params","repeat-headers=1:scenecut=0");
                 break;
         }

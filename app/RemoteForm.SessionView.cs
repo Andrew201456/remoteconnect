@@ -112,6 +112,10 @@ internal sealed partial class RemoteForm
         next=next.Normalize() with {Audio=active.LiveAudio&&next.Audio};
         if(streamOptions==next)return;
         streamOptions=next;
+        if(next.Profile>=0&&qualityMode!=next.Profile){
+            qualityMode=next.Profile;profileButton.Text=ProfileLabel(qualityMode);
+            try{Microsoft.Win32.Registry.SetValue(RegistryPath,"Quality",qualityMode,Microsoft.Win32.RegistryValueKind.DWord);}catch{}
+        }
         viewerAudio?.SetEnabled(next.Audio);
         _=SafeSend(new Packet("streamOptions",StreamOptions:next));
     }

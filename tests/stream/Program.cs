@@ -221,6 +221,16 @@ foreach(var backend in H264Backends.Hardware){
         hardwareOptions.SelectEncoder(true,true,true)==(H264Backend.X264,true),
         $"{H264Backends.Name(backend)} uses H264 4:2:0 and is gated by the host's probe");
 }
+foreach(int profile in new[]{0,1,3}){
+    var preset=LiveStreamOptions.ForProfile(profile);
+    var video=preset.SelectVideo(0,1,0,fullHd,false,false);
+    Check(video.Width==1920&&video.Height==1080&&video.Bitrate==preset.BitrateKbps*1000&&video.Fps==preset.Fps&&
+        video.Tuning==(profile==1?EncoderTuning.Speed:profile==3?EncoderTuning.Default:EncoderTuning.Balanced),
+        "every complete profile preserves full HD and applies its own bitrate, FPS and encoder tuning");
+    Check(preset.SelectVideo(0,1,450,fullHd,false,false).Bitrate==video.Bitrate/2&&
+        preset.SelectVideo(0,1,450,fullHd,false,false).Width==video.Width,"congestion reduces bitrate without reducing resolution");
+    Check(LiveStreamOptions.ForProfile(profile,true).Audio&&preset.Normalize()==preset,"profile preserves audio preference and normalizes");
+}
 var fixedVideo=requestedOptions.SelectVideo(0,1,450,fullHd,true,false);
 Check(fixedVideo.Width==960&&fixedVideo.Height==540&&fixedVideo.Fps==24&&fixedVideo.Bitrate==1_200_000
     &&(requestedOptions with {Adaptive=true}).SelectVideo(0,1,450,fullHd,true,false).Bitrate==600_000,
@@ -494,7 +504,7 @@ Check(streamButton.AccessibleName=="Ρυθμίσεις ροής"&&streamButton.T
 var optionEvents=new List<LiveStreamOptions>();
 var volumeEvents=new List<int>();
 using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
-    streamMenu.Configure(new LiveStreamOptions(),84,true,true,true,true);
+    streamMenu.Configure(LiveSessionMenu.BalancedProfile,84,true,true,true,true);
     ToolStripMenuItem Group(string label)=>streamMenu.Items.OfType<ToolStripMenuItem>().Single(i=>i.Text==label);
     ToolStripMenuItem Choice(string group,string label)=>Group(group).DropDownItems.OfType<ToolStripMenuItem>()
         .Single(i=>i.Text==label);
@@ -511,7 +521,7 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     Check(Group("Ανάλυση").DropDownItems.OfType<ToolStripMenuItem>().Select(item=>item.Text).SequenceEqual(new[]{LiveSessionMenu.DetailLabel,LiveSessionMenu.BalancedLabel,LiveSessionMenu.FastLabel})&&Choice("Ανάλυση",LiveSessionMenu.BalancedLabel).Checked,
         "resolution menu uses descriptive choices and reflects the starting profile");
     Pick("Ανάλυση",LiveSessionMenu.DetailLabel);
-    Check(optionEvents.Count==1&&optionEvents[0].Height==1080&&Choice("Ανάλυση",LiveSessionMenu.DetailLabel).Checked,
+    Check(optionEvents.Count==1&&optionEvents[0]==LiveSessionMenu.DetailProfile&&Choice("Ανάλυση",LiveSessionMenu.DetailLabel).Checked&&Choice("Προφίλ ροής",LiveSessionMenu.DetailLabel).Checked,
         "selecting resolution applies immediately and stays checked");
     Pick("Bitrate","1,2 Mbps");
     Pick("Χρώμα","4:4:4");
@@ -527,7 +537,7 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     streamMenu.SetDiagnostics("Κωδικοποίηση 5,0 ms");
     Check(Choice("Μετρήσεις συνεδρίας","Αντιγραφή μετρήσεων").Enabled,"diagnostics are available in the same dropdown");
     Group("Επαναφορά προφίλ").PerformClick();
-    Check(optionEvents.Count==6&&optionEvents[^1]==new LiveStreamOptions()&&volumeEvents.SequenceEqual(new[]{35,100}),
+    Check(optionEvents.Count==6&&optionEvents[^1]==LiveStreamOptions.ForProfile(3,true)&&volumeEvents.SequenceEqual(new[]{35,100}),
         "reset applies default options and volume immediately");
     streamMenu.Configure(new LiveStreamOptions(Chroma:444),100,true,true,true,true,1<<(int)H264Backend.Nvenc);
     Check(Choice("Κωδικοποιητής H.264","NVIDIA NVENC").Enabled
@@ -539,7 +549,7 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
         &&!Choice("Χρώμα","4:4:4").Enabled,"hardware selection applies immediately and switches to compatible chroma");
     Pick("Προφίλ ροής",LiveSessionMenu.FastLabel);
     Check(optionEvents.Count==8&&optionEvents[^1]==LiveSessionMenu.FastProfile&&
-        optionEvents[^1] is {Encoder:0,Chroma:420,Height:720,Fps:30,BitrateKbps:1600,Adaptive:true,Audio:false}&&
+        optionEvents[^1] is {Encoder:0,Chroma:420,Height:1080,Fps:30,BitrateKbps:1600,Adaptive:true,Audio:false,Profile:1}&&
         Choice("Ανάλυση",LiveSessionMenu.FastLabel).Checked&&Choice("Χρώμα","4:2:0").Checked&&Choice("Προφίλ ροής",LiveSessionMenu.FastLabel).Checked,
         "fast profile applies all low-latency settings together");
     Pick("Προφίλ ροής",LiveSessionMenu.BalancedLabel);

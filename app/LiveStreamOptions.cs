@@ -1,11 +1,18 @@
-internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0,int Fps=0,int BitrateKbps=0,bool Adaptive=true,bool Audio=false)
+internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0,int Fps=0,int BitrateKbps=0,bool Adaptive=true,bool Audio=false,int Profile=-1)
 {
+    // The existing 1080p wire limit is shared by every profile; trade compression and cadence instead of resolution.
+    internal static LiveStreamOptions ForProfile(int mode,bool audio=false)=>mode switch {
+        1=>new(Chroma:420,Height:1080,Fps:30,BitrateKbps:1600,Audio:audio,Profile:1),
+        3=>new(Chroma:420,Height:1080,Fps:30,BitrateKbps:5200,Audio:audio,Profile:3),
+        _=>new(Chroma:420,Height:1080,Fps:45,BitrateKbps:3200,Audio:audio,Profile:0)
+    };
     internal LiveStreamOptions Normalize()=>this with {
         Encoder=Encoder is >=0 and <=(int)H264Backend.Amf?Encoder:0,
         Chroma=Chroma is 420 or 444?Chroma:0,
         Height=Height is 540 or 720 or 900 or 1080?Height:0,
         Fps=Fps is 15 or 24 or 30 or 45 or 60?Fps:0,
-        BitrateKbps=BitrateKbps==0?0:Math.Clamp(BitrateKbps,400,8_000)
+        BitrateKbps=BitrateKbps==0?0:Math.Clamp(BitrateKbps,400,8_000),
+        Profile=Profile is 0 or 1 or 3?Profile:-1
     };
 
     internal (H264Backend Backend,bool Chroma444) SelectEncoder(bool windows,bool ffmpeg,bool can444,int hardware=0)
@@ -22,6 +29,7 @@ internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0
 
     internal VideoSpec SelectVideo(int mode,int adaptive,long delay,Size source,bool ffmpeg,bool limitedTo30)
     {
+        if(Profile is 0 or 1 or 3)mode=Profile;
         var spec=VideoSpec.Select(mode,Adaptive?adaptive:1,Adaptive?delay:0,source);
         var canvas=Height==0?new Size(spec.Width,spec.Height):VirtualDesktop.ForHeight(Height,source);
         int fps=Fps==0?(ffmpeg?30:spec.Fps):Fps;

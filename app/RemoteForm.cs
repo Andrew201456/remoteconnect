@@ -219,7 +219,7 @@ internal sealed partial class RemoteForm : Form
 
     static string ProfileLabel(int mode)=>Modes[mode]+"  ▾";
 
-    int EffectiveProfileMode=>CanControl?streamOptions.Height switch {720=>1,1080=>3,900=>0,_=>qualityMode}:qualityMode;
+    int EffectiveProfileMode=>CanControl&&streamOptions.Profile>=0?streamOptions.Profile:qualityMode;
     void CheckQualitySelection(ToolStripItemCollection items,int mode)=>CheckMenuSelection(items,Array.IndexOf(ProfileModes,mode==2?0:mode));
 
     async Task SetQualityAsync(int mode)
@@ -228,10 +228,10 @@ internal sealed partial class RemoteForm : Form
             qualityMode=mode;
             profileButton.Text=ProfileLabel(mode);
             try{Registry.SetValue(RegistryPath,"Quality",mode,RegistryValueKind.DWord);}catch{}
-            if(CanControl&&session?.StreamV2==true)await SafeSend(new Packet("quality",Quality:mode));
+            if(CanControl&&session is {StreamV2:true,LiveTuning:false})await SafeSend(new Packet("quality",Quality:mode));
         }
         if(CanControl&&session?.LiveTuning==true)
-            ApplyStreamOptions(streamOptions with {Height=0,Fps=0,BitrateKbps=0});
+            ApplyStreamOptions(LiveStreamOptions.ForProfile(mode,streamOptions.Audio));
         if(CanControl)screen.Focus();
     }
 

@@ -11,7 +11,7 @@ internal static class DesktopHostStream
         var flow=new DesktopFrameWindow();
         var desktopGate=new DesktopSessionGate();
         int mode=initialMode,videoRestart=0;
-        var options=new LiveStreamOptions();
+        var options=s.LiveTuning?LiveStreamOptions.ForProfile(initialMode):new LiveStreamOptions();
         var selection=new MonitorSelection(0,0);
         if(s.MultiMonitor)await s.SendAsync(new Packet("monitors",Monitors:displays.Select((r,i)=>new MonitorInfo(i,r.Width,r.Height)).ToArray())).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
         async Task Read()
@@ -72,8 +72,10 @@ internal static class DesktopHostStream
             using var video=new MfDesktopCapture();
             var encoders=new SessionEncoders(s.WindowsEncoder,s.FfmpegEncoder,s.Avc444,s.HardwareEncoders);
             using var audio=s.LiveAudio?new RemoteAudioCapture():null;
-            var userVideo=new LiveStreamOptions();
+            var userVideo=Volatile.Read(ref options);
             var activeVideo=userVideo;
+            // Video state excludes audio so audio toggles never restart the encoder.
+            userVideo=userVideo with {Audio=false};activeVideo=userVideo;
             bool audioWanted=false,audioActive=false,restored=false;
             Task? audioOutgoing=null;
             long nextAudio=0,lastStats=0,lastVideo=0,lastIdle=0;

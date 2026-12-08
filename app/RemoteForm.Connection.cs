@@ -250,7 +250,9 @@ internal sealed partial class RemoteForm
             using var audio=s.LiveAudio?new RemoteAudioPlayback():null;
             viewerAudio=audio;
             viewerVolume=100;
-            streamOptions=new LiveStreamOptions();
+            streamOptions=s.LiveTuning?LiveStreamOptions.ForProfile(qualityMode):new LiveStreamOptions();
+            if(s.LiveTuning)await SafeSend(new Packet("streamOptions",StreamOptions:streamOptions));
+            if(session!=s)return;
             int presentPosted=0;
             slot.FrameAvailable=()=>{
                 if(presentationSuspended||Interlocked.Exchange(ref presentPosted,1)!=0)return;
