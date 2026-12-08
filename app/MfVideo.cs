@@ -246,6 +246,8 @@ internal sealed class MfDesktopCapture:IDisposable
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
 
+    internal static bool BitrateRestartNeeded(int current,int next)=>current<=0||Math.Abs((long)next-current)*100>=current*25L;
+
     internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444)
     {
         long started=Stopwatch.GetTimestamp();
@@ -257,7 +259,7 @@ internal sealed class MfDesktopCapture:IDisposable
         bool changed=(encoder==null&&avc==null)||size!=frameSize||spec.Tuning!=requested.Tuning||
             spec.Fps!=requested.Fps||epoch!=monitorEpoch||encoderBackend!=backend||use444!=chroma444;
         // Vendor rate changes can require a new encoder. Limit adaptive restarts to avoid churn.
-        if(hardware&&spec.Bitrate!=requested.Bitrate&&now>=nextBitrateUpdate)changed=true;
+        if(hardware&&BitrateRestartNeeded(spec.Bitrate,requested.Bitrate)&&now>=nextBitrateUpdate)changed=true;
         if(changed){
             ResetCodec();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
             encoderBackend=backend;use444=chroma444;

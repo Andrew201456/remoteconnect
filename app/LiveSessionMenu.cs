@@ -4,6 +4,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly Action<int> volumeChanged;
     readonly List<(ToolStripMenuItem Item,Func<int> Selected,int Value,Func<bool> Available)> choices=[];
     readonly ToolStripMenuItem adaptive=new("Αυτόματη προσαρμογή");
+    readonly ToolStripLabel modeSummary=new("ΡΟΗ · ΧΕΙΡΟΚΙΝΗΤΗ"){Margin=new Padding(8,5,8,2)};
     readonly ToolStripMenuItem audio=new("Ήχος συστήματος");
     readonly ToolStripMenuItem audioPermission=new("Χρειάζεται άδεια στο άλλο PC"){Enabled=false};
     readonly ToolStripMenuItem volumeLabel=new("Τοπική ένταση · 100%"){Enabled=false};
@@ -30,6 +31,13 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         this.optionChanged=optionChanged;
         this.volumeChanged=volumeChanged;
         Theme.StyleMenu(this);
+        ShowCheckMargin=true;ShowImageMargin=false;ShowItemToolTips=true;
+        if(!SystemInformation.HighContrast)modeSummary.ForeColor=Theme.Muted;
+        Items.Add(modeSummary);
+        adaptive.ToolTipText="Επιλέγει αυτόματα GPU/encoder, συμπίεση, bitrate και FPS. Κάθε χειροκίνητη επιλογή την απενεργοποιεί.";
+        adaptive.Click+=(_,_)=>SelectOptions(options.Adaptive?LiveStreamOptions.ForProfile(selectedProfile,options.Audio):LiveStreamOptions.ForAutomatic(options.Audio));
+        Items.Add(adaptive);
+        Items.Add(new ToolStripSeparator());
         Opening+=(_,_)=>{
             var source=SourceControl;
             menuArea=source==null?Screen.FromPoint(Cursor.Position).WorkingArea:
@@ -67,9 +75,6 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             [(0,"Αυτόματα"),(800,"0,8 Mbps"),(1200,"1,2 Mbps"),(1600,"1,6 Mbps"),(2000,"2 Mbps"),
              (2500,"2,5 Mbps"),(3200,"3,2 Mbps"),(4000,"4 Mbps"),(5200,"5,2 Mbps")]);
 
-        adaptive.ToolTipText="Μειώνει αυτόματα το bitrate και τα FPS υπό φόρτο.";
-        adaptive.Click+=(_,_)=>SelectOptions(options with {Adaptive=!options.Adaptive});
-        Items.Add(adaptive);
         Items.Add(new ToolStripSeparator());
 
         var audioMenu=AddSubmenu("Ήχος");
@@ -148,6 +153,8 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             item.DropDownDirection=right>=width||right>=left?ToolStripDropDownDirection.Right:ToolStripDropDownDirection.Left;
         };
         item.DropDownOpened+=(_,_)=>KeepOnSessionScreen(item.DropDown);
+        item.Padding=new Padding(5,3,5,3);
+        if(item.DropDown is ToolStripDropDownMenu menu){menu.ShowCheckMargin=true;menu.ShowImageMargin=false;}
         if(position<0)Items.Add(item);else Items.Insert(position,item);
         return item;
     }
@@ -159,15 +166,20 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         manualGroups.Add(submenu);
         foreach(var (value,text) in entries){
             var item=new ToolStripMenuItem(text);
-            item.Click+=(_,_)=>{if(item.Enabled)SelectOptions(select(value));};
+            item.Padding=new Padding(5,3,5,3);
+            item.Click+=(_,_)=>{
+                if(!item.Enabled)return;
+                if(options.Adaptive)options=LiveStreamOptions.ForProfile(selectedProfile,options.Audio);
+                SelectOptions(select(value) with {Adaptive=false},force:true);
+            };
             submenu.DropDownItems.Add(item);
             choices.Add((item,selected,value,()=>available?.Invoke(value)??true));
         }
     }
 
-    void SelectOptions(LiveStreamOptions next)
+    void SelectOptions(LiveStreamOptions next,bool force=false)
     {
-        if(next==options)return;
+        if(!force&&next==options)return;
         options=next;
         if(next.Profile>=0)selectedProfile=next.Profile;
         RefreshSelections();
@@ -178,11 +190,13 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     {
         foreach(var (item,selected,value,available) in choices){
             item.Enabled=available();
-            item.Checked=value==selected();
+            item.Checked=!options.Adaptive&&value==selected();
         }
-        foreach(var (item,profile) in profiles)item.Checked=profile.Profile==selectedProfile;
+        foreach(var (item,profile) in profiles)item.Checked=!options.Adaptive&&profile.Profile==selectedProfile;
+        modeSummary.Text=options.Adaptive?"ΡΟΗ · ΑΥΤΟΜΑΤΗ":"ΡΟΗ · ΧΕΙΡΟΚΙΝΗΤΗ";
         adaptive.Checked=options.Adaptive;
         adaptive.Enabled=liveTuning;
+        foreach(var item in Items.OfType<ToolStripMenuItem>())item.Padding=new Padding(5,3,5,3);
         foreach(var group in manualGroups)group.Enabled=liveTuning;
         audio.Checked=canAudio&&options.Audio;
         audio.Enabled=volume.Enabled=canAudio;

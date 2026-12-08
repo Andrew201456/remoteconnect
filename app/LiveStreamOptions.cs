@@ -1,10 +1,12 @@
 internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0,int Fps=0,int BitrateKbps=0,bool Adaptive=true,bool Audio=false,int Profile=-1)
 {
     // The existing 1080p wire limit is shared by every profile; trade compression and cadence instead of resolution.
+    internal static LiveStreamOptions ForAutomatic(bool audio=false)=>new(Height:1080,Audio:audio);
+    internal bool IsAutomatic=>Adaptive&&Profile==-1&&Encoder==0&&Chroma==0&&Height==1080&&Fps==0&&BitrateKbps==0;
     internal static LiveStreamOptions ForProfile(int mode,bool audio=false)=>mode switch {
-        1=>new(Chroma:420,Height:1080,Fps:30,BitrateKbps:1600,Audio:audio,Profile:1),
-        3=>new(Chroma:420,Height:1080,Fps:30,BitrateKbps:5200,Audio:audio,Profile:3),
-        _=>new(Chroma:420,Height:1080,Fps:45,BitrateKbps:3200,Audio:audio,Profile:0)
+        1=>new(Chroma:420,Height:1080,Fps:30,BitrateKbps:1600,Adaptive:false,Audio:audio,Profile:1),
+        3=>new(Chroma:420,Height:1080,Fps:30,BitrateKbps:5200,Adaptive:false,Audio:audio,Profile:3),
+        _=>new(Chroma:420,Height:1080,Fps:45,BitrateKbps:3200,Adaptive:false,Audio:audio,Profile:0)
     };
     internal LiveStreamOptions Normalize()=>this with {
         Encoder=Encoder is >=0 and <=(int)H264Backend.Amf?Encoder:0,
@@ -29,12 +31,14 @@ internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0
 
     internal VideoSpec SelectVideo(int mode,int adaptive,long delay,Size source,bool ffmpeg,bool limitedTo30)
     {
-        if(Profile is 0 or 1 or 3)mode=Profile;
+        if(IsAutomatic)mode=0;
+        else if(Profile is 0 or 1 or 3)mode=Profile;
         var spec=VideoSpec.Select(mode,Adaptive?adaptive:1,Adaptive?delay:0,source);
         var canvas=Height==0?new Size(spec.Width,spec.Height):VirtualDesktop.ForHeight(Height,source);
         int fps=Fps==0?(ffmpeg?30:spec.Fps):Fps;
         int target=BitrateKbps==0?spec.Bitrate:VideoSpec.LimitBitrate(BitrateKbps*1000,Adaptive?delay:0);
-        return spec with {Width=canvas.Width,Height=canvas.Height,Fps=limitedTo30?Math.Min(fps,30):fps,Bitrate=target};
+        return spec with {Width=canvas.Width,Height=canvas.Height,Fps=limitedTo30?Math.Min(fps,30):fps,Bitrate=target,
+            Tuning=IsAutomatic?EncoderTuning.Speed:spec.Tuning};
     }
 }
 

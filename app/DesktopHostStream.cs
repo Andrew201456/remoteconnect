@@ -156,6 +156,7 @@ internal static class DesktopHostStream
                 if(videoOnly!=userVideo){
                     if(activeVideo.BitrateKbps!=videoOnly.BitrateKbps||activeVideo.Adaptive!=videoOnly.Adaptive)video.ResetCodec();
                     userVideo=activeVideo=videoOnly;
+                    adaptive=0;lastAdapt=now;
                     restored=false;videoAt60=true;
                 }
                 if(s.CursorSync&&cursorOutgoing==null&&now-lastCursorPoll>=25){
@@ -171,11 +172,11 @@ internal static class DesktopHostStream
                     lastIdle=now;
                     cursorOutgoing=s.SendAsync(new Packet("streamIdle"));
                 }
-                int selected=Volatile.Read(ref mode);
+                int selected=activeVideo.IsAutomatic?0:Volatile.Read(ref mode);
                 if(selected!=previousMode){previousMode=selected;adaptive=0;}
                 if(selected==0&&activeVideo.Adaptive&&now-lastAdapt>=1800&&flow.Delay>0){
-                    if(flow.Delay>260||cost>75)adaptive=Math.Max(0,adaptive-1);
-                    else if(flow.Delay<160&&cost<45)adaptive=Math.Min(2,adaptive+1);
+                    if(flow.Delay>220||cost>42)adaptive=Math.Max(0,adaptive-1);
+                    else if(flow.Delay<100&&cost<20)adaptive=Math.Min(2,adaptive+1);
                     lastAdapt=now;
                 }
                 int restart=Interlocked.Exchange(ref videoRestart,0);
@@ -193,7 +194,7 @@ internal static class DesktopHostStream
                 var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.Delay,desktop.Size,backend==H264Backend.X264,!videoAt60);
                 int fps=activeVideo.Adaptive?pacer.TargetFps(videoSpec.Fps,now,flow.Delay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
-                bool response=activeVideo.Profile==1;
+                bool response=activeVideo.IsAutomatic||activeVideo.Profile==1;
                 if(!flow.CanCaptureFor(response)||!flow.CanPrepare(outgoing is {IsCompleted:false},response)){
                     await captureWait.WaitAsync().ConfigureAwait(false);continue;
                 }
