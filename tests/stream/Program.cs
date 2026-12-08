@@ -7,6 +7,51 @@ static void Check(bool ok,string name){
     if(!ok)throw new Exception(name);
     Console.WriteLine("PASS "+name);
 }
+var desktopGate=new DesktopSessionGate();
+Check(!desktopGate.AllowsInput(0,false)&&!desktopGate.AllowsInput(0,true),"desktop input starts blocked");
+var firstDesktop=desktopGate.Observe(DesktopAvailability.Interactive);
+Check(firstDesktop is {Epoch:1,Available:true}&&desktopGate.AllowsInput(1,true)&&
+    !desktopGate.AllowsInput(0,true)&&desktopGate.AllowsInput(0,false),"desktop capability requires matching epoch");
+var pausedDesktop=desktopGate.Observe(DesktopAvailability.Protected);
+Check(pausedDesktop is {Epoch:2,Available:false}&&!desktopGate.AllowsInput(1,true)&&
+    !desktopGate.AllowsInput(0,false)&&desktopGate.Observe(DesktopAvailability.Unknown)==null,
+    "protected or unknown desktop blocks both new and legacy input");
+var restoredDesktop=desktopGate.Observe(DesktopAvailability.Interactive);
+Check(restoredDesktop is {Epoch:3,Available:true}&&!desktopGate.AllowsInput(1,true)&&
+    desktopGate.AllowsInput(3,true),"desktop resume rejects previously queued input");
+var statusPacket=new Packet("desktopState",DesktopStatus:true,DesktopState:restoredDesktop,DesktopEpoch:3);
+Check(System.Text.Json.JsonSerializer.Deserialize<Packet>(System.Text.Json.JsonSerializer.Serialize(statusPacket))==statusPacket&&
+    System.Text.Json.JsonSerializer.Deserialize<Packet>("{\"Type\":\"auth\"}") is {DesktopStatus:false,DesktopEpoch:0},
+    "desktop state packet roundtrips and legacy peers can omit it");
+using(var desktopFrames=new LatestDesktopFrame()){
+    desktopFrames.SetDesktop(firstDesktop!);
+    desktopFrames.Publish(new Bitmap(2,2),5);
+    desktopFrames.SetDesktop(pausedDesktop!);
+    Check(desktopFrames.Take()==null,"desktop pause discards queued frame");
+    desktopFrames.SetDesktop(restoredDesktop!);
+    desktopFrames.Publish(new Bitmap(2,2),5);
+    var resumedFrame=desktopFrames.Take()!.Value;
+    using(resumedFrame.Image)Check(resumedFrame.DesktopEpoch==3,"resumed frame is stamped with the current desktop epoch");
+}
+using(var started=new ManualResetEventSlim())
+using(var completed=new ManualResetEventSlim()){
+    var resumeClipboard=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var clipboardResults=new System.Collections.Concurrent.ConcurrentQueue<string>();
+    using var worker=new LatestViewerClipboard(async value=>{
+        if(value=="first"){
+            started.Set();
+            await resumeClipboard.Task;
+        }
+        clipboardResults.Enqueue(value);
+        if(value=="latest")completed.Set();
+    },CancellationToken.None);
+    worker.Post("first");
+    Check(started.Wait(TimeSpan.FromSeconds(5)),"viewer clipboard starts without waiting on the receiver");
+    worker.Post("obsolete");worker.Post("latest");
+    resumeClipboard.SetResult();
+    Check(completed.Wait(TimeSpan.FromSeconds(5))&&clipboardResults.SequenceEqual(new[]{"first","latest"}),
+        "viewer clipboard keeps only the newest queued update");
+}
 Check(RemoteForm.PointerButton(MouseButtons.XButton1)==4&&RemoteForm.PointerButton(MouseButtons.XButton2)==5,"side mouse button mapping");
 Check(RemoteForm.MouseButtonEvent(4,false)==(0x0080u,1)&&RemoteForm.MouseButtonEvent(4,true)==(0x0100u,1),"back button press and release");
 Check(RemoteForm.MouseButtonEvent(5,false)==(0x0080u,2)&&RemoteForm.MouseButtonEvent(5,true)==(0x0100u,2),"forward button press and release");

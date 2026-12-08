@@ -1,7 +1,7 @@
 name: Build FlameSupport Windows installer
 on:
   push:
-    branches: [main]
+    branches: [main, codex/rebuild-session-core]
     paths:
       - 'app/**'
       - 'installer/**'
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: remoteconnect-stable
+  group: ${{ github.ref == 'refs/heads/main' && 'remoteconnect-stable' || github.ref }}
   cancel-in-progress: false
 jobs:
   build:

@@ -109,6 +109,10 @@ internal sealed class RemoteForm : Form
     readonly ActionButton retry=new() { Text = "Επανάληψη", AutoSize = true, Visible = false };
     readonly ConnectionStatusLabel status=new(){Name="ConnectionStatus",Text="Σύνδεση στον server…",AutoSize=true,MaximumSize=new Size(380,0)};
     readonly ViewerBox screen=new(){Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Theme.Viewer,Visible=false};
+    const string DesktopPausedMessage="Η απομακρυσμένη επιφάνεια εργασίας δεν είναι διαθέσιμη.\r\nΑν εμφανίζεται προτροπή των Windows, απάντησε τοπικά στο άλλο PC.";
+    readonly Label desktopPaused=new(){Dock=DockStyle.Fill,Visible=false,TextAlign=ContentAlignment.MiddleCenter,
+        ForeColor=Theme.Text,BackColor=Theme.Viewer,Text=DesktopPausedMessage};
+    int presentedDesktopEpoch=-1;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
     readonly System.Windows.Forms.Timer listener = new() { Interval = 1600 };
     readonly System.Windows.Forms.Timer clipboardTimer = new() { Interval = 80 };
@@ -123,7 +127,7 @@ internal sealed class RemoteForm : Form
     long nextListenAt,nextJoinAt;
     int hostFailures;
     Task disconnecting=Task.CompletedTask;
-    MouseEventArgs? latestMove;
+    (MouseEventArgs Event,int DesktopEpoch)? latestMove;
     Task keyboardSend=Task.CompletedTask;
     Size homeSize;
     LatestDesktopFrame? latestDesktop;
@@ -237,7 +241,7 @@ internal sealed class RemoteForm : Form
         streamOptionsButton.Click+=(_,_)=>OpenStreamSettings();
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις εικόνας, ήχου και μετρήσεις (F9)");
         remoteBar.Controls.Add(ToolbarGroup(true,remoteStats));
-        viewport.Controls.Add(screen);layout.Controls.Add(viewport,0,2);
+        viewport.Controls.Add(screen);viewport.Controls.Add(desktopPaused);layout.Controls.Add(viewport,0,2);
         viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -306,14 +310,14 @@ internal sealed class RemoteForm : Form
         timer.Tick += (_,_) => { if(CanControl && Visible && WindowState!=FormWindowState.Minimized) { PresentLatestDesktop(); PresentRemoteCursor(); UpdateStreamStats(); } };
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
         screen.MouseMove += async (_,e)=>{
-            if(!CanControl)return;
-            latestMove=e;
+            if(!TryDesktopInputEpoch(out int epoch))return;
+            latestMove=(e,epoch);
             if(moving)return;
             moving=true;
             try{
-                while(CanControl && latestMove is MouseEventArgs next){
+                while(CanControl && latestMove is { } next){
                     latestMove=null;
-                    await Pointer(next,"move");
+                    await Pointer(next.Event,"move",next.DesktopEpoch);
                     await Task.Yield();
                 }
             }finally{moving=false;}
@@ -1051,7 +1055,7 @@ internal sealed class RemoteForm : Form
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -1078,6 +1082,7 @@ internal sealed class RemoteForm : Form
                     :viewerAvc444Available);
                 s.Avc444=s.UseFfmpeg&&p.Avc444;
                 s.LiveTuning=s.StreamV4&&p.LiveTuning;
+                s.DesktopStatus=s.StreamV4&&p.DesktopStatus;
                 s.LiveAudio=s.LiveTuning&&p.LiveAudio&&(!s.Host||allowSystemAudio);
                 s.FfmpegEncoder=s.LiveTuning&&(s.Host?s.UseFfmpeg:p.FfmpegEncoder);
                 s.WindowsEncoder=s.LiveTuning&&(s.Host?p.VideoH264&&await MfVideo.CanEncodeAsync(s.Token):p.WindowsEncoder);
@@ -1092,7 +1097,7 @@ internal sealed class RemoteForm : Form
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
@@ -1109,8 +1114,11 @@ internal sealed class RemoteForm : Form
                         Rectangle desktop=bounds; int mode=Math.Clamp(p.Quality,0,3);
                         Rectangle[] displays=s.MultiMonitor?Screen.AllScreens.OrderByDescending(x=>x.Primary).ThenBy(x=>x.Bounds.Left).ThenBy(x=>x.Bounds.Top).Take(16).Select(x=>x.Bounds).ToArray():[desktop];
                         if(displays.Length==0)displays=[desktop];
-                        await Task.Run(()=>DesktopStream.RunHostAsync(s,displays,mode,(packet,display)=>{
-                            lock(inputGate){if(inputSession==s&&!s.Token.IsCancellationRequested)ApplyInput(packet,display);}
+                        await Task.Run(()=>DesktopHostStream.RunAsync(s,displays,mode,(packet,display)=>{
+                            lock(inputGate){
+                                if(inputSession==s&&!s.Token.IsCancellationRequested&&
+                                    DesktopAvailabilityCheck.Read()==DesktopAvailability.Interactive)ApplyInput(packet,display);
+                            }
                             return Task.CompletedTask;
                         },text=>ReceiveClipboardAsync(s,text),active=>SetAudioNoticeAsync(s,active)));
                         return;
@@ -1142,7 +1150,7 @@ internal sealed class RemoteForm : Form
                     }));
                 }catch(InvalidOperationException){Interlocked.Exchange(ref presentPosted,0);}
             };
-            try { await Task.Run(()=>DesktopStream.RunViewerAsync(s,slot,text=>ReceiveClipboardAsync(s,text),monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitorButtons(monitors);},s.Token),audio)); }
+            try { await Task.Run(()=>DesktopViewerStream.RunAsync(s,slot,text=>ReceiveClipboardAsync(s,text),monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitorButtons(monitors);},s.Token),audio)); }
             finally { if(ReferenceEquals(viewerAudio,audio))viewerAudio=null;slot.Dispose(); }
             return;
         }
@@ -1189,9 +1197,25 @@ internal sealed class RemoteForm : Form
 
     void PresentLatestDesktop()
     {
-        if(!CanControl || !Visible || WindowState==FormWindowState.Minimized || latestDesktop?.Take() is not { } next)return;
-        if(session?.MultiMonitor==true && next.Epoch!=requestedMonitorEpoch){next.Image.Dispose();return;}
+        if(!CanControl||!Visible||WindowState==FormWindowState.Minimized||latestDesktop is not { } slot)return;
+        bool tracksDesktop=session?.DesktopStatus==true;
+        var desktop=slot.Desktop;
+        if(tracksDesktop&&desktop.Epoch>0&&desktop.Epoch!=presentedDesktopEpoch&&
+            (!desktop.Available||presentedDesktopEpoch>0||desktopPaused.Visible)){
+            presentedDesktopEpoch=-1;
+            latestMove=null;
+            var oldImage=screen.Image;
+            screen.Image=null;oldImage?.Dispose();
+            displayedCursor=-1;screen.Cursor=Cursors.Default;
+            desktopPaused.Text=desktop.Available?"Αναμονή νέας εικόνας…":DesktopPausedMessage;
+            if(!desktopPaused.Visible){desktopPaused.BringToFront();desktopPaused.Show();}
+        }
+        if(slot.Take() is not { } next)return;
+        if((tracksDesktop&&(!desktop.Available||next.DesktopEpoch!=desktop.Epoch||slot.Desktop!=desktop))||
+            (session?.MultiMonitor==true&&next.Epoch!=requestedMonitorEpoch)){next.Image.Dispose();return;}
+        presentedDesktopEpoch=next.DesktopEpoch;
         presentedMonitorEpoch=next.Epoch;
+        if(desktopPaused.Visible){desktopPaused.Hide();screen.Focus();}
         var previous=screen.Image;bool changedSize=previous?.Size!=next.Image.Size;
         screen.FrameReadyAt=next.ReadyAt;
         screen.Image=next.Image;previous?.Dispose();
@@ -1244,6 +1268,10 @@ internal sealed class RemoteForm : Form
         long age=now-lastReceivedAt;
         double fps=receivedFrames*1000.0/elapsed;
         receivedFrames=0;lastStatsAt=now;
+        if(session?.DesktopStatus==true&&latestDesktop?.Desktop is {Epoch:>0,Available:false}){
+            status.Text="Αναμονή τοπικής ενέργειας στο άλλο PC";
+            return;
+        }
         bool idle=latestDesktop is { } slot&&now-Interlocked.Read(ref slot.IdleAt)<3500;
         if(age>(session?.StreamV4==true?7500:3500)&&!idle) {
             status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s";
@@ -1305,10 +1333,20 @@ internal sealed class RemoteForm : Form
         if(session==s && accepted && s.ClipboardText)clipboardBridge?.ApplyRemote(text);
     },s.Token);
 
+    bool TryDesktopInputEpoch(out int epoch)
+    {
+        epoch=0;
+        if(!CanControl)return false;
+        if(session?.DesktopStatus!=true)return true;
+        if(latestDesktop?.Desktop is not {Available:true} desktop||desktop.Epoch!=presentedDesktopEpoch)return false;
+        epoch=desktop.Epoch;
+        return true;
+    }
+
     void QueueKeyboard(string type,int key,bool flushClipboard)
     {
         var active=session;
-        if(active==null)return;
+        if(active==null||!TryDesktopInputEpoch(out int desktopEpoch))return;
         int epoch=requestedMonitorEpoch;
         if(type!="release"&&active.MultiMonitor&&presentedMonitorEpoch!=epoch)return;
         var previous=keyboardSend;
@@ -1316,9 +1354,11 @@ internal sealed class RemoteForm : Form
         async Task SendAfterAsync(){
             try{
                 await previous;
-                if(session!=active||!CanControl)return;
+                if(session!=active||!TryDesktopInputEpoch(out int currentEpoch)||currentEpoch!=desktopEpoch)return;
                 if(flushClipboard && clipboardBridge is { } bridge)await bridge.FlushAsync();
-                if(session==active&&CanControl&&(type=="release"||!active.MultiMonitor||epoch==requestedMonitorEpoch))await SafeSend(new Packet(type,Key:key,MonitorEpoch:epoch));
+                if(session==active&&TryDesktopInputEpoch(out currentEpoch)&&currentEpoch==desktopEpoch&&
+                    (type=="release"||!active.MultiMonitor||epoch==requestedMonitorEpoch))
+                    await SafeSend(new Packet(type,Key:key,MonitorEpoch:epoch,DesktopEpoch:desktopEpoch));
             }catch(OperationCanceledException){}catch{if(session==active)End("Connection lost");}
         }
     }
@@ -1441,16 +1481,17 @@ internal sealed class RemoteForm : Form
         if(notice!=null&&!notice.IsDisposed){notice.Close();notice.Dispose();}
         RefreshTray();
     }
-    async Task Pointer(MouseEventArgs e, string type)
+    async Task Pointer(MouseEventArgs e,string type,int? capturedEpoch=null)
     {
-        if (!CanControl || screen.Image == null || (session?.MultiMonitor==true&&presentedMonitorEpoch!=requestedMonitorEpoch)) return;
+        if(!TryDesktopInputEpoch(out int desktopEpoch)||(capturedEpoch.HasValue&&capturedEpoch!=desktopEpoch)||
+            screen.Image==null||(session?.MultiMonitor==true&&presentedMonitorEpoch!=requestedMonitorEpoch))return;
         var imageRect=ViewerBox.ImageBounds(screen.ClientSize,screen.Image.Size,screen.ViewMode);
         if(imageRect.IsEmpty)return;
         var point=ViewerBox.RemotePoint(e.Location,imageRect);
         int x=point.X,y=point.Y;
         int button = PointerButton(e.Button);
         if ((type == "down" || type == "up") && button == 0) return;
-        await SafeSend(new Packet(type, X: x, Y: y, Button: button, Delta: e.Delta,MonitorEpoch:presentedMonitorEpoch));
+        await SafeSend(new Packet(type, X: x, Y: y, Button: button, Delta: e.Delta,MonitorEpoch:presentedMonitorEpoch,DesktopEpoch:desktopEpoch));
     }
 
     void ApplyInput(Packet p,Rectangle? display=null)
@@ -1503,8 +1544,10 @@ internal sealed class RemoteForm : Form
     }
     void ReleaseInput()
     {
-        foreach (int k in heldKeys) Key(k, true);
-        foreach (int b in heldButtons) MouseButton(b, true);
+        if((heldKeys.Count>0||heldButtons.Count>0)&&DesktopAvailabilityCheck.Read()==DesktopAvailability.Interactive){
+            foreach (int k in heldKeys) Key(k, true);
+            foreach (int b in heldButtons) MouseButton(b, true);
+        }
         heldKeys.Clear(); heldButtons.Clear();
     }
     void End(string message)
@@ -1523,6 +1566,7 @@ internal sealed class RemoteForm : Form
         if (s is {Host:false} && WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
         Text = "FlameSupport"; TopMost = false; listening = false;
         latestMove=null;if(s is {Host:false}&&!homeSize.IsEmpty){Size=homeSize;homeSize=Size.Empty;}
+        presentedDesktopEpoch=-1;desktopPaused.Hide();
         screen.Visible = false; UpdateButtons(); ApplyViewerLayout();
         screen.FrameReadyAt=0;screen.RenderWait=screen.RenderDraw=default;
         var im = screen.Image; screen.Image = null; im?.Dispose();

@@ -1,0 +1,54 @@
+using System.Diagnostics;
+
+// One decoded frame waiting for presentation. The UI never gates receive/ACK.
+internal sealed class LatestDesktopFrame : IDisposable
+{
+    readonly object gate=new();
+    (Bitmap Image,int Bytes,int Epoch,long ReadyAt,int DesktopEpoch)? frame;
+    DesktopControlState desktop = new(0, false);
+    internal DesktopControlState Desktop => Volatile.Read(ref desktop);
+    int replaced;
+    bool closed;
+    internal int TakeReplacedCount()=>Interlocked.Exchange(ref replaced,0);
+    internal Action? FrameAvailable;
+    CursorSnapshot? cursor;
+    internal volatile LiveVideoConfig? VideoConfig;
+    internal volatile LiveHostStats? HostStats;
+    internal volatile LiveViewerStats? ViewerStats;
+    internal long HostStatsAt,IdleAt;
+    internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
+    internal void SetCursor(int kind,int epoch)=>Volatile.Write(ref cursor,new CursorSnapshot(kind,epoch));
+    internal void SetDesktop(DesktopControlState next)
+    {
+        lock (gate) {
+            if (closed) return;
+            Volatile.Write(ref desktop, next);
+            frame?.Image.Dispose();
+            frame = null;
+            Volatile.Write(ref cursor, null);
+        }
+        FrameAvailable?.Invoke();
+    }
+
+    internal void Publish(Bitmap image,int bytes,int epoch=0)
+    {
+        lock(gate) {
+            if(closed){image.Dispose();return;}
+            if(frame is { } queued){
+                queued.Image.Dispose();
+                Interlocked.Increment(ref replaced);
+            }
+            frame=(image,bytes,epoch,Stopwatch.GetTimestamp(),desktop.Epoch);
+        }
+        // Never invoke a presentation callback while holding the frame lock.
+        FrameAvailable?.Invoke();
+    }
+    internal (Bitmap Image,int Bytes,int Epoch,long ReadyAt,int DesktopEpoch)? Take()
+    {
+        lock(gate){var result=frame;frame=null;return result;}
+    }
+    public void Dispose()
+    {
+        lock(gate){closed=true;frame?.Image.Dispose();frame=null;FrameAvailable=null;}
+    }
+}

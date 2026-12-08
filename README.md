@@ -14,6 +14,10 @@ Install the first updater-enabled portable EXE once on each PC. Keep it in a wri
 
 The main build workflow tests and publishes version 1.0.RUN_NUMBER. Keep the workflow run counter increasing.
 
+## Windows prompts and the lock screen
+
+When Windows switches to a protected desktop, FlameSupport pauses capture and remote input. Complete any Windows prompt at the host PC. After Windows returns to the interactive desktop, FlameSupport starts a fresh H.264 stream and resumes remote input. Update both PCs to see the pause notice in the viewer.
+
 ## Picture quality
 Update both PCs for live quality control. Choose before connecting or during a session. F8 opens the same menu in fullscreen. The viewer remembers the selection locally.
 
