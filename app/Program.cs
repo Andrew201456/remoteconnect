@@ -142,17 +142,25 @@ internal sealed class RemoteForm : Form
     readonly ActionButton profileButton=new(){Name="ProfileButton",AutoSize=true,AccessibleName="Ποιότητα εικόνας"};
     readonly ContextMenuStrip qualityMenu=new();
     int qualityMode;
-    readonly FlowLayoutPanel monitorBar=new(){AutoSize=true,WrapContents=true,Margin=new Padding(0,0,4,0),Visible=false};
-    readonly FlowLayoutPanel remoteBar=new(){Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty,Padding=new Padding(8,5,8,5),BackColor=Theme.Card,Visible=false};
+    readonly TableLayoutPanel remoteBar=new(){
+        Name="SessionToolbar",Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+        ColumnCount=1,RowCount=2,Margin=Padding.Empty,BackColor=Theme.Card,Visible=false
+    };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty,Visible=false};
-    readonly Label peerLabel=new(){AutoSize=true,Margin=new Padding(3,10,8,0),ForeColor=Color.White};
-    readonly Label remoteStats=new(){AutoSize=false,Size=new Size(258,32),TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(4,2,0,0)};
-    readonly FlowLayoutPanel qualityButtons=new(){AutoSize=true,WrapContents=false,Margin=new Padding(5,0,5,0)};
-    readonly FlowLayoutPanel viewButtons=new(){AutoSize=true,WrapContents=false,Margin=new Padding(5,0,5,0)};
-    readonly Label monitorLabel=new(){AutoSize=true,Margin=new Padding(4,10,5,0),ForeColor=Theme.Muted};
+    readonly Label peerLabel=new(){AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(0,0,12,0),ForeColor=Theme.Text};
+    readonly Label remoteStats=new(){
+        AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,
+        ForeColor=Theme.Muted,Margin=new Padding(0,0,8,0)
+    };
+    readonly ActionButton monitorButton=new(){Name="MonitorDropdown",AccessibleName="Επιλογή οθόνης",AutoSize=true,Visible=false};
+    readonly ActionButton viewButton=new(){Name="ViewDropdown",AccessibleName="Προβολή εικόνας",AutoSize=true,Text="Προσαρμογή  ▾"};
+    readonly ActionButton sessionQualityButton=new(){Name="SessionQualityDropdown",AccessibleName="Προφίλ ποιότητας",AutoSize=true};
+    readonly ContextMenuStrip monitorMenu=new(),viewMenu=new();
+    static readonly string[] ViewModes=["Προσαρμογή","Πραγματικό μέγεθος (100%)","Κάλυψη"];
+    static readonly string[] ShortQualityModes=["Αυτόματη","Ταχύτητα 720p","Ισορροπημένη","Ευκρίνεια"];
     int viewerMode;
     readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις ροής ▾",AccessibleName="Ρυθμίσεις ροής",AutoSize=true};
-    readonly ActionButton remoteStop=new(){Text="Αποσύνδεση",AutoSize=true,BackColor=Theme.Danger};
+    readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AutoSize=true,BackColor=Theme.Danger};
 
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];
@@ -188,7 +196,7 @@ internal sealed class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        ClientSize=new Size(780,490);MinimumSize=new Size(450,550);
+        ClientSize=new Size(800,510);MinimumSize=new Size(450,550);
         var layout=new TableLayoutPanel{
             Name="MainContent",AutoScroll=true,Dock=DockStyle.Fill,Padding=HomeInsets,Margin=Padding.Empty,
             ColumnCount=1,RowCount=3
@@ -212,27 +220,7 @@ internal sealed class RemoteForm : Form
         home.Controls.Add(CreateHomeWorkspace(heading),0,1);
         layout.Controls.Add(remoteBar,0,1);
 
-        foreach(var entry in new[]{"Προσαρμογή","100%","Κάλυψη"}.Select((name,index)=>(name,index))){
-            var b=ToolButton(entry.name,entry.index);
-            monitorTips.SetToolTip(b,new[]{"Προσαρμογή χωρίς μεγέθυνση","Πραγματικό μέγεθος εικόνας","Πλήρης κάλυψη"}[entry.index]);
-            b.Click+=(_,_)=>{viewerMode=entry.index;RefreshToolButtons(viewButtons,viewerMode);ConfigureViewport();if(CanControl)screen.Focus();};
-            viewButtons.Controls.Add(b);
-        }
-        foreach(var entry in new[]{"Auto","Speed 720p","Balanced 900p","Detail 1080p"}.Select((name,index)=>(name,index))){
-            var b=ToolButton(entry.name,entry.index);
-            monitorTips.SetToolTip(b,Modes[entry.index]);
-            b.Click+=async (_,_)=>await SetQualityAsync(entry.index);
-            qualityButtons.Controls.Add(b);
-        }
-        RefreshToolButtons(viewButtons,viewerMode);RefreshToolButtons(qualityButtons,qualityMode);
-        remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
-        status.TextChanged+=(_,_)=>remoteStats.Text=status.Text;
-        // Keep each category together when the outer toolbar wraps.
-        remoteBar.Controls.Add(ToolbarGroup(false,peerLabel,monitorBar,monitorLabel));
-        remoteBar.Controls.Add(ToolbarGroup(true,viewButtons));
-        remoteBar.Controls.Add(ToolbarGroup(true,qualityButtons));
-        remoteBar.Controls.Add(ToolbarGroup(false,streamOptionsButton));
-        remoteBar.Controls.Add(ToolbarGroup(true,fullscreenButton,remoteStop));
+        BuildSessionToolbar();
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
         streamMenu.Closed+=(_,_)=>{
             if(CanControl&&IsHandleCreated&&!Disposing)
@@ -240,7 +228,6 @@ internal sealed class RemoteForm : Form
         };
         streamOptionsButton.Click+=(_,_)=>OpenStreamSettings();
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις εικόνας, ήχου και μετρήσεις (F9)");
-        remoteBar.Controls.Add(ToolbarGroup(true,remoteStats));
         viewport.Controls.Add(screen);viewport.Controls.Add(desktopPaused);layout.Controls.Add(viewport,0,2);
         viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -362,8 +349,8 @@ internal sealed class RemoteForm : Form
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var brand=new FlowLayoutPanel{AutoSize=true,WrapContents=false,Margin=Padding.Empty,Anchor=AnchorStyles.Left};
-        var brandTitle=Theme.Caption("FlameSupport",18,true);
-        brandTitle.Margin=new Padding(0,4,0,0);
+        var brandTitle=Theme.Caption("FlameSupport",23,true);
+        brandTitle.Margin=Padding.Empty;
         brand.Controls.Add(new FlameMark());
         brand.Controls.Add(brandTitle);
         settings.Anchor=AnchorStyles.Right;
@@ -384,11 +371,11 @@ internal sealed class RemoteForm : Form
 
         void ApplyDensity(bool wide)
         {
-            heading.Margin=new Padding(0,0,0,wide?18:9);
+            heading.Margin=new Padding(0,0,0,wide?22:8);
             deviceTitle.Visible=wide;
-            device.Padding=wide?new Padding(18,15,18,16):new Padding(14,6,14,6);
+            device.Padding=wide?new Padding(18,18,18,16):new Padding(12,5,12,5);
             deviceRule.Margin=wide?new Padding(0,11,0,6):new Padding(0,5,0,3);
-            connection.Padding=wide?new Padding(19,15,19,16):new Padding(14,9,14,9);
+            connection.Padding=wide?new Padding(18,16,19,15):new Padding(10,6,10,6);
             connectionTitle.Margin=new Padding(0,0,0,wide?13:6);
             profile.Margin=new Padding(0,0,0,wide?10:7);
             foreach(var field in connection.Controls.OfType<Surface>()){
@@ -396,14 +383,12 @@ internal sealed class RemoteForm : Form
                 field.Padding=wide?new Padding(13,10,13,10):new Padding(13,7,13,7);
             }
         }
-        var workspace=new TableLayoutPanel{
-            Name="HomeWorkspace",Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-            ColumnCount=1,RowCount=2,Margin=Padding.Empty
+        var workspace=new Surface(1){
+            Name="HomeWorkspace",RowCount=2,Margin=Padding.Empty,Padding=new Padding(8),CornerRadius=16
         };
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         workspace.Controls.Add(device,0,0);
         workspace.Controls.Add(connection,0,1);
-        device.Margin=new Padding(0,0,0,8);
+        device.Margin=new Padding(0,0,0,5);
         ApplyDensity(false);
 
         void Arrange()
@@ -420,7 +405,8 @@ internal sealed class RemoteForm : Form
                 workspace.ColumnStyles.Clear();
                 workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,57));
                 workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,43));
-                device.Margin=new Padding(8,0,0,0);
+                device.Dock=DockStyle.Fill;
+                device.Margin=Padding.Empty;
                 connection.Margin=new Padding(0,0,8,0);
             }else{
                 workspace.RowCount=2;
@@ -429,7 +415,8 @@ internal sealed class RemoteForm : Form
                 workspace.ColumnCount=1;
                 workspace.ColumnStyles.Clear();
                 workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-                device.Margin=new Padding(0,0,0,8);
+                device.Dock=DockStyle.Top;
+                device.Margin=new Padding(0,0,0,5);
                 connection.Margin=Padding.Empty;
             }
             ApplyDensity(wide);
@@ -444,10 +431,12 @@ internal sealed class RemoteForm : Form
 
     Surface CreateConnectionPanel()
     {
-        var connect=new Surface(1){Name="ConnectionForm",RowCount=7,Padding=new Padding(19,15,19,16),Margin=Padding.Empty};
+        var connect=new Surface(1){
+            Name="ConnectionForm",RowCount=7,Padding=new Padding(19,15,19,16),Margin=Padding.Empty,Frameless=true
+        };
         for(int i=0;i<6;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.RowStyles.Add(new RowStyle(SizeType.Absolute,47));
-        var title=Theme.Caption("Σύνδεση σε άλλο PC",15,true);
+        var title=Theme.Caption("Σύνδεση σε άλλο PC",17,true);
         title.Name="ConnectionHeading";
         title.Margin=new Padding(0,0,0,13);
         connect.Controls.Add(title,0,0);
@@ -488,9 +477,12 @@ internal sealed class RemoteForm : Form
 
     Surface CreateDevicePanel()
     {
-        var local=new Surface(1){Name="DevicePanel",RowCount=4,Padding=new Padding(18,15,18,16),Margin=Padding.Empty};
+        var local=new Surface(1){
+            Name="DevicePanel",RowCount=4,Padding=new Padding(18,15,18,16),Margin=Padding.Empty,
+            BackColor=Theme.Device,CornerRadius=10
+        };
         for(int i=0;i<4;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var title=Theme.Caption("Αυτός ο υπολογιστής",15,true);
+        var title=Theme.Caption("Αυτός ο υπολογιστής",12,true);
         title.Name="DeviceHeading";
         title.Margin=new Padding(0,0,0,11);
         local.Controls.Add(title,0,0);
@@ -501,9 +493,9 @@ internal sealed class RemoteForm : Form
         var idLabel=Theme.Caption("Το ID μου",9);
         idLabel.Margin=new Padding(0,0,0,1);
         idRow.Controls.Add(idLabel,0,0);
-        ownId.Font=new Font("Consolas",21);
-        ownId.BackColor=Theme.Card;
-        ownId.ForeColor=Theme.Text;
+        ownId.Font=new Font("Consolas",22);
+        ownId.BackColor=Theme.Device;
+        ownId.ForeColor=Theme.Accent;
         ownId.BorderStyle=BorderStyle.None;
         ownId.TabStop=false;
         ownId.Margin=Padding.Empty;
@@ -545,17 +537,6 @@ internal sealed class RemoteForm : Form
         return local;
     }
 
-    static ActionButton ToolButton(string text,int index)=>new(){
-        Text=text,Tag=index,AutoSize=true,Padding=new Padding(8,3,8,3),Margin=new Padding(2),
-        MinimumSize=new Size(0,32),BackColor=Theme.Button,Font=new Font("Segoe UI Semibold",9)
-    };
-
-    static void RefreshToolButtons(FlowLayoutPanel group,int index)
-    {
-        foreach(var button in group.Controls.OfType<ActionButton>())
-            button.BackColor=button.Tag is int value&&value==index?Theme.Selected:Theme.Button;
-    }
-
     static string ProfileLabel(int mode)=>Modes[mode]+"  ▾";
 
     async Task SetQualityAsync(int mode)
@@ -563,7 +544,7 @@ internal sealed class RemoteForm : Form
         if(qualityMode!=mode){
             qualityMode=mode;
             profileButton.Text=ProfileLabel(mode);
-            RefreshToolButtons(qualityButtons,mode);
+            sessionQualityButton.Text=ShortQualityModes[mode]+"  ▾";
             try{Registry.SetValue(RegistryPath,"Quality",mode,RegistryValueKind.DWord);}catch{}
             if(CanControl&&session?.StreamV2==true)await SafeSend(new Packet("quality",Quality:mode));
         }
@@ -593,16 +574,65 @@ internal sealed class RemoteForm : Form
     protected override void Dispose(bool disposing)
     {
         // WinForms still uses the menu handle after Closed returns on an item click.
-        if(disposing){streamMenu?.Dispose();qualityMenu.Dispose();}
+        if(disposing){streamMenu?.Dispose();qualityMenu.Dispose();viewMenu.Dispose();monitorMenu.Dispose();}
         base.Dispose(disposing);
     }
-    static FlowLayoutPanel ToolbarGroup(bool separator,params Control[] controls)
+    void BuildSessionToolbar()
     {
-        var group=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,Margin=Padding.Empty,BackColor=Theme.Card};
-        if(separator)group.Controls.Add(new Panel{Name="ToolbarSeparator",Size=new Size(1,28),Margin=new Padding(8,5,8,0),BackColor=Theme.Line});
-        foreach(var control in controls)group.Controls.Add(control);
-        return group;
+        remoteBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        var heading=new TableLayoutPanel{
+            Name="SessionHeading",Dock=DockStyle.Top,AutoSize=true,ColumnCount=3,RowCount=1,
+            Margin=Padding.Empty,Padding=new Padding(12,6,12,6),BackColor=Theme.Device
+        };
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        remoteStop.Anchor=AnchorStyles.Right;
+        remoteStop.Margin=Padding.Empty;
+        remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
+        status.TextChanged+=(_,_)=>{
+            remoteStats.Text=status.Text;
+            if(remoteBar.Visible)monitorTips.SetToolTip(remoteStats,status.Text);
+        };
+        heading.Controls.Add(peerLabel,0,0);
+        heading.Controls.Add(remoteStats,1,0);
+        heading.Controls.Add(remoteStop,2,0);
+        remoteBar.Controls.Add(heading,0,0);
+
+        var actions=new FlowLayoutPanel{
+            Name="SessionActions",Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+            Margin=Padding.Empty,Padding=new Padding(10,4,8,4),WrapContents=true,BackColor=Theme.Card
+        };
+        actions.Controls.AddRange([monitorButton,viewButton,sessionQualityButton,streamOptionsButton,fullscreenButton]);
+        remoteBar.Controls.Add(actions,0,1);
+        sessionQualityButton.Text=ShortQualityModes[qualityMode]+"  ▾";
+        sessionQualityButton.Click+=(_,_)=>qualityMenu.Show(sessionQualityButton,new Point(0,sessionQualityButton.Height));
+        monitorTips.SetToolTip(fullscreenButton,"Πλήρης οθόνη (F11)");
+
+        for(int i=0;i<ViewModes.Length;i++){
+            int mode=i;
+            var item=new ToolStripMenuItem(ViewModes[i]);
+            item.Click+=(_,_)=>{
+                viewerMode=mode;
+                viewButton.Text=(mode==1?"100%":ViewModes[mode])+"  ▾";
+                ConfigureViewport();
+            };
+            viewMenu.Items.Add(item);
+        }
+        viewMenu.Opening+=(_,_)=>{
+            for(int i=0;i<viewMenu.Items.Count;i++)
+                if(viewMenu.Items[i] is ToolStripMenuItem item)item.Checked=i==viewerMode;
+        };
+        foreach(var (button,menu) in new[]{(monitorButton,monitorMenu),(viewButton,viewMenu)}){
+            Theme.StyleMenu(menu);
+            button.Click+=(_,_)=>menu.Show(button,new Point(0,button.Height));
+            menu.Closed+=(_,_)=>{
+                if(CanControl&&IsHandleCreated&&!Disposing)
+                    BeginInvoke((Action)(()=>{if(CanControl&&screen.CanFocus)screen.Focus();}));
+            };
+        }
     }
+
     void InitializeAppTray()
     {
         if(appTray!=null||closing)return;
@@ -696,7 +726,7 @@ internal sealed class RemoteForm : Form
         profileButton.Enabled=idle;
         stop.Visible=session!=null&&!listening;
         fullscreenButton.Visible=CanControl;
-        qualityButtons.Enabled=CanControl&&session?.StreamV2==true;
+        sessionQualityButton.Enabled=CanControl&&session?.StreamV2==true;
         streamOptionsButton.Enabled=CanControl;
         resume.Visible=paused&&Configured&&session==null&&!busy;
         RefreshTray();
@@ -1134,7 +1164,8 @@ internal sealed class RemoteForm : Form
             accepted = true; status.Text = "Αναμονή εικόνας…";
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
             homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
-            peerLabel.Text="● "+DeviceDirectory.Format(s.PeerId??hostId);viewerMode=0;RefreshToolButtons(viewButtons,0);
+            peerLabel.Text="PC "+DeviceDirectory.Format(s.PeerId??hostId);
+            viewerMode=0;viewButton.Text=ViewModes[0]+"  ▾";
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
             StartClipboard(s);
             var slot=new LatestDesktopFrame(); latestDesktop=slot;
@@ -1153,39 +1184,41 @@ internal sealed class RemoteForm : Form
                     }));
                 }catch(InvalidOperationException){Interlocked.Exchange(ref presentPosted,0);}
             };
-            try { await Task.Run(()=>DesktopViewerStream.RunAsync(s,slot,text=>ReceiveClipboardAsync(s,text),monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitorButtons(monitors);},s.Token),audio)); }
+            try { await Task.Run(()=>DesktopViewerStream.RunAsync(s,slot,text=>ReceiveClipboardAsync(s,text),monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitors(monitors);},s.Token),audio)); }
             finally { if(ReferenceEquals(viewerAudio,audio))viewerAudio=null;slot.Dispose(); }
             return;
         }
     }
 
-    void SetMonitorButtons(MonitorInfo[] monitors)
+    void SetMonitors(MonitorInfo[] monitors)
     {
-        foreach(Control item in monitorBar.Controls.Cast<Control>().ToArray()){monitorTips.SetToolTip(item,null);item.Dispose();}
-        monitorBar.Controls.Clear();remoteMonitors=monitors;
+        foreach(var item in monitorMenu.Items.Cast<ToolStripItem>().ToArray())item.Dispose();
+        monitorMenu.Items.Clear();
+        remoteMonitors=monitors;
         requestedMonitor=0;requestedMonitorEpoch=0;presentedMonitorEpoch=-1;
-        monitorLabel.Text="";
         foreach(var monitor in monitors){
             int index=monitor.Index;
-            var button=ToolButton($"Οθόνη {index+1}{(index==0?"*":"")}",index);
-            button.AccessibleName=$"Οθόνη {index+1}";
-            monitorTips.SetToolTip(button,$"Οθόνη {index+1} · {monitor.Width}×{monitor.Height}"+(index==0?" · Κύρια":""));
-            button.Click+=async (_,_)=>await SelectMonitorAsync(index);
-            monitorBar.Controls.Add(button);
+            var item=new ToolStripMenuItem($"Οθόνη {index+1} · {monitor.Width}×{monitor.Height}"+(index==0?" · Κύρια":""));
+            item.Click+=async (_,_)=>await SelectMonitorAsync(index);
+            monitorMenu.Items.Add(item);
         }
-        monitorBar.Visible=CanControl&&monitors.Length>0;RefreshMonitorButtons();
+        monitorButton.Visible=CanControl&&monitors.Length>0;
+        RefreshMonitorMenu();
     }
-    void RefreshMonitorButtons(){
-        RefreshToolButtons(monitorBar,requestedMonitor);
-        monitorLabel.Text=requestedMonitor>=0&&requestedMonitor<remoteMonitors.Length
-            ? $"{remoteMonitors[requestedMonitor].Width}×{remoteMonitors[requestedMonitor].Height}" : "";
+
+    void RefreshMonitorMenu()
+    {
+        for(int i=0;i<monitorMenu.Items.Count;i++)
+            if(monitorMenu.Items[i] is ToolStripMenuItem item)item.Checked=i==requestedMonitor;
+        monitorButton.Text=$"Οθόνη {requestedMonitor+1}  ▾";
     }
+
     async Task SelectMonitorAsync(int index)
     {
         if(!CanControl||session is not {MultiMonitor:true} active||index<0||index>=remoteMonitors.Length||index==requestedMonitor)return;
         requestedMonitor=index;requestedMonitorEpoch++;
         int epoch=requestedMonitorEpoch;
-        latestMove=null;displayedCursor=-1;screen.Cursor=Cursors.Default;RefreshMonitorButtons();
+        latestMove=null;displayedCursor=-1;screen.Cursor=Cursors.Default;RefreshMonitorMenu();
         var previous=screen.Image;screen.Image=null;previous?.Dispose();screen.Invalidate();
         status.Text=$"Αλλαγή στην οθόνη {index+1}…";
         await SafeSend(new Packet("monitorSelect",Monitor:index,MonitorEpoch:epoch));
@@ -1566,7 +1599,7 @@ internal sealed class RemoteForm : Form
         streamMenu.Close();streamMenu.SetDiagnostics(null);
         viewerAudio?.SetEnabled(false);viewerAudio=null;
         keyboardSend=Task.CompletedTask;
-        SetMonitorButtons([]);displayedCursor=-1;screen.Cursor=Cursors.Default;
+        SetMonitors([]);displayedCursor=-1;screen.Cursor=Cursors.Default;
         lock(inputGate){inputSession=null;ReleaseInput();}
         if(s!=null)disconnecting=Task.WhenAll(disconnecting,s.CloseGracefullyAsync());
         latestDesktop?.Dispose(); latestDesktop=null;

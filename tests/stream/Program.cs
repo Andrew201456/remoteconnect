@@ -555,7 +555,14 @@ foreach(int width in new[]{780,460,740}){
         "input labels stay visible independently of the field content");
     Check(controls.OfType<Button>().Single(b=>b.Name=="ProfileButton").AccessibleName=="Ποιότητα εικόνας",
         "profile menu retains an accessible name");
-    Check(controls.Count(c=>c.Name=="ToolbarSeparator")==4,"four toolbar category separators");
+    var sessionToolbar=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionToolbar");
+    var sessionHeading=(TableLayoutPanel)sessionToolbar.GetControlFromPosition(0,0)!;
+    var sessionActions=(FlowLayoutPanel)sessionToolbar.GetControlFromPosition(0,1)!;
+    Check(sessionHeading.GetControlFromPosition(2,0)?.Name=="SessionDisconnect",
+        "session disconnect stays at the end of the session heading");
+    Check(new[]{"MonitorDropdown","ViewDropdown","SessionQualityDropdown","LiveStreamOptionsButton"}.All(name=>
+        sessionActions.Controls.OfType<Button>().Any(b=>b.Name==name&&!string.IsNullOrEmpty(b.AccessibleName))),
+        "session actions expose named monitor, view, profile and stream dropdowns");
     var connect=controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση");
     var connectionStatus=controls.OfType<Label>().Single(label=>label.Name=="ConnectionStatus");
     var sessionLayout=(TableLayoutPanel)connectionStatus.Parent!;

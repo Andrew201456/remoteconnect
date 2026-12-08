@@ -4,8 +4,9 @@ using System.Drawing.Drawing2D;
 
 internal static class Theme
 {
-    internal static readonly Color Night=Color.FromArgb(16,19,24), Card=Color.FromArgb(25,30,38),
-        Field=Color.FromArgb(17,21,28), Line=Color.FromArgb(48,57,70), Muted=Color.FromArgb(169,182,199),
+    internal static readonly Color Night=Color.FromArgb(15,21,30), Card=Color.FromArgb(24,33,45),
+        Device=Color.FromArgb(32,45,59), Field=Color.FromArgb(15,23,34),
+        Line=Color.FromArgb(57,73,91), Muted=Color.FromArgb(175,189,205),
         Text=Color.FromArgb(244,247,251), Accent=Color.FromArgb(255,169,112), OnAccent=Color.FromArgb(38,21,13),
         Button=Color.FromArgb(32,40,52), Selected=Color.FromArgb(69,50,42), Danger=Color.FromArgb(109,46,49),
         Hover=Color.FromArgb(52,65,84), Ready=Color.FromArgb(132,219,179), Error=Color.FromArgb(255,163,153),
@@ -71,6 +72,9 @@ internal static class Theme
 
 internal sealed class Surface : TableLayoutPanel
 {
+    internal bool Frameless;
+    internal int CornerRadius=13;
+
     internal Surface(int columns)
     {
         DoubleBuffered=true;
@@ -89,9 +93,10 @@ internal sealed class Surface : TableLayoutPanel
     {
         if(Width<2||Height<2)return;
         var g=e.Graphics;
-        g.Clear(Parent?.BackColor??Theme.Night);
+        g.Clear(Frameless?BackColor:Parent?.BackColor??Theme.Night);
+        if(Frameless)return;
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var shape=Theme.Round(new Rectangle(0,0,Width-1,Height-1),BackColor==Theme.Field?7:13);
+        using var shape=Theme.Round(new Rectangle(0,0,Width-1,Height-1),BackColor==Theme.Field?7:CornerRadius);
         using var fill=new SolidBrush(BackColor);
         using var border=new Pen(ContainsFocus&&BackColor==Theme.Field?Theme.Accent:Theme.Line);
         g.FillPath(fill,shape);
