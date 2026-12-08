@@ -7,6 +7,21 @@ static void Check(bool ok,string name){
     if(!ok)throw new Exception(name);
     Console.WriteLine("PASS "+name);
 }
+Task.Run(async ()=>{
+    int calls=0;
+    var second=new TaskCompletionSource<(System.Net.WebSockets.WebSocketMessageType Type,byte[] Data)?>(TaskCreationOptions.RunContinuationsAsynchronously);
+    await using var ahead=new ViewerReceiveAhead(token=>Interlocked.Increment(ref calls) switch {
+        1=>Task.FromResult<(System.Net.WebSockets.WebSocketMessageType Type,byte[] Data)?>((System.Net.WebSockets.WebSocketMessageType.Binary,new byte[]{1})),
+        2=>second.Task.WaitAsync(token),
+        _=>Task.FromResult<(System.Net.WebSockets.WebSocketMessageType Type,byte[] Data)?>(null)
+    },CancellationToken.None);
+    var first=await ahead.ReadAsync();
+    Check(first.Message!.Value.Data[0]==1&&calls==2,"viewer starts exactly one next receive while processing");
+    second.SetResult((System.Net.WebSockets.WebSocketMessageType.Binary,new byte[]{2}));
+    var next=await ahead.ReadAsync();
+    Check(next.Message!.Value.Data[0]==2&&calls==3&&next.At>=first.At,"viewer receives in order with arrival timestamps");
+    Check((await ahead.ReadAsync()).Message==null&&calls==3,"viewer prefetch stops at EOF");
+}).GetAwaiter().GetResult();
 var desktopGate=new DesktopSessionGate();
 Check(!desktopGate.AllowsInput(0,false)&&!desktopGate.AllowsInput(0,true),"desktop input starts blocked");
 var firstDesktop=desktopGate.Observe(DesktopAvailability.Interactive);

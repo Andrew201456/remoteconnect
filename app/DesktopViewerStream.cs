@@ -7,6 +7,7 @@ internal static class DesktopViewerStream
     {
         using var parts=new ImageParts();
         using var video=new MfVideoDecoder();
+        await using var incoming=new ViewerReceiveAhead(s.ReceiveAsync,s.Token);
         using var clipboardUpdates=new LatestViewerClipboard(clipboard,s.Token);
         Avc444Decoder? avc=null;
         try{
@@ -26,10 +27,12 @@ internal static class DesktopViewerStream
             StreamTrace.Write("v3 background viewer started");
             while(!s.Token.IsCancellationRequested){
                 if(pendingAck is {IsCompleted:true}){await pendingAck.ConfigureAwait(false);pendingAck=null;}
-                var message=await s.ReceiveAsync().ConfigureAwait(false);
+                var received=await incoming.ReadAsync().ConfigureAwait(false);
+                var message=received.Message;
                 if(message==null){if(pendingAck!=null)await pendingAck.ConfigureAwait(false);return;}
-                long receivedAt=Stopwatch.GetTimestamp();
+                long receivedAt=received.At;
                 if(message.Value.Type!=WebSocketMessageType.Binary)throw new InvalidDataException();
+                long processingStarted=Stopwatch.GetTimestamp();
                 byte[]? data=s.OpenPayload(message.Value.Data);
                 if(data[0]==ClipboardWire.Marker){
                     if(!s.ClipboardText)throw new InvalidDataException();
@@ -73,14 +76,14 @@ internal static class DesktopViewerStream
                 if(data[0] is 0xF4 or 0xF5){
                     data=parts.Add(data);
                     if(data==null){
-                        batchReceiveMs+=Stopwatch.GetElapsedTime(receivedAt).TotalMilliseconds;
+                        batchReceiveMs+=Stopwatch.GetElapsedTime(processingStarted).TotalMilliseconds;
                         continue;
                     }
                 }
                 if(!VideoWire.IsVideo(data[0]))throw new InvalidDataException("Το άλλο PC δεν στέλνει H.264. Ενημέρωσε το FlameSupport και στα δύο PC.");
                 if(s.DesktopStatus&&!slot.Desktop.Available)throw new InvalidDataException("Video arrived for an unavailable desktop.");
                 long decodeStarted=Stopwatch.GetTimestamp();
-                batchReceiveMs+=Stopwatch.GetElapsedTime(receivedAt,decodeStarted).TotalMilliseconds;
+                batchReceiveMs+=Stopwatch.GetElapsedTime(processingStarted,decodeStarted).TotalMilliseconds;
                 int generation=VideoWire.Read(data).Generation;
                 if(s.LiveTuning&&generation!=configuredGeneration)throw new InvalidDataException("Missing video configuration.");
                 if(generation!=rejectedGeneration){

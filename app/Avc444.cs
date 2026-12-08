@@ -305,7 +305,12 @@ internal sealed unsafe class Avc444Decoder : IDisposable
                 var bits=bitmap.LockBits(new Rectangle(Point.Empty,size),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
                 try{
                     int rowBytes=size.Width*4;
-                    for(int y=0;y<size.Height;y++)
+                    // A contiguous bitmap needs just one bulk copy; keep the stride-safe
+                    // row path for padded or unusual surfaces.
+                    if(rgb->linesize[0]==rowBytes&&bits.Stride==rowBytes)
+                        new ReadOnlySpan<byte>(rgb->data[0],rowBytes*size.Height)
+                            .CopyTo(new Span<byte>((byte*)bits.Scan0,rowBytes*size.Height));
+                    else for(int y=0;y<size.Height;y++)
                         new ReadOnlySpan<byte>(rgb->data[0]+y*rgb->linesize[0],rowBytes)
                             .CopyTo(new Span<byte>((byte*)bits.Scan0+y*bits.Stride,rowBytes));
                 }finally{bitmap.UnlockBits(bits);}

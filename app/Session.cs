@@ -150,21 +150,22 @@ internal sealed partial class Session : IDisposable
         }
         finally { sending.Release(); }
     }
-    public async Task<(WebSocketMessageType Type, byte[] Data)?> ReceiveAsync()
+    public async Task<(WebSocketMessageType Type, byte[] Data)?> ReceiveAsync(CancellationToken cancellation=default)
     {
+        var readToken=cancellation.CanBeCanceled?cancellation:Token;
         if(directClient is { } direct){
-            var bytes=await DirectLanTransport.ReadRecordAsync(direct.GetStream(),Token).ConfigureAwait(false);
+            var bytes=await DirectLanTransport.ReadRecordAsync(direct.GetStream(),readToken).ConfigureAwait(false);
             return bytes==null?null:(WebSocketMessageType.Binary,bytes);
         }
         var buffer = readBuffer;
-        var result=await Socket.ReceiveAsync(new ArraySegment<byte>(buffer),Token).ConfigureAwait(false);
+        var result=await Socket.ReceiveAsync(new ArraySegment<byte>(buffer),readToken).ConfigureAwait(false);
         if(result.MessageType==WebSocketMessageType.Close)return null;
         // Small input, cursor and ACK packets do not need a MemoryStream allocation.
         if(result.EndOfMessage)return (result.MessageType,buffer.AsSpan(0,result.Count).ToArray());
         using var ms=new MemoryStream(Math.Min(524288,Math.Max(65536,result.Count*2)));
         ms.Write(buffer,0,result.Count);
         do{
-            result=await Socket.ReceiveAsync(new ArraySegment<byte>(buffer),Token).ConfigureAwait(false);
+            result=await Socket.ReceiveAsync(new ArraySegment<byte>(buffer),readToken).ConfigureAwait(false);
             if(result.MessageType==WebSocketMessageType.Close)return null;
             if(ms.Length+result.Count>524288)throw new InvalidDataException("Packet too large.");
             ms.Write(buffer,0,result.Count);
