@@ -151,11 +151,18 @@ var requestedOptions=new LiveStreamOptions(Encoder:2,Chroma:444,Height:540,Fps:2
 var jsonOptions=System.Text.Json.JsonSerializer.Serialize(new Packet("streamOptions",StreamOptions:requestedOptions));
 Check(System.Text.Json.JsonSerializer.Deserialize<Packet>(jsonOptions)?.StreamOptions==requestedOptions,
     "live stream options survive the authenticated packet format");
-Check(requestedOptions.SelectEncoder(true,true,true)==(true,true)
-    &&(requestedOptions with {Chroma=420}).SelectEncoder(true,true,true)==(true,false)
-    &&(requestedOptions with {Encoder=1}).SelectEncoder(true,true,true)==(false,false)
-    &&requestedOptions.SelectEncoder(true,false,false)==(false,false),
+Check(requestedOptions.SelectEncoder(true,true,true)==(H264Backend.X264,true)
+    &&(requestedOptions with {Chroma=420}).SelectEncoder(true,true,true)==(H264Backend.X264,false)
+    &&(requestedOptions with {Encoder=1}).SelectEncoder(true,true,true)==(H264Backend.Windows,false)
+    &&requestedOptions.SelectEncoder(true,false,false)==(H264Backend.Windows,false),
     "live codec selection switches FFmpeg 444, FFmpeg 420 and Windows 420 within the negotiated capabilities");
+foreach(var backend in H264Backends.Hardware){
+    var hardwareOptions=requestedOptions with {Encoder=(int)backend};
+    Check(hardwareOptions.Normalize().Encoder==(int)backend&&
+        hardwareOptions.SelectEncoder(true,true,true,H264Backends.HardwareMask)==(backend,false)&&
+        hardwareOptions.SelectEncoder(true,true,true)==(H264Backend.X264,true),
+        $"{H264Backends.Name(backend)} uses H264 4:2:0 and is gated by the host's probe");
+}
 var fixedVideo=requestedOptions.SelectVideo(0,1,450,fullHd,true,false);
 Check(fixedVideo.Width==960&&fixedVideo.Height==540&&fixedVideo.Fps==24&&fixedVideo.Bitrate==1_200_000
     &&(requestedOptions with {Adaptive=true}).SelectVideo(0,1,450,fullHd,true,false).Bitrate==600_000,
@@ -234,6 +241,8 @@ if(Environment.GetEnvironmentVariable("FLAMESUPPORT_TEST_AVC444")=="1"){
     }
     Check(Avc444.CanEncodeAsync(CancellationToken.None).GetAwaiter().GetResult(),"automatic startup prepares the AVC 4:4:4 encoder");
     Check(Avc444.CanDecodeAsync(CancellationToken.None).GetAwaiter().GetResult(),"automatic startup prepares the AVC 4:4:4 decoder");
+    foreach(var backend in H264Backends.Hardware)
+        Check(Avc444.IsEncoderInAddon(backend),$"{H264Backends.Name(backend)} is registered in the verified FFmpeg add-on");
     var spec=balanced with {Fps=30};
     var pixels=new byte[spec.Width*spec.Height*4];
     for(int i=0;i<pixels.Length;i+=4)pixels[i+2]=240;
@@ -457,6 +466,14 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     Group("Επαναφορά προφίλ").PerformClick();
     Check(optionEvents.Count==6&&optionEvents[^1]==new LiveStreamOptions()&&volumeEvents.SequenceEqual(new[]{35,100}),
         "reset applies default options and volume immediately");
+    streamMenu.Configure(new LiveStreamOptions(Chroma:444),100,true,true,true,true,1<<(int)H264Backend.Nvenc);
+    Check(Choice("Κωδικοποιητής H.264","NVIDIA NVENC").Enabled
+        &&!Choice("Κωδικοποιητής H.264","Intel Quick Sync").Enabled
+        &&!Choice("Κωδικοποιητής H.264","AMD AMF").Enabled,
+        "hardware dropdown reflects the individual host capabilities");
+    Pick("Κωδικοποιητής H.264","NVIDIA NVENC");
+    Check(optionEvents.Count==7&&optionEvents[^1].Encoder==(int)H264Backend.Nvenc&&optionEvents[^1].Chroma==0
+        &&!Choice("Χρώμα","4:4:4").Enabled,"hardware selection applies immediately and switches to compatible chroma");
     streamMenu.Close();
 }
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");

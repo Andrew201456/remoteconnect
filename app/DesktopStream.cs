@@ -295,10 +295,10 @@ internal static class DesktopStream
                 }
                 var current=Volatile.Read(ref selection);
                 Rectangle desktop=displays[current.Index];
-                var (ffmpeg,chroma444)=s.LiveTuning
-                    ?activeVideo.SelectEncoder(s.WindowsEncoder,s.FfmpegEncoder,s.Avc444)
-                    :(s.UseFfmpeg,s.Avc444);
-                var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.Delay,desktop.Size,ffmpeg,!videoAt60);
+                var (backend,chroma444)=s.LiveTuning
+                    ?activeVideo.SelectEncoder(s.WindowsEncoder,s.FfmpegEncoder,s.Avc444,s.HardwareEncoders)
+                    :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
+                var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.Delay,desktop.Size,backend==H264Backend.X264,!videoAt60);
                 int fps=activeVideo.Adaptive?pacer.TargetFps(videoSpec.Fps,now,flow.Delay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})){
@@ -311,7 +311,7 @@ internal static class DesktopStream
                 bool switched=current.Epoch!=sentEpoch;
                 List<VideoFrame>? frames;
                 try{
-                    frames=video.Capture(desktop,videoSpec,current.Epoch,ffmpeg,chroma444);
+                    frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444);
                 }catch(Exception ex) when(videoSpec.Fps>VideoWire.RetryFps){
                     StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
                     videoAt60=false;
@@ -347,7 +347,7 @@ internal static class DesktopStream
                 lastVideo=Environment.TickCount64;
                 flow.Add(lastVideo,size,sendStarted);
                 sentEpoch=current.Epoch;
-                var config=new LiveVideoConfig(frames[0].Generation,ffmpeg,chroma444);
+                var config=new LiveVideoConfig(frames[0].Generation,backend!=H264Backend.Windows,chroma444,backend);
                 outgoing=Transmit(frames,size,timing,readyAt,sendStarted,switched,current,config,videoSpec,fps,audioActive,restored);
             }
             if(outgoing!=null)await outgoing.ConfigureAwait(false);
@@ -364,7 +364,7 @@ internal static class DesktopStream
                 for(int i=0;i<frames.Count;i++)
                     await s.SendVideoAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
                 double sendMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                string codec=config.Ffmpeg?(config.Chroma444?"h264-444-x264":"h264-420-x264"):"h264-420-mf";
+                string codec=$"{(config.Chroma444?"h264-444":"h264-420")}/{H264Backends.Name(config.Encoder)}";
                 string backend=$"{timing.Backend}/{codec}";
                 if(lastBackend!=null&&backend!=lastBackend)Report(Environment.TickCount64);
                 lastBackend=backend;

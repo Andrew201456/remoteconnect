@@ -233,34 +233,39 @@ internal sealed class MfDesktopCapture:IDisposable
     Size size;
     VideoSpec spec;
     int epoch=-1,generation,w,h,missing;
-    bool useAddon,use444;
+    bool use444;
+    H264Backend encoderBackend;
     byte[]? current,previous,nv12,output;
     long timestamp,lastEncode,nextBitrateUpdate;
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
 
-    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,bool useFfmpeg,bool chroma444)
+    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444)
     {
         long started=Stopwatch.GetTimestamp();
+        long now=Environment.TickCount64;
+        bool hardware=H264Backends.IsHardware(backend);
         var frameSize=new Size(requested.Width,requested.Height);
         var target=VirtualDesktop.Content(desktop.Size,frameSize);
         // Changes to the coded video or monitor start a new generation.
         bool changed=(encoder==null&&avc==null)||size!=frameSize||spec.Tuning!=requested.Tuning||
-            spec.Fps!=requested.Fps||epoch!=monitorEpoch||useAddon!=useFfmpeg||use444!=chroma444;
+            spec.Fps!=requested.Fps||epoch!=monitorEpoch||encoderBackend!=backend||use444!=chroma444;
+        // Vendor rate changes can require a new encoder. Limit adaptive restarts to avoid churn.
+        if(hardware&&spec.Bitrate!=requested.Bitrate&&now>=nextBitrateUpdate)changed=true;
         if(changed){
             Reset();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
-            useAddon=useFfmpeg;use444=chroma444;
+            encoderBackend=backend;use444=chroma444;
             w=MfVideo.Align(size.Width);h=MfVideo.Align(size.Height);
-            if(useFfmpeg)avc=new Avc444Encoder(spec,chroma444);
+            if(backend!=H264Backend.Windows)avc=new Avc444Encoder(spec,chroma444,backend);
             else{
                 encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate,spec.Tuning);
                 encoder.Start();
                 nv12=new byte[w*h*3/2];output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
             }
-            canUpdateBitrate=true;
+            canUpdateBitrate=!hardware;
+            if(hardware)nextBitrateUpdate=now+6_000;
             current=new byte[size.Width*size.Height*4];previous=new byte[current.Length];
         }
-        long now=Environment.TickCount64;
         dxgi.SelectOutput(desktop,now);
         long copyStarted=Stopwatch.GetTimestamp();
         bool usedDxgi=dxgi.TryCopy(size,target,current!);
@@ -280,7 +285,7 @@ internal sealed class MfDesktopCapture:IDisposable
             canUpdateBitrate=avc!=null?avc.SetBitrate(requested.Bitrate):encoder!.TrySetBitrate(requested.Bitrate);
             if(canUpdateBitrate)spec=spec with {Bitrate=requested.Bitrate};
         }
-        if(produced&&now-lastEncode<1000&&current!.AsSpan().SequenceEqual(previous))return null;
+        if(produced&&missing==0&&now-lastEncode<1000&&current!.AsSpan().SequenceEqual(previous))return null;
         if(avc!=null)return CaptureAvc(started,copyStarted,copied,now,usedDxgi);
         MfVideo.ToNv12(current!,size,nv12!,w,h);
         timestamp+=10_000_000L/spec.Fps;
@@ -307,13 +312,17 @@ internal sealed class MfDesktopCapture:IDisposable
             Stopwatch.GetElapsedTime(encodeStarted).TotalMilliseconds);
         return frames;
     }
-    List<VideoFrame> CaptureAvc(long started,long copyStarted,long copied,long now,bool usedDxgi)
+    List<VideoFrame>? CaptureAvc(long started,long copyStarted,long copied,long now,bool usedDxgi)
     {
         long encodeStarted=Stopwatch.GetTimestamp();
-        byte[] bytes=avc!.Encode(current!);
+        byte[]? bytes=avc!.EncodeNext(current!);
         lastEncode=now;
         (current,previous)=(previous,current);
-        produced=true;
+        if(bytes==null){
+            if(++missing>=12)throw new IOException("H264 encoder produced no output.");
+            return null;
+        }
+        missing=0;produced=true;
         Timing=new CaptureTiming(usedDxgi?"dxgi-readback":"gdi-dib",
             Stopwatch.GetElapsedTime(started,copyStarted).TotalMilliseconds,
             Stopwatch.GetElapsedTime(copyStarted,copied).TotalMilliseconds,

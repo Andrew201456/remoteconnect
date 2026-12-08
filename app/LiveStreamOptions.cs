@@ -1,18 +1,24 @@
 internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0,int Fps=0,int BitrateKbps=0,bool Adaptive=true,bool Audio=false)
 {
     internal LiveStreamOptions Normalize()=>this with {
-        Encoder=Encoder is >=0 and <=2?Encoder:0,
+        Encoder=Encoder is >=0 and <=(int)H264Backend.Amf?Encoder:0,
         Chroma=Chroma is 420 or 444?Chroma:0,
         Height=Height is 540 or 720 or 900 or 1080?Height:0,
         Fps=Fps is 15 or 24 or 30 or 45 or 60?Fps:0,
         BitrateKbps=BitrateKbps==0?0:Math.Clamp(BitrateKbps,400,8_000)
     };
 
-    internal (bool Ffmpeg,bool Chroma444) SelectEncoder(bool windows,bool ffmpeg,bool can444)
+    internal (H264Backend Backend,bool Chroma444) SelectEncoder(bool windows,bool ffmpeg,bool can444,int hardware=0)
     {
-        bool use444=ffmpeg&&can444&&Encoder!=1&&Chroma!=420;
-        bool useFfmpeg=ffmpeg&&(use444||Encoder==2||!windows);
-        return (useFfmpeg,use444);
+        var requested=(H264Backend)Encoder;
+        if(H264Backends.Has(hardware,requested))return (requested,false);
+        if(!windows&&!ffmpeg){
+            foreach(var backend in H264Backends.Hardware)
+                if(H264Backends.Has(hardware,backend))return (backend,false);
+        }
+        bool use444=ffmpeg&&can444&&requested!=H264Backend.Windows&&Chroma!=420;
+        bool useFfmpeg=ffmpeg&&(use444||requested==H264Backend.X264||!windows);
+        return (useFfmpeg?H264Backend.X264:H264Backend.Windows,use444);
     }
 
     internal VideoSpec SelectVideo(int mode,int adaptive,long delay,Size source,bool ffmpeg,bool limitedTo30)
@@ -25,7 +31,7 @@ internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0
     }
 }
 
-internal sealed record LiveVideoConfig(int Generation,bool Ffmpeg,bool Chroma444);
+internal sealed record LiveVideoConfig(int Generation,bool Ffmpeg,bool Chroma444,H264Backend Encoder=H264Backend.Auto);
 
 internal sealed record LiveHostStats(string Capture,int Width,int Height,int TargetFps,int TargetKbps,
     int ActualKbps,long AckMs,int Pending,double CaptureMs,double ConvertMs,double EncodeMs,double QueueMs,

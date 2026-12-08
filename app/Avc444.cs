@@ -14,13 +14,65 @@ internal static class Avc444
     static readonly Lazy<Task<(bool Encoder,bool Decoder)>> readiness=new(
         ()=>Task.Run(()=>(ProbeEncoder(),ProbeDecoder())));
 
+    static readonly Lazy<Task<int>> hardwareReady=new(ProbeHardwareAsync);
+
     internal static void WarmUp()
     {
-        if(LibraryDirectory!=null)_=readiness.Value;
+        if(LibraryDirectory!=null)_=hardwareReady.Value;
     }
     internal static async Task PrepareAsync(CancellationToken token)
     {
         await GetReadinessAsync(TimeSpan.FromSeconds(6),token).ConfigureAwait(false);
+        if(LibraryDirectory!=null)_=hardwareReady.Value;
+    }
+
+    internal static async Task<int> HardwareEncodersAsync(CancellationToken token)
+    {
+        if(LibraryDirectory==null)return 0;
+        try{return await hardwareReady.Value.WaitAsync(TimeSpan.FromSeconds(1),token).ConfigureAwait(false);}
+        catch(TimeoutException){return 0;}
+    }
+
+    static async Task<int> ProbeHardwareAsync()
+    {
+        var software=await readiness.Value.ConfigureAwait(false);
+        if(!software.Decoder)return 0;
+        return await Task.Run(()=>{
+            int mask=0,adapters=H264Backends.PresentAdapters();
+            foreach(var backend in H264Backends.Hardware){
+                if(H264Backends.Has(adapters,backend)&&ProbeHardware(backend))mask|=1<<(int)backend;
+            }
+            return mask;
+        }).ConfigureAwait(false);
+    }
+
+    static bool ProbeHardware(H264Backend backend)
+    {
+        var size=new Size(1280,720);
+        try{
+            using var encoder=new Avc444Encoder(new VideoSpec(size.Width,size.Height,30,2_000_000),chroma444:false,backend:backend);
+            using var decoder=new Avc444Decoder(chroma444:false);
+            var pixel=new byte[size.Width*size.Height*4];
+            for(int index=2;index<pixel.Length;index+=4)pixel[index]=225;
+            for(int i=0;i<8;i++){
+                var bytes=encoder.EncodeNext(pixel);
+                if(bytes==null)continue;
+                using var frame=decoder.Decode(VideoWire.Pack(bytes,size,1));
+                if(frame?.Size==size&&frame.GetPixel(10,10).R>150){
+                    StreamTrace.Write($"H264 hardware ready: {H264Backends.Name(backend)}");
+                    return true;
+                }
+            }
+            StreamTrace.Write($"H264 {H264Backends.Name(backend)} returned no usable frame");
+        }catch(Exception ex){
+            StreamTrace.Write($"H264 {H264Backends.Name(backend)} unavailable: {ex.Message}");
+        }
+        return false;
+    }
+
+    internal static unsafe bool IsEncoderInAddon(H264Backend backend)
+    {
+        return loaded.Value&&ffmpeg.avcodec_find_encoder_by_name(H264Backends.LibraryName(backend))!=null;
     }
     internal static async Task<bool> CanEncodeAsync(CancellationToken token)=>
         (await GetReadinessAsync(TimeSpan.FromMilliseconds(750),token).ConfigureAwait(false)).Encoder;
@@ -83,14 +135,16 @@ internal sealed unsafe class Avc444Encoder : IDisposable
     SwsContext* conversion;
     long timestamp;
 
-    internal Avc444Encoder(VideoSpec spec,bool chroma444=true)
+    internal Avc444Encoder(VideoSpec spec,bool chroma444=true,H264Backend backend=H264Backend.X264)
     {
+        bool hardware=H264Backends.IsHardware(backend);
+        if(hardware&&chroma444)throw new ArgumentException("GPU encoder requires H264 4:2:0.");
         size=new Size(spec.Width,spec.Height);
         // Keep the full macroblock surface for the Windows NV12 decoder.
         codedSize=chroma444?size:new Size(MfVideo.Align(size.Width),MfVideo.Align(size.Height));
         Avc444.RequireLibrary();
-        var encoder=ffmpeg.avcodec_find_encoder_by_name("libx264");
-        if(encoder==null)throw new IOException("libx264 is unavailable.");
+        var encoder=ffmpeg.avcodec_find_encoder_by_name(H264Backends.LibraryName(backend));
+        if(encoder==null)throw new IOException(H264Backends.Name(backend)+" is unavailable.");
         try{
             codec=ffmpeg.avcodec_alloc_context3(encoder);
             rgb=ffmpeg.av_frame_alloc();yuv=ffmpeg.av_frame_alloc();packet=ffmpeg.av_packet_alloc();
@@ -98,19 +152,44 @@ internal sealed unsafe class Avc444Encoder : IDisposable
             if(codec==null||rgb==null||yuv==null||packet==null||conversion==null)
                 throw new OutOfMemoryException();
             codec->width=codedSize.Width;codec->height=codedSize.Height;
-            codec->pix_fmt=chroma444?AVPixelFormat.AV_PIX_FMT_YUV444P:AVPixelFormat.AV_PIX_FMT_YUV420P;
+            codec->pix_fmt=hardware?AVPixelFormat.AV_PIX_FMT_NV12:
+                chroma444?AVPixelFormat.AV_PIX_FMT_YUV444P:AVPixelFormat.AV_PIX_FMT_YUV420P;
             codec->time_base=new AVRational{num=1,den=spec.Fps};
             codec->framerate=new AVRational{num=spec.Fps,den=1};
             SetBitrate(spec.Bitrate);
             codec->gop_size=spec.Fps*2;codec->max_b_frames=0;codec->thread_count=4;
-            Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"preset","ultrafast",0),"preset");
-            Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"tune","zerolatency",0),"latency tune");
-            Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"profile",chroma444?"high444":"baseline",0),"profile");
-            Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"x264-params","repeat-headers=1:scenecut=0",0),"access-unit settings");
+            ConfigureBackend(backend,chroma444);
+            if(backend==H264Backend.QuickSync){
+                AVBufferRef* device=null;
+                int result=ffmpeg.av_hwdevice_ctx_create(&device,AVHWDeviceType.AV_HWDEVICE_TYPE_QSV,"hw_any",null,0);
+                codec->hw_device_ctx=device;
+                Avc444.Check(result,"Quick Sync hardware device");
+            }
             Avc444.Check(ffmpeg.avcodec_open2(codec,encoder,null),"encoder initialization");
             Avc444.Allocate(rgb,codedSize,AVPixelFormat.AV_PIX_FMT_BGRA);
             Avc444.Allocate(yuv,codedSize,codec->pix_fmt);
         }catch{Dispose();throw;}
+    }
+
+    void ConfigureBackend(H264Backend backend,bool chroma444)
+    {
+        switch(backend){
+            case H264Backend.Nvenc:
+                Set("preset","p1");Set("tune","ull");Set("delay","0");Set("zerolatency","1");
+                Set("rc-lookahead","0");Set("rc","cbr");Set("profile","baseline");
+                break;
+            case H264Backend.QuickSync:
+                Set("preset","veryfast");Set("async_depth","1");Set("look_ahead","0");Set("profile","baseline");
+                break;
+            case H264Backend.Amf:
+                Set("usage","ultralowlatency");Set("quality","speed");Set("rc","cbr");Set("profile","constrained_baseline");
+                break;
+            default:
+                Set("preset","ultrafast");Set("tune","zerolatency");Set("profile",chroma444?"high444":"baseline");
+                Set("x264-params","repeat-headers=1:scenecut=0");
+                break;
+        }
+        void Set(string key,string value)=>Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,key,value,0),key);
     }
 
     internal bool SetBitrate(int bitrate)
@@ -121,7 +200,10 @@ internal sealed unsafe class Avc444Encoder : IDisposable
         return true;
     }
 
-    internal byte[] Encode(ReadOnlySpan<byte> pixels)
+    internal byte[] Encode(ReadOnlySpan<byte> pixels)=>
+        EncodeNext(pixels)??throw new IOException("H264 encoder did not produce an immediate access unit.");
+
+    internal byte[]? EncodeNext(ReadOnlySpan<byte> pixels)
     {
         int rowBytes=size.Width*4;
         if(pixels.Length!=rowBytes*size.Height)throw new InvalidDataException("Invalid capture size.");
@@ -133,10 +215,12 @@ internal sealed unsafe class Avc444Encoder : IDisposable
             MemoryMarshal.Cast<byte,uint>(source).CopyTo(dest);
             dest[size.Width..].Fill(dest[size.Width-1]);
         }
-        Avc444.Check(ffmpeg.sws_scale_frame(conversion,yuv,rgb),"RGB to 4:4:4 conversion");
+        Avc444.Check(ffmpeg.sws_scale_frame(conversion,yuv,rgb),"RGB to encoder conversion");
         yuv->pts=timestamp++;
         Avc444.Check(ffmpeg.avcodec_send_frame(codec,yuv),"encoder input");
-        Avc444.Check(ffmpeg.avcodec_receive_packet(codec,packet),"encoder output");
+        int result=ffmpeg.avcodec_receive_packet(codec,packet);
+        if(result==-11)return null; // Hardware may retain the first input until its output is ready.
+        Avc444.Check(result,"encoder output");
         try{
             if(packet->size<=0||packet->size>8*1024*1024-VideoWire.Header)throw new InvalidDataException("Invalid AVC packet size.");
             return new ReadOnlySpan<byte>(packet->data,packet->size).ToArray();

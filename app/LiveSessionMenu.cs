@@ -14,6 +14,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly ToolStripMenuItem copyMetrics=new("Αντιγραφή μετρήσεων"){Enabled=false};
     LiveStreamOptions options=new();
     bool canWindows,canFfmpeg,can444,canAudio,synchronizingVolume;
+    int hardware;
 
     internal LiveSessionMenu(Action<LiveStreamOptions> optionChanged,Action<int> volumeChanged)
     {
@@ -26,11 +27,14 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             metrics.ForeColor=Theme.Text;
         }
         AddChoices("Κωδικοποιητής H.264",()=>options.Encoder,
-            value=>options with {Encoder=value,Chroma=value==1&&options.Chroma==444?0:options.Chroma},
-            [(0,"Αυτόματα"),(1,"Windows Media Foundation"),(2,"FFmpeg / x264")],
-            value=>value==0||(value==1?canWindows:canFfmpeg));
+            value=>options with {Encoder=value,Chroma=options.Chroma==444&&!Supports444((H264Backend)value)?0:options.Chroma},
+            Enum.GetValues<H264Backend>().Select(backend=>((int)backend,H264Backends.Name(backend))).ToArray(),
+            value=>(H264Backend)value switch {
+                H264Backend.Auto=>true,H264Backend.Windows=>canWindows,H264Backend.X264=>canFfmpeg,
+                _=>H264Backends.Has(hardware,(H264Backend)value)
+            });
         AddChoices("Χρώμα",()=>options.Chroma,value=>options with {Chroma=value},
-            [(0,"Αυτόματα"),(420,"4:2:0"),(444,"4:4:4")],value=>value!=444||(can444&&canFfmpeg&&options.Encoder!=1));
+            [(0,"Αυτόματα"),(420,"4:2:0"),(444,"4:4:4")],value=>value!=444||Supports444((H264Backend)options.Encoder));
         AddChoices("Ανάλυση",()=>options.Height,value=>options with {Height=value},
             [(0,"Τιμή προφίλ"),(540,"540p"),(720,"720p"),(900,"900p"),(1080,"1080p")]);
         AddChoices("Ρυθμός καρέ",()=>options.Fps,value=>options with {Fps=value},
@@ -67,15 +71,18 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         SetDiagnostics(null);
     }
 
-    internal void Configure(LiveStreamOptions current,int currentVolume,bool windows,bool ffmpeg,bool chroma444,bool audioAllowed)
+    internal void Configure(LiveStreamOptions current,int currentVolume,bool windows,bool ffmpeg,bool chroma444,bool audioAllowed,int hardwareEncoders=0)
     {
         options=current;
+        hardware=hardwareEncoders;
         canWindows=windows;canFfmpeg=ffmpeg;can444=chroma444;canAudio=audioAllowed;
         synchronizingVolume=true;
         volume.Value=Math.Clamp(currentVolume,0,100);
         synchronizingVolume=false;
         RefreshSelections();
     }
+
+    bool Supports444(H264Backend backend)=>can444&&canFfmpeg&&backend is H264Backend.Auto or H264Backend.X264;
 
     internal void SetDiagnostics(string? text)
     {

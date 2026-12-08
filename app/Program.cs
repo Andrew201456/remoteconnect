@@ -1081,15 +1081,18 @@ internal sealed class RemoteForm : Form
                 s.LiveAudio=s.LiveTuning&&p.LiveAudio&&(!s.Host||allowSystemAudio);
                 s.FfmpegEncoder=s.LiveTuning&&(s.Host?s.UseFfmpeg:p.FfmpegEncoder);
                 s.WindowsEncoder=s.LiveTuning&&(s.Host?p.VideoH264&&await MfVideo.CanEncodeAsync(s.Token):p.WindowsEncoder);
+                s.HardwareEncoders=s.LiveTuning
+                    ?s.Host?(p.VideoH264?await Avc444.HardwareEncodersAsync(s.Token):0):p.HardwareEncoders&H264Backends.HardwareMask
+                    :0;
                 s.VideoH264=s.Avc444||(s.StreamV4&&p.VideoH264&&(s.Host
-                    ?s.UseFfmpeg||await MfVideo.CanEncodeAsync(s.Token)
+                    ?s.UseFfmpeg||s.HardwareEncoders!=0||await MfVideo.CanEncodeAsync(s.Token)
                     :viewerVideoAvailable));
                 if(!s.VideoH264)
                     StreamTrace.Write($"H264 {role} not negotiated: stream_v4={s.StreamV4} peer_video={p.VideoH264}");
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
@@ -1212,7 +1215,7 @@ internal sealed class RemoteForm : Form
             return;
         }
         if(streamMenu.Visible){streamMenu.Close();return;}
-        streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio);
+        streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio,active.HardwareEncoders);
         if(streamOptionsButton.Visible)streamMenu.Show(streamOptionsButton,new Point(0,streamOptionsButton.Height));
         else if(screen.Visible)streamMenu.Show(screen,new Point(16,16));
     }
@@ -1262,7 +1265,9 @@ internal sealed class RemoteForm : Form
     {
         if(!streamMenu.Visible||latestDesktop is not { } slot)return;
         string codec=slot.VideoConfig is { } config
-            ?$"{(config.Ffmpeg?"FFmpeg":"Windows")} H.264 {(config.Chroma444?"4:4:4":"4:2:0")}":"Αναμονή δεδομένων";
+            ?$"{H264Backends.Name(config.Encoder==H264Backend.Auto
+                ?(config.Ffmpeg?H264Backend.X264:H264Backend.Windows):config.Encoder)} H.264 {(config.Chroma444?"4:4:4":"4:2:0")}"
+            :"Αναμονή δεδομένων";
         var host=slot.HostStats;
         string source=host==null?"Αναμονή μετρήσεων από το άλλο PC…":
             $"{codec} · {host.Width}×{host.Height} · στόχος {host.TargetFps} FPS\r\n"+
