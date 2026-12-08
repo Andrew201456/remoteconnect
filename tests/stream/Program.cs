@@ -747,9 +747,17 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     ClickPanel(buttons.Single(x=>x.Text=="−"));
     Check(volumeEvents.SequenceEqual(new[]{74}),"volume stays independent of stream profile");
     int chosenMonitor=-1;
-    streamMenu.ConfigureDisplay(2,0,0,false,index=>chosenMonitor=index,_=>{},()=>{});
-    ClickPanel(buttons.Single(x=>x.Text.StartsWith("Οθόνη 1/2")));
-    Check(chosenMonitor==1,"monitor switch is one click");
+    var manyMonitors=Enumerable.Range(0,16).Select(i=>new MonitorInfo(i,1920,1080)).ToArray();
+    streamMenu.ConfigureDisplay(manyMonitors,0,0,false,index=>chosenMonitor=index,_=>{},()=>{});
+    streamMenu.Close();
+    streamMenu.Show(form,new Point(20,35));Application.DoEvents();
+    var monitorPicker=Children(panel).OfType<MonitorPicker>().Single();
+    var menuMonitors=monitorPicker.Controls.OfType<ActionButton>().Where(x=>x.Visible).ToArray();
+    Check(menuMonitors.Length==16&&menuMonitors[0].Text=="A"&&menuMonitors[^1].Text=="P"&&
+        menuMonitors.All(b=>monitorPicker.ClientRectangle.Contains(b.Bounds)),
+        "settings show a direct lettered icon for every supported monitor");
+    ClickPanel(menuMonitors[^1]);
+    Check(chosenMonitor==15,"clicking monitor P opens it directly");
     streamMenu.SetDiagnostics("Κωδικοποίηση 5,0 ms");
     Check(buttons.Single(x=>x.Text=="Αντιγραφή μετρήσεων").Enabled,"diagnostics remain available");
     streamMenu.Close();
@@ -816,13 +824,13 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var systemButton=controls.OfType<Button>().Single(b=>b.Name=="SessionSystemActions");
     var disconnectButton=controls.OfType<Button>().Single(b=>b.Name=="SessionDisconnect");
     var fullscreenButton=controls.OfType<Button>().Single(b=>b.Name=="SessionFullscreen");
-    var nextMonitorButton=controls.OfType<Button>().Single(b=>b.Name=="SessionNextMonitor");
+    var toolbarMonitors=controls.OfType<MonitorPicker>().Single(c=>c.Name=="SessionMonitors");
     var sessionPeer=controls.OfType<Label>().Single(label=>label.Name=="SessionPeer");
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
     Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
     Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton,
         "session uses one toolbar row with a fixed disconnect position");
-    Check(fullscreenButton.AccessibleName=="Πλήρης οθόνη"&&fullscreenButton.TabStop&&nextMonitorButton.TabStop,
+    Check(fullscreenButton.AccessibleName=="Πλήρης οθόνη"&&fullscreenButton.TabStop,
         "direct display controls are accessible to the keyboard");
     var settingsPanel=settingsButton.ContextMenuStrip!.Items.OfType<ToolStripControlHost>().Single().Control;
     Check(settingsButton.Name=="LiveStreamOptionsButton"&&settingsPanel.Name=="SessionSettingsPanel"&&
@@ -917,7 +925,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         sessionStatus.Text="54 FPS · 1920×1080";
         var setMonitors=typeof(RemoteForm).GetMethod("SetMonitors",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
         setMonitors.Invoke(form,[new MonitorInfo[]{new(0,1920,1080)}]);
-        Check(!nextMonitorButton.Visible,"single-monitor sessions free toolbar space");
+        Check(toolbarMonitors.Controls.OfType<ActionButton>().Count(b=>b.Visible&&b.Text=="A")==1,
+            "a single remote monitor has a selected A icon");
         setMonitors.Invoke(form,[new MonitorInfo[]{new(0,1920,1080),new(1,2560,1440)}]);
         sessionRoot.PerformLayout();
         sessionToolbar.PerformLayout();
@@ -927,8 +936,11 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             viewport.Height>form.ClientSize.Height*0.8,
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         var details=(TableLayoutPanel)sessionPeer.Parent!;
-        var toolbarControls=new Control[]{details,nextMonitorButton,fullscreenButton,settingsButton,systemButton,disconnectButton};
-        Check(nextMonitorButton.Text.StartsWith("Οθόνη 1/2")&&
+        var toolbarControls=new Control[]{details,toolbarMonitors,fullscreenButton,settingsButton,systemButton,disconnectButton};
+        var visibleMonitors=toolbarMonitors.Controls.OfType<ActionButton>().Where(b=>b.Visible).ToArray();
+        Check(visibleMonitors.Select(b=>b.Text).SequenceEqual(["A","B"])&&
+            visibleMonitors.All(b=>b.TabStop&&b.Glyph==ButtonGlyph.Monitor&&toolbarMonitors.ClientRectangle.Contains(b.Bounds))&&
+            visibleMonitors[0].BackColor==Theme.Selected&&visibleMonitors[1].BackColor==Theme.Button&&
             toolbarControls.All(c=>c.Visible&&c.Width>0&&sessionToolbar.ClientRectangle.Contains(c.Bounds))&&
             toolbarControls.Zip(toolbarControls.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
             "peer, status and all toolbar actions fit in a single row even at minimum width");
@@ -944,14 +956,22 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             for(int i=0;i<encoded.Length;i+=1_000)
                 Console.WriteLine("UI_SESSION_PREVIEW_PNG "+encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
         }
+        if(width==compactWidth){
+            toolbarMonitors.SetMonitors(Enumerable.Range(0,16).Select(i=>new MonitorInfo(i,1920,1080)).ToArray(),15);
+            sessionToolbar.PerformLayout();
+            Check(toolbarMonitors.Controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Text=="P"&&b.BackColor==Theme.Selected)&&
+                toolbarMonitors.Controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Name=="MonitorOverflow")&&
+                sessionToolbar.ClientRectangle.Contains(disconnectButton.Bounds),
+                "overflow keeps the selected monitor and the remaining screen menu reachable");
+        }
         setMonitors.Invoke(form,[Array.Empty<MonitorInfo>()]);
         sessionRoot.Hide();
         homeRoot.Show();
     }
 
 }
-// Exercise the real key handler, fullscreen layout and monitor records over loopback.
-using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+// Exercise the actual toolbar, fullscreen key handler and monitor records over loopback.
+using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(7)))
 using(var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0))
 using(var viewer=new Session("fullscreen-shortcut-test",false){Authenticated=true,MultiMonitor=true})
 using(var host=new Session("fullscreen-shortcut-test",true)){
@@ -968,7 +988,9 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
     var formType=typeof(RemoteForm);
     formType.GetField("session",ports)!.SetValue(form,viewer);
     formType.GetField("accepted",ports)!.SetValue(form,true);
-    formType.GetMethod("SetMonitors",ports)!.Invoke(form,[new MonitorInfo[]{new(0,1920,1080),new(1,2560,1440)}]);
+    formType.GetMethod("SetMonitors",ports)!.Invoke(form,[new MonitorInfo[]{new(0,1920,1080),new(1,2560,1440),new(2,1920,1200)}]);
+    formType.GetMethod("ApplyViewerLayout",ports)!.Invoke(form,null);
+    var picker=Children(form).OfType<MonitorPicker>().Single(c=>c.Name=="SessionMonitors");
     var cmd=formType.GetMethod("ProcessCmdKey",ports)!;
     bool Press(Keys keyCode,int flags=0)=>cmd.Invoke(form,[Message.Create(form.Handle,0x100,(nint)keyCode,flags),keyCode]) is true;
     Packet ReadMonitor(){
@@ -976,11 +998,21 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         return host.Open(record!);
     }
     try{
+        var a=picker.Controls.OfType<ActionButton>().Single(b=>b.Text=="A");
+        var c=picker.Controls.OfType<ActionButton>().Single(b=>b.Text=="C");
+        c.PerformClick();
+        Check(ReadMonitor() is {Type:"monitorSelect",Monitor:2,MonitorEpoch:1}&&c.BackColor==Theme.Selected,
+            "clicking C jumps past B and highlights C");
+        a.PerformClick();
+        Check(ReadMonitor() is {Type:"monitorSelect",Monitor:0,MonitorEpoch:2}&&a.BackColor==Theme.Selected,
+            "clicking A returns directly to the first display");
         Check(Press(Keys.F11)&&form.FormBorderStyle==FormBorderStyle.None,"F11 enters the full-screen viewer");
-        Check(Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:1,MonitorEpoch:1},
+        Check(Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:1,MonitorEpoch:3},
             "F10 selects the second monitor through the fullscreen viewer");
-        Check(Press(Keys.F10,0x40000000)&&Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:0,MonitorEpoch:2},
-            "holding F10 does not advance again, and the next press wraps to the first monitor");
+        Check(Press(Keys.F10,0x40000000)&&Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:2,MonitorEpoch:4},
+            "holding F10 does not advance again, and the next press selects C");
+        Check(Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:0,MonitorEpoch:5},
+            "F10 wraps to A after the last monitor");
         Check(form.FormBorderStyle==FormBorderStyle.None,"F10 leaves fullscreen active");
     }finally{
         formType.GetMethod("End",ports)!.Invoke(form,["Offline"]);

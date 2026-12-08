@@ -85,9 +85,7 @@ internal sealed partial class RemoteForm : Form
     };
 
     int viewerMode;
-    readonly ActionButton nextMonitorButton=new(){
-        Name="SessionNextMonitor",AccessibleName="Επόμενη απομακρυσμένη οθόνη",AutoSize=true,Visible=false
-    };
+    readonly MonitorPicker toolbarMonitors=new(inline:true){Name="SessionMonitors"};
     readonly ActionButton fullScreenButton=new(){
         Name="SessionFullscreen",Text="⛶",AccessibleName="Πλήρης οθόνη",AutoSize=false,Size=new Size(36,34),
         Quiet=true,Glyph=ButtonGlyph.Fullscreen

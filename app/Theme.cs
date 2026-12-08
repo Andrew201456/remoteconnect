@@ -107,7 +107,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor }
 
 internal sealed class ActionButton : Button
 {
@@ -252,6 +252,21 @@ internal sealed class ActionButton : Button
     }
     void DrawGlyph(Graphics graphics,Color ink)
     {
+        if(glyph==ButtonGlyph.Monitor){
+            int width=LogicalToDeviceUnits(23),height=LogicalToDeviceUnits(17);
+            var display=new Rectangle((Width-width)/2,(Height-height-LogicalToDeviceUnits(4))/2,width,height);
+            using var outline=Theme.Round(display,LogicalToDeviceUnits(2));
+            using var strokeMonitor=new Pen(BackColor==Theme.Selected?Theme.Accent:ink,1.3f){
+                StartCap=LineCap.Round,EndCap=LineCap.Round
+            };
+            graphics.DrawPath(strokeMonitor,outline);
+            int center=display.Left+width/2,stand=display.Bottom+LogicalToDeviceUnits(4);
+            graphics.DrawLine(strokeMonitor,center,display.Bottom,center,stand);
+            graphics.DrawLine(strokeMonitor,center-LogicalToDeviceUnits(5),stand,center+LogicalToDeviceUnits(5),stand);
+            TextRenderer.DrawText(graphics,Text,Font,display,ink,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
+            return;
+        }
         int x=(Width-16)/2,y=(Height-16)/2;
         using var stroke=new Pen(ink,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
         if(glyph==ButtonGlyph.Check){

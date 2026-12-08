@@ -12,21 +12,20 @@ internal sealed partial class RemoteForm
     }
     void RefreshMonitorMenu()
     {
-        int count=remoteMonitors.Length;
-        streamMenu.SetMonitor(count,requestedMonitor);
-        nextMonitorButton.Text=count>1?$"Οθόνη {requestedMonitor+1}/{count} ›":"";
-        nextMonitorButton.Visible=count>1;
+        toolbarMonitors.SetMonitors(remoteMonitors,requestedMonitor);
+        streamMenu.SetMonitor(remoteMonitors,requestedMonitor);
     }
 
     async Task SelectMonitorAsync(int index)
     {
-        if(!CanControl||session is not {MultiMonitor:true} active||index<0||index>=remoteMonitors.Length||index==requestedMonitor)return;
+        if(!CanControl||session is not {MultiMonitor:true} active||index<0||index>=remoteMonitors.Length)return;
+        if(index==requestedMonitor){screen.Focus();return;}
         CancelClipboardImagePaste();
         requestedMonitor=index;requestedMonitorEpoch++;
         int epoch=requestedMonitorEpoch;
         latestMove=null;displayedCursor=-1;screen.Cursor=Cursors.Default;RefreshMonitorMenu();
         var previous=screen.Image;screen.Image=null;previous?.Dispose();screen.Invalidate();
-        status.Text=$"Αλλαγή στην οθόνη {index+1}…";
+        status.Text=$"Αλλαγή στην οθόνη {MonitorPicker.Letter(index)}…";
         await SafeSend(new Packet("monitorSelect",Monitor:index,MonitorEpoch:epoch));
         if(session==active&&CanControl)screen.Focus();
     }
@@ -101,7 +100,7 @@ internal sealed partial class RemoteForm
         if(!CanControl||session is not { } active)return;
         if(streamMenu.Visible){streamMenu.Close();return;}
         streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio,active.HardwareEncoders,qualityMode,active.LiveTuning);
-        streamMenu.ConfigureDisplay(remoteMonitors.Length,requestedMonitor,viewerMode,fullscreen,index=>_ = SelectMonitorAsync(index),mode=>{viewerMode=mode;ConfigureViewport();},ToggleFullscreen);
+        streamMenu.ConfigureDisplay(remoteMonitors,requestedMonitor,viewerMode,fullscreen,index=>_ = SelectMonitorAsync(index),mode=>{viewerMode=mode;ConfigureViewport();},ToggleFullscreen);
         if(streamOptionsButton.Visible)streamMenu.Show(streamOptionsButton,new Point(0,streamOptionsButton.Height));
         else if(screen.Visible)streamMenu.Show(screen,new Point(16,16));
     }
@@ -253,20 +252,30 @@ internal sealed partial class RemoteForm
         details.Controls.Add(peerLabel,0,0);
         details.Controls.Add(remoteStats,0,1);
         sessionBar.Controls.Add(details,0,0);
-        var actions=new[]{nextMonitorButton,fullScreenButton,streamOptionsButton,systemActionsButton,remoteStop};
+        toolbarMonitors.Anchor=AnchorStyles.Right;
+        toolbarMonitors.Margin=new Padding(4,0,0,0);
+        sessionBar.Controls.Add(toolbarMonitors,1,0);
+        var actions=new[]{fullScreenButton,streamOptionsButton,systemActionsButton,remoteStop};
         for(int i=0;i<actions.Length;i++){
             var button=actions[i];
             button.Margin=new Padding(4,0,0,0);
             button.Padding=new Padding(6,2,6,2);
             button.Anchor=AnchorStyles.Right;
-            sessionBar.Controls.Add(button,i+1,0);
+            sessionBar.Controls.Add(button,i+2,0);
         }
+        void FitMonitors(){
+            int actionWidth=actions.Sum(button=>(button.AutoSize?button.GetPreferredSize(Size.Empty).Width:button.Width)+button.Margin.Horizontal);
+            int budget=sessionBar.ClientSize.Width-sessionBar.Padding.Horizontal-actionWidth-LogicalToDeviceUnits(150);
+            toolbarMonitors.SetSlots(toolbarMonitors.FitSlots(budget));
+        }
+        sessionBar.SizeChanged+=(_,_)=>FitMonitors();
+        DpiChanged+=(_,_)=>FitMonitors();
         sessionBar.Paint+=(_,e)=>{
             using var rule=new Pen(Theme.Line);
             e.Graphics.DrawLine(rule,0,sessionBar.Height-1,sessionBar.Width,sessionBar.Height-1);
         };
-        nextMonitorButton.Click+=async (_,_)=>await SelectNextMonitorAsync();
-        monitorTips.SetToolTip(nextMonitorButton,"Επόμενη οθόνη (F10 σε πλήρη οθόνη)");
+        toolbarMonitors.Picked+=async index=>await SelectMonitorAsync(index);
+        toolbarMonitors.MoreRequested+=OpenStreamSettings;
         fullScreenButton.Click+=(_,_)=>ToggleFullscreen();
         monitorTips.SetToolTip(fullScreenButton,"Πλήρης οθόνη (F11)");
         ConfigureSystemActions();
