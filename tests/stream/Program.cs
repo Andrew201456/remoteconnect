@@ -570,11 +570,14 @@ foreach(int width in new[]{780,460,740}){
         "profile menu retains an accessible name");
     var sessionToolbar=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionToolbar");
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
-    var desktopOptions=(Button)sessionToolbar.GetControlFromPosition(2,0)!;
-    Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(4,0)?.Name=="SessionDisconnect",
+    var monitorButton=(Button)sessionToolbar.GetControlFromPosition(2,0)!;
+    var desktopOptions=(Button)sessionToolbar.GetControlFromPosition(3,0)!;
+    Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(5,0)?.Name=="SessionDisconnect",
         "session uses one toolbar row with a fixed disconnect position");
-    Check(desktopOptions.Name=="DesktopOptions"&&desktopOptions.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Count()==4&&
-        sessionToolbar.GetControlFromPosition(3,0)?.Name=="LiveStreamOptionsButton","compact session keeps view and stream controls");
+    Check(monitorButton.Name=="SessionMonitor"&&monitorButton.Text.StartsWith("Οθόνη 1")&&monitorButton.AccessibleName=="Επιλογή οθόνης",
+        "monitor selection is directly available on the session toolbar");
+    Check(desktopOptions.Name=="DesktopOptions"&&desktopOptions.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Count()==3&&
+        sessionToolbar.GetControlFromPosition(4,0)?.Name=="LiveStreamOptionsButton","compact session keeps view and stream controls");
     var connect=controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση");
     var connectionStatus=controls.OfType<Label>().Single(label=>label.Name=="ConnectionStatus");
     var sessionLayout=(TableLayoutPanel)connectionStatus.Parent!;
@@ -657,7 +660,7 @@ foreach(int width in new[]{780,460,740}){
         var viewport=sessionRoot.GetControlFromPosition(0,1)!;
         Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(46)&&viewport.Top==sessionToolbar.Bottom&&
             viewport.Height>form.ClientSize.Height*0.8&&
-            sessionToolbar.ClientRectangle.Contains(sessionToolbar.GetControlFromPosition(4,0)!.Bounds),
+            sessionToolbar.ClientRectangle.Contains(sessionToolbar.GetControlFromPosition(5,0)!.Bounds),
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         if(width==780&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
             form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));

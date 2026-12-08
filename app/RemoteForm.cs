@@ -65,20 +65,21 @@ internal sealed partial class RemoteForm : Form
     readonly ContextMenuStrip qualityMenu=new();
     int qualityMode;
     readonly TableLayoutPanel sessionBar=new(){
-        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty,
-        Padding=new Padding(8,3,7,3),BackColor=Theme.Card
+        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=6,RowCount=1,Margin=Padding.Empty,
+        Padding=new Padding(10,3,9,3),BackColor=Theme.Card
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
-    readonly Label peerLabel=new(){AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(2,0,10,0),ForeColor=Theme.Muted};
+    readonly Label peerLabel=new(){AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(2,0,10,0),ForeColor=Theme.Ready};
     readonly Label remoteStats=new(){
         AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,
         ForeColor=Theme.Text,Margin=new Padding(0,0,5,0)
     };
     readonly ActionButton desktopOptions=new(){
-        Name="DesktopOptions",Text="Προβολή ▾",AccessibleName="Οθόνη, μέγεθος και ποιότητα",AutoSize=true,Quiet=true
+        Name="DesktopOptions",Text="Προβολή ▾",AccessibleName="Μέγεθος, ποιότητα και πλήρης οθόνη",AutoSize=true,Quiet=true
     };
     readonly ContextMenuStrip desktopMenu=new();
-    readonly ToolStripMenuItem sessionMonitors=new("Οθόνη");
+    readonly ActionButton monitorButton=new(){Name="SessionMonitor",Text="Οθόνη 1 ▾",AccessibleName="Επιλογή οθόνης",AutoSize=true,Quiet=true,Enabled=false};
+    readonly ContextMenuStrip monitorMenu=new();
     readonly ToolStripMenuItem sessionView=new("Μέγεθος εικόνας");
     readonly ToolStripMenuItem sessionProfile=new("Προφίλ ποιότητας");
     readonly ToolStripMenuItem sessionFullscreen=new("Πλήρης οθόνη") { ShortcutKeyDisplayString="F11" };

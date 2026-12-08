@@ -88,7 +88,8 @@ internal static class DesktopHostStream
             using var cpu=new StreamCpuMeter();
             cpu.Sample();
             string? lastBackend=null;
-            int adaptive=1,cost=0,previousMode=initialMode;
+            // Begin Auto at a conservative bitrate, then ramp up when the connection proves healthy.
+            int adaptive=0,cost=0,previousMode=initialMode;
             Task? outgoing=null,cursorOutgoing=null;
             int sentEpoch=-1;
             int lastCursor=-1,lastCursorEpoch=-1;
@@ -169,7 +170,7 @@ internal static class DesktopHostStream
                     cursorOutgoing=s.SendAsync(new Packet("streamIdle"));
                 }
                 int selected=Volatile.Read(ref mode);
-                if(selected!=previousMode){previousMode=selected;adaptive=1;}
+                if(selected!=previousMode){previousMode=selected;adaptive=0;}
                 if(selected==0&&activeVideo.Adaptive&&now-lastAdapt>=1800&&flow.Delay>0){
                     if(flow.Delay>260||cost>75)adaptive=Math.Max(0,adaptive-1);
                     else if(flow.Delay<160&&cost<45)adaptive=Math.Min(2,adaptive+1);

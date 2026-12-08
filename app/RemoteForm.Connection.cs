@@ -153,8 +153,9 @@ internal sealed partial class RemoteForm
                     // A caller must prove password knowledge before receiving any password-bound ciphertext.
                     if(!s.Host){
                         status.Text="Έλεγχος κωδικού στο άλλο PC…";
+                        var windowsDecoder=MfVideo.CanDecodeAsync(s.Token);
                         viewerAvc444Available=await Avc444.CanDecodeAsync(s.Token);
-                        viewerVideoAvailable=viewerAvc444Available||await MfVideo.CanDecodeAsync(s.Token);
+                        viewerVideoAvailable=viewerAvc444Available||await windowsDecoder;
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,
@@ -180,20 +181,26 @@ internal sealed partial class RemoteForm
                 s.ClipboardText=s.StreamV3&&p.ClipboardText;
                 s.MultiMonitor=s.StreamV3&&p.MultiMonitor;
                 s.CursorSync=s.StreamV3&&p.CursorSync;
-                s.UseFfmpeg=s.StreamV4&&(s.Host
-                    ?(p.VideoH264||p.Avc444)&&await Avc444.CanEncodeAsync(s.Token)
-                    :viewerAvc444Available);
+                // Start independent local codec checks together after password verification.
+                // No capability is advertised until its own probe has succeeded.
+                var ffmpegProbe=s.Host&&s.StreamV4&&(p.VideoH264||p.Avc444)
+                    ?Avc444.CanEncodeAsync(s.Token):Task.FromResult(false);
+                var windowsProbe=s.Host&&s.StreamV4&&p.VideoH264
+                    ?MfVideo.CanEncodeAsync(s.Token):Task.FromResult(false);
+                var hardwareProbe=s.Host&&s.StreamV4&&p.LiveTuning&&p.VideoH264
+                    ?Avc444.HardwareEncodersAsync(s.Token):Task.FromResult(0);
+                s.UseFfmpeg=s.StreamV4&&(s.Host?await ffmpegProbe:viewerAvc444Available);
                 s.Avc444=s.UseFfmpeg&&p.Avc444;
                 s.LiveTuning=s.StreamV4&&p.LiveTuning;
                 s.DesktopStatus=s.StreamV4&&p.DesktopStatus;
                 s.LiveAudio=s.LiveTuning&&p.LiveAudio&&(!s.Host||allowSystemAudio);
                 s.FfmpegEncoder=s.LiveTuning&&(s.Host?s.UseFfmpeg:p.FfmpegEncoder);
-                s.WindowsEncoder=s.LiveTuning&&(s.Host?p.VideoH264&&await MfVideo.CanEncodeAsync(s.Token):p.WindowsEncoder);
+                s.WindowsEncoder=s.LiveTuning&&(s.Host?p.VideoH264&&await windowsProbe:p.WindowsEncoder);
                 s.HardwareEncoders=s.LiveTuning
-                    ?s.Host?(p.VideoH264?await Avc444.HardwareEncodersAsync(s.Token):0):p.HardwareEncoders&H264Backends.HardwareMask
+                    ?s.Host?(p.VideoH264?await hardwareProbe:0):p.HardwareEncoders&H264Backends.HardwareMask
                     :0;
                 s.VideoH264=s.Avc444||(s.StreamV4&&p.VideoH264&&(s.Host
-                    ?s.UseFfmpeg||s.HardwareEncoders!=0||await MfVideo.CanEncodeAsync(s.Token)
+                    ?s.UseFfmpeg||s.HardwareEncoders!=0||await windowsProbe
                     :viewerVideoAvailable));
                 if(!s.VideoH264)
                     StreamTrace.Write($"H264 {role} not negotiated: stream_v4={s.StreamV4} peer_video={p.VideoH264}");
@@ -234,7 +241,8 @@ internal sealed partial class RemoteForm
             accepted = true; status.Text = "Αναμονή εικόνας…";
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
             homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
-            peerLabel.Text="PC "+DeviceDirectory.Format(s.PeerId??hostId);
+            peerLabel.Text="●  PC "+DeviceDirectory.Format(s.PeerId??hostId);
+            monitorTips.SetToolTip(peerLabel,"Ενεργή σύνδεση");
             viewerMode=0;
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
             StartClipboard(s);
