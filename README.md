@@ -44,6 +44,12 @@ At first launch FlameSupport automatically downloads (about 87 MiB), verifies an
 
 [FFmpeg 8.0 x64 shared build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2025-12-31-14-28/ffmpeg-n8.0.1-34-gbfa334de42-win64-gpl-shared-8.0.zip)
 
+## Connection transports
+
+After identity and password authentication, current clients try the existing authenticated LAN path first. If unavailable, both updated clients attempt an ICE/STUN WebRTC data channel (reliable ordered SCTP over DTLS/UDP), with a session-key proof before switching. The public Cloudflare STUN endpoint `stun.cloudflare.com:3478` receives network addressing information to discover a usable peer path; candidates are exchanged within the already encrypted signaling session. Direct peers may learn each other's public IP address. If negotiation fails (including restrictive NAT or firewall), the encrypted Cloudflare WebSocket relay remains in use. No TURN service or credentials are provisioned. If a direct session subsequently disconnects, reconnect; live transport migration is not implemented. The toolbar and diagnostics show the selected path. Keep both clients updated.
+
+The WebRTC implementation uses SIPSorcery 10.0.21, subject to its [upstream license and conditions](https://www.nuget.org/packages/SIPSorcery/10.0.21). All existing application-level identity, password, AES-GCM sequence validation and local access controls apply on every transport.
+
 ## Cloudflare
 Existing Git-connected remoteconnect Worker, deploy command `npx wrangler deploy`. No ENROLLMENT_KEY required; an existing secret can be deleted. /health should return version 4. The server allocates unique IDs to signed Windows device identities transactionally, rate limits registrations and requests, and relays connections. Registration is public; this is not a private enrollment directory. Public keys, device IDs and rate-limit records (including hashed IP for registration) are stored. No passwords, screen frames or input are stored by the application backend. Cloudflare sees metadata and public handshake material. Observability disabled in configuration; not anonymous.
 

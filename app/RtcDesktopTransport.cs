@@ -157,6 +157,10 @@ internal sealed partial class Session
         }
         return builder.Length==0?null:Encoding.UTF8.GetString(Convert.FromBase64String(builder.ToString()));
     }
+    void InstallRtc(RtcDesktopTransport candidate){
+        Token.ThrowIfCancellationRequested();rtcTransport=candidate;
+        if(Token.IsCancellationRequested){candidate.Dispose();Token.ThrowIfCancellationRequested();}
+    }
     internal async Task NegotiateRtcAsync(){
         if(!Authenticated||!RtcCapable||IsDirect||sendKey==null||receiveKey==null)throw new InvalidOperationException();
         RtcDesktopTransport? candidate=null;
@@ -181,7 +185,7 @@ internal sealed partial class Session
                 var result=await ReadLanPacketAsync("rtcResult").ConfigureAwait(false);
                 bool use=verified&&result.RtcTransport;
                 await SendAsync(new Packet("rtcCommit",RtcTransport:use)).ConfigureAwait(false);
-                if(use){Token.ThrowIfCancellationRequested();rtcTransport=candidate;candidate=null;}
+                if(use){InstallRtc(candidate!);candidate=null;}
             }else{
                 string? offer=await ReadRtcSignalAsync("rtcOffer").ConfigureAwait(false);
                 string? answer=null;
@@ -203,7 +207,7 @@ internal sealed partial class Session
                 var commit=await ReadLanPacketAsync("rtcCommit").ConfigureAwait(false);
                 if(commit.RtcTransport){
                     if(!verified||candidate==null)throw new IOException("WebRTC path agreement failed.");
-                    Token.ThrowIfCancellationRequested();rtcTransport=candidate;candidate=null;
+                    InstallRtc(candidate);candidate=null;
                 }
             }
             if(!IsDirect)StreamTrace.Write("WebRTC unavailable; retaining encrypted Cloudflare relay");
