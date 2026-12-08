@@ -5,8 +5,8 @@ internal sealed partial class RemoteForm : Form
     readonly Identity identity = new();
     readonly DeviceDirectory directory;
     readonly TextBox ownId = new() { Dock = DockStyle.Fill, ReadOnly = true, Text = "…" };
-    readonly TextBox targetId = new() { Dock = DockStyle.Fill, PlaceholderText = "123 456 789" };
-    readonly TextBox remotePassword = new() { Dock=DockStyle.Fill, PlaceholderText="Κωδικός άλλου PC", UseSystemPasswordChar=true, MaxLength=256 };
+    readonly TextBox targetId = new() { Dock = DockStyle.Fill, PlaceholderText = "π.χ. 123 456 789" };
+    readonly TextBox remotePassword = new() { Dock=DockStyle.Fill, PlaceholderText="Κωδικός του άλλου PC", UseSystemPasswordChar=true, MaxLength=256 };
     const string UpdateLabel="Έλεγχος για ενημερώσεις";
     readonly ActionButton update=new(){Text=UpdateLabel,AutoSize=true,Quiet=true,ForeColor=Theme.Text};
     readonly TableLayoutPanel updates=new(){
@@ -17,7 +17,7 @@ internal sealed partial class RemoteForm : Form
         Name="UpdateProgress",AutoSize=true,Visible=false,Anchor=AnchorStyles.Left|AnchorStyles.Right,
         ForeColor=Theme.Text,Margin=new Padding(9,0,0,6),UseMnemonic=false
     };
-    static readonly Padding HomeInsets=new(18,12,18,4);
+    static readonly Padding HomeInsets=new(20,14,20,8);
     CancellationTokenSource? updateCancel,startupCodecCancel;
     bool closeAfterCancel;
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
@@ -70,19 +70,30 @@ internal sealed partial class RemoteForm : Form
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly TableLayoutPanel sessionBar=new(){
-        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty,
-        Padding=new Padding(10,3,9,3),BackColor=Theme.Card
+        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=6,RowCount=1,Margin=Padding.Empty,
+        Padding=new Padding(10,3,9,4),BackColor=Theme.Card
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
-    readonly Label peerLabel=new(){AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(2,0,10,0),ForeColor=Theme.Ready};
+    readonly ConnectionStatusLabel peerLabel=new(){
+        Name="SessionPeer",AutoSize=true,Dock=DockStyle.Fill,Margin=Padding.Empty,
+        Font=new Font("Segoe UI Semibold",9),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,
+        ForeColor=Theme.Text,DotColor=Theme.Ready,UseMnemonic=false
+    };
     readonly Label remoteStats=new(){
-        AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,
-        ForeColor=Theme.Text,Margin=new Padding(0,0,5,0)
+        Name="SessionStatus",AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,UseMnemonic=false,
+        TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(17,0,0,0)
     };
 
     int viewerMode;
-    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ροή ▾",AccessibleName="Ρυθμίσεις συνεδρίας",AutoSize=true,Quiet=false};
-    readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AutoSize=true,BackColor=Theme.Danger};
+    readonly ActionButton nextMonitorButton=new(){
+        Name="SessionNextMonitor",AccessibleName="Επόμενη απομακρυσμένη οθόνη",AutoSize=true,Visible=false
+    };
+    readonly ActionButton fullScreenButton=new(){
+        Name="SessionFullscreen",Text="⛶",AccessibleName="Πλήρης οθόνη",AutoSize=false,Size=new Size(36,34),
+        Quiet=true,Glyph=ButtonGlyph.Fullscreen
+    };
+    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις ▾",AccessibleName="Ρυθμίσεις συνεδρίας",AutoSize=true};
+    readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AutoSize=true,BackColor=Theme.Danger,ForeColor=Theme.Error};
 
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];
@@ -117,7 +128,7 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        ClientSize=new Size(720,375);MinimumSize=SizeFromClientSize(new Size(650,375));
+        ClientSize=new Size(740,440);MinimumSize=SizeFromClientSize(new Size(650,440));
         homeRoot=BuildHomeView();
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
         sessionRoot=BuildSessionView();

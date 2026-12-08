@@ -694,15 +694,16 @@ Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rec
     LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
     "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
-foreach(int width in new[]{780,660,740}){
-    form.ClientSize=new Size(width,530);
+const int compactWidth=650,homeHeight=440;
+foreach(int width in new[]{780,compactWidth,740}){
+    form.ClientSize=new Size(width,homeHeight);
     // Reproduce layout invalidations from minimize/restore and a large window.
     int originalHeight=Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση").Height;
     form.WindowState=FormWindowState.Minimized;
     form.WindowState=FormWindowState.Normal;
     form.ClientSize=new Size(width,900);form.PerformLayout();
     Check(Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση").Height==originalHeight,"connect height after restore and resize");
-    form.ClientSize=new Size(width,530);form.PerformLayout();
+    form.ClientSize=new Size(width,homeHeight);form.PerformLayout();
     using var preview=new Bitmap(form.Width,form.Height);
     form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
     var controls=Children(form).ToList();
@@ -716,8 +717,8 @@ foreach(int width in new[]{780,660,740}){
     var workspace=(TableLayoutPanel)connectionForm.Parent!;
     var connectCell=workspace.GetCellPosition(connectionForm);
     var deviceCell=workspace.GetCellPosition(devicePanel);
-    Check(deviceCell.Column==0&&connectCell.Column==1&&deviceCell.Row==connectCell.Row&&workspace.ColumnCount==2,
-        "home uses one unified horizontal workspace");
+    Check(connectCell.Column==0&&deviceCell.Column==1&&deviceCell.Row==connectCell.Row&&workspace.ColumnCount==2,
+        "home shows separate outgoing and incoming cards, with connection first");
     Check(controls.OfType<ActionButton>().Single(b=>b.Text=="Αντιγραφή").AccessibleName=="Αντιγραφή του ID μου",
         "copy icon has an accessible name");
     Check(connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="ID υπολογιστή")
@@ -726,11 +727,18 @@ foreach(int width in new[]{780,660,740}){
     Check(!controls.OfType<Button>().Any(b=>b.Name=="ProfileButton"),"home has no pre-connection quality selector");
     var sessionToolbar=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionToolbar");
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
-    var settingsButton=(Button)sessionToolbar.GetControlFromPosition(3,0)!;
-    var systemButton=(Button)sessionToolbar.GetControlFromPosition(2,0)!;
+    var settingsButton=controls.OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
+    var systemButton=controls.OfType<Button>().Single(b=>b.Name=="SessionSystemActions");
+    var disconnectButton=controls.OfType<Button>().Single(b=>b.Name=="SessionDisconnect");
+    var fullscreenButton=controls.OfType<Button>().Single(b=>b.Name=="SessionFullscreen");
+    var nextMonitorButton=controls.OfType<Button>().Single(b=>b.Name=="SessionNextMonitor");
+    var sessionPeer=controls.OfType<Label>().Single(label=>label.Name=="SessionPeer");
+    var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
     Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
-    Check(sessionToolbar.RowCount==1&&sessionToolbar.ColumnCount==5&&sessionToolbar.GetControlFromPosition(4,0)?.Name=="SessionDisconnect",
+    Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton,
         "session uses one toolbar row with a fixed disconnect position");
+    Check(fullscreenButton.AccessibleName=="Πλήρης οθόνη"&&fullscreenButton.TabStop&&nextMonitorButton.TabStop,
+        "direct display controls are accessible to the keyboard");
     var settingsPanel=settingsButton.ContextMenuStrip!.Items.OfType<ToolStripControlHost>().Single().Control;
     Check(settingsButton.Name=="LiveStreamOptionsButton"&&settingsPanel.Name=="SessionSettingsPanel"&&
         Children(settingsPanel).OfType<Button>().Count(i=>i.Name.StartsWith("StreamProfile"))==4,
@@ -740,13 +748,13 @@ foreach(int width in new[]{780,660,740}){
     Check(exit.Visible&&exit.Text=="Έξοδος"&&form.ClientRectangle.Contains(new Rectangle(form.PointToClient(exit.PointToScreen(Point.Empty)),exit.Size)),
         "full exit is clearly available in the home footer");
     var connectionStatus=controls.OfType<Label>().Single(label=>label.Name=="ConnectionStatus");
-    var sessionLayout=(TableLayoutPanel)connectionStatus.Parent!;
-    var sessionButtons=sessionLayout.GetControlFromPosition(0,0)!;
+    var statusStrip=(TableLayoutPanel)connectionStatus.Parent!;
     connectionStatus.Text="Το άλλο PC δεν ολοκλήρωσε τη σύνδεση. Έλεγξε ότι είναι Online.";
-    sessionLayout.PerformLayout();
+    statusStrip.PerformLayout();
     form.PerformLayout();
-    Check(sessionLayout.GetRow(connectionStatus)==1&&connectionStatus.Top>=sessionButtons.Bottom
-        &&sessionLayout.ClientRectangle.Contains(connectionStatus.Bounds),"connection status stays visible below session controls");
+    Check(statusStrip.Name=="HomeStatus"&&statusStrip.Top>=workspace.Bottom&&
+        statusStrip.ClientRectangle.Contains(connectionStatus.Bounds)&&
+        statusStrip.Parent!.ClientRectangle.Contains(statusStrip.Bounds),"connection feedback fits beneath both cards");
     Check(connect.Width>150,"full width connect button");
     Check(connect.Height==connect.MinimumSize.Height&&connect.Height==connect.MaximumSize.Height,"fixed connect button height");
     var updateButton=controls.OfType<Button>().Single(b=>b.Text=="Έλεγχος για ενημερώσεις");
@@ -760,7 +768,7 @@ foreach(int width in new[]{780,660,740}){
 
     const string progressText="Λήψη νέας έκδοσης v1.0.60 · 52%";
     updateButton.Enabled=false;
-    connectionStatus.Text="Προσωρινή παύση πρόσβασης";
+    connectionStatus.Text="Το άλλο PC δεν ολοκλήρωσε τη σύνδεση. Έλεγξε ότι είναι Online και ότι έδωσες το σωστό ID.";
     form.SetUpdateProgress(progressText);
     footer.PerformLayout();
     form.PerformLayout();
@@ -772,10 +780,17 @@ foreach(int width in new[]{780,660,740}){
         &&content.Bottom<=footer.Top&&updateButton.Text=="Έλεγχος για ενημερώσεις",
         "download progress remains fully visible in the compact updater footer");
 
-    if(width==660){
+    bool captureUi=Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1";
+    if(captureUi){
+        foreach(var input in inputs.Where(b=>!b.ReadOnly))input.Clear();
+        inputs.Single(b=>b.ReadOnly).Text="123 456 789";
+    }
+    if(width==compactWidth){
         var connectionBounds=new Rectangle(content.PointToClient(connectionForm.PointToScreen(Point.Empty)),connectionForm.Size);
         Check(content.ClientRectangle.Contains(connectionBounds),"compact connection card remains fully visible during an update");
-        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+        Check(content.ClientRectangle.Contains(statusStrip.Bounds)&&statusStrip.ClientRectangle.Contains(connectionStatus.Bounds),
+            "connection feedback stays visible while download progress is shown");
+        if(captureUi){
             form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
             using var buffer=new MemoryStream();
             preview.Save(buffer,ImageFormat.Png);
@@ -787,8 +802,7 @@ foreach(int width in new[]{780,660,740}){
     form.SetUpdateProgress(null);
     updateButton.Enabled=true;
     Check(!progress.Visible,"updater footer releases its progress row after the download");
-    if((width==780||width==660)&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
-        inputs.Single(b=>b.ReadOnly).Text="123 456 789";
+    if((width==780||width==compactWidth)&&captureUi){
         foreach(var input in inputs.Where(b=>!b.ReadOnly))input.Enabled=true;
         connect.Enabled=true;
         controls.OfType<Button>().Single(b=>b.Text=="Αντιγραφή").Enabled=true;
@@ -810,26 +824,42 @@ foreach(int width in new[]{780,660,740}){
             Console.WriteLine((width==780?"UI_WIDE_PREVIEW_PNG ":"UI_COMPACT_PREVIEW_PNG ")+
                 encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
     }
-    if(width==780||width==660){
+    if(width==780||width==compactWidth){
         var homeRoot=content.Parent!;
         homeRoot.Hide();
         sessionRoot.Show();
+        sessionPeer.Text="PC 123 456 789";
+        sessionStatus.Text="54 FPS · 1920×1080";
+        var setMonitors=typeof(RemoteForm).GetMethod("SetMonitors",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+        setMonitors.Invoke(form,[new MonitorInfo[]{new(0,1920,1080)}]);
+        Check(!nextMonitorButton.Visible,"single-monitor sessions free toolbar space");
+        setMonitors.Invoke(form,[new MonitorInfo[]{new(0,1920,1080),new(1,2560,1440)}]);
         sessionRoot.PerformLayout();
         sessionToolbar.PerformLayout();
         Application.DoEvents();
         var viewport=sessionRoot.GetControlFromPosition(0,1)!;
         Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(46)&&viewport.Top==sessionToolbar.Bottom&&
-            viewport.Height>form.ClientSize.Height*0.8&&
-            sessionToolbar.ClientRectangle.Contains(sessionToolbar.GetControlFromPosition(4,0)!.Bounds),
+            viewport.Height>form.ClientSize.Height*0.8,
             "connected layout gives the remaining space to the viewport at wide and compact widths");
-        if(width==780&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
-            form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
+        var details=(TableLayoutPanel)sessionPeer.Parent!;
+        var toolbarControls=new Control[]{details,nextMonitorButton,fullscreenButton,settingsButton,systemButton,disconnectButton};
+        Check(nextMonitorButton.Text.StartsWith("Οθόνη 1/2")&&
+            toolbarControls.All(c=>c.Visible&&c.Width>0&&sessionToolbar.ClientRectangle.Contains(c.Bounds))&&
+            toolbarControls.Zip(toolbarControls.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
+            "peer, status and all toolbar actions fit in a single row even at minimum width");
+        Check(sessionStatus.Width>=TextRenderer.MeasureText(sessionStatus.Text,sessionStatus.Font,Size.Empty,TextFormatFlags.SingleLine).Width&&
+            sessionPeer.Width-sessionPeer.Padding.Left>=TextRenderer.MeasureText(sessionPeer.Text,sessionPeer.Font,Size.Empty,TextFormatFlags.SingleLine).Width,
+            "the full peer ID and frame status are readable beside the actions");
+        if(width==compactWidth&&captureUi){
+            using var toolbarPreview=new Bitmap(sessionToolbar.Width,sessionToolbar.Height);
+            sessionToolbar.DrawToBitmap(toolbarPreview,new Rectangle(Point.Empty,toolbarPreview.Size));
             using var buffer=new MemoryStream();
-            preview.Save(buffer,ImageFormat.Png);
+            toolbarPreview.Save(buffer,ImageFormat.Png);
             string encoded=Convert.ToBase64String(buffer.ToArray());
             for(int i=0;i<encoded.Length;i+=1_000)
                 Console.WriteLine("UI_SESSION_PREVIEW_PNG "+encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
         }
+        setMonitors.Invoke(form,[Array.Empty<MonitorInfo>()]);
         sessionRoot.Hide();
         homeRoot.Show();
     }

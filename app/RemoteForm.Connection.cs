@@ -278,7 +278,7 @@ internal sealed partial class RemoteForm
             accepted = true; status.Text = "Αναμονή εικόνας…";
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
             homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
-            peerLabel.Text="●  PC "+DeviceDirectory.Format(s.PeerId??hostId)+(s.TransportLabel=="WebRTC P2P (UDP)"?" · P2P":s.IsDirect?" · LAN":" · Relay");
+            peerLabel.Text="PC "+DeviceDirectory.Format(s.PeerId??hostId);
             monitorTips.SetToolTip(peerLabel,"Κρυπτογραφημένη σύνδεση · "+s.TransportLabel+"\r\n"+s.HostDescription);
             viewerMode=0;
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();

@@ -8,7 +8,13 @@ internal sealed partial class RemoteForm
         requestedMonitor=0;requestedMonitorEpoch=0;presentedMonitorEpoch=-1;
         RefreshMonitorMenu();
     }
-    void RefreshMonitorMenu()=>streamMenu.SetMonitor(remoteMonitors.Length,requestedMonitor);
+    void RefreshMonitorMenu()
+    {
+        int count=remoteMonitors.Length;
+        streamMenu.SetMonitor(count,requestedMonitor);
+        nextMonitorButton.Text=count>1?$"Οθόνη {requestedMonitor+1}/{count} ›":"";
+        nextMonitorButton.Visible=count>1;
+    }
 
     async Task SelectMonitorAsync(int index)
     {
@@ -131,9 +137,7 @@ internal sealed partial class RemoteForm
             StreamTrace.Write($"viewer no frame for {age}ms");
         }
         else if(screen.Image is Image image) {
-            bool chroma444=latestDesktop?.VideoConfig?.Chroma444??(session?.Avc444==true);
-            status.Text=idle&&fps==0?$"{image.Width}×{image.Height} · Αμετάβλητη εικόνα":
-                $"{image.Width}×{image.Height} · {fps:F0} FPS · H.264 {(chroma444?"4:4:4":"4:2:0")}";
+            status.Text=idle&&fps==0?"Αμετάβλητη εικόνα":$"{fps:F0} FPS · {image.Width}×{image.Height}";
             UpdateLiveDiagnostics(fps,age,screen.RenderWait.Mean,screen.RenderDraw.Mean);
             StreamTrace.Write($"pipeline render {image.Width}x{image.Height} fps={fps:F1} age={age}ms bytes={lastImageBytes} "+
                 $"painted={screen.RenderDraw.Count} render_wait_ms={screen.RenderWait.Take()} render_ms={screen.RenderDraw.Take()}");
@@ -220,25 +224,43 @@ internal sealed partial class RemoteForm
         root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         DpiChanged+=(_,_)=>railHeight.Height=fullscreen?0:LogicalToDeviceUnits(44);
 
-        sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        for(int i=0;i<3;i++)sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        for(int i=0;i<5;i++)sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sessionBar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        sessionBar.Controls.Add(peerLabel,0,0);
-        sessionBar.Controls.Add(remoteStats,1,0);
-        sessionBar.Controls.Add(systemActionsButton,2,0);
-        sessionBar.Controls.Add(streamOptionsButton,3,0);
-        sessionBar.Controls.Add(remoteStop,4,0);
-        foreach(var button in new[]{systemActionsButton,streamOptionsButton,remoteStop}){
-            button.Margin=new Padding(3,0,0,0);
+        sessionBar.Font=new Font("Segoe UI",9);
+        var details=new TableLayoutPanel{
+            Name="SessionDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(2,1,8,1)
+        };
+        details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        details.RowStyles.Add(new RowStyle(SizeType.Percent,50));
+        details.RowStyles.Add(new RowStyle(SizeType.Percent,50));
+        details.Controls.Add(peerLabel,0,0);
+        details.Controls.Add(remoteStats,0,1);
+        sessionBar.Controls.Add(details,0,0);
+        var actions=new[]{nextMonitorButton,fullScreenButton,streamOptionsButton,systemActionsButton,remoteStop};
+        for(int i=0;i<actions.Length;i++){
+            var button=actions[i];
+            button.Margin=new Padding(4,0,0,0);
+            button.Padding=new Padding(6,2,6,2);
             button.Anchor=AnchorStyles.Right;
+            sessionBar.Controls.Add(button,i+1,0);
         }
-        sessionBar.SizeChanged+=(_,_)=>peerLabel.Visible=sessionBar.ClientSize.Width>=LogicalToDeviceUnits(780);
+        sessionBar.Paint+=(_,e)=>{
+            using var rule=new Pen(Theme.Line);
+            e.Graphics.DrawLine(rule,0,sessionBar.Height-1,sessionBar.Width,sessionBar.Height-1);
+        };
+        nextMonitorButton.Click+=async (_,_)=>{
+            int count=remoteMonitors.Length;
+            if(count>1)await SelectMonitorAsync((requestedMonitor+1)%count);
+        };
+        monitorTips.SetToolTip(nextMonitorButton,"Επόμενη απομακρυσμένη οθόνη");
+        fullScreenButton.Click+=(_,_)=>ToggleFullscreen();
+        monitorTips.SetToolTip(fullScreenButton,"Πλήρης οθόνη (F11)");
         ConfigureSystemActions();
         remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
         status.TextChanged+=(_,_)=>{
             remoteStats.Text=status.Text;
-            if(CanControl)monitorTips.SetToolTip(remoteStats,peerLabel.Text+" · "+status.Text);
+            if(CanControl)monitorTips.SetToolTip(remoteStats,status.Text);
         };
 
         viewport.Controls.Add(screen);

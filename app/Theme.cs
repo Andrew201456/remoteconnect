@@ -72,7 +72,6 @@ internal static class Theme
 
 internal sealed class Surface : TableLayoutPanel
 {
-    internal bool Frameless;
     internal int CornerRadius=13;
 
     internal Surface(int columns)
@@ -93,8 +92,7 @@ internal sealed class Surface : TableLayoutPanel
     {
         if(Width<2||Height<2)return;
         var g=e.Graphics;
-        g.Clear(Frameless?BackColor:Parent?.BackColor??Theme.Night);
-        if(Frameless)return;
+        g.Clear(Parent?.BackColor??Theme.Night);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using var shape=Theme.Round(new Rectangle(0,0,Width-1,Height-1),BackColor==Theme.Field?7:CornerRadius);
         using var fill=new SolidBrush(BackColor);
@@ -104,7 +102,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen }
 
 internal sealed class ActionButton : Button
 {
@@ -248,6 +246,11 @@ internal sealed class ActionButton : Button
         using var stroke=new Pen(ink,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
         if(glyph==ButtonGlyph.Check){
             graphics.DrawLines(stroke,new Point[]{new(x+2,y+8),new(x+6,y+12),new(x+14,y+3)});
+        }else if(glyph==ButtonGlyph.Fullscreen){
+            graphics.DrawLines(stroke,[new(x+1,y+5),new(x+1,y+1),new(x+5,y+1)]);
+            graphics.DrawLines(stroke,[new(x+11,y+1),new(x+15,y+1),new(x+15,y+5)]);
+            graphics.DrawLines(stroke,[new(x+1,y+11),new(x+1,y+15),new(x+5,y+15)]);
+            graphics.DrawLines(stroke,[new(x+11,y+15),new(x+15,y+15),new(x+15,y+11)]);
         }else{
             graphics.DrawLines(stroke,new Point[]{new(x+1,y+11),new(x+1,y+1),new(x+11,y+1)});
             using var front=Theme.Round(new Rectangle(x+5,y+5,10,10),2);
@@ -258,14 +261,24 @@ internal sealed class ActionButton : Button
 
 internal sealed class ConnectionStatusLabel : Label
 {
+    internal Color DotColor;
+    internal bool WrapText;
     internal ConnectionStatusLabel()=>Padding=new Padding(17,0,0,0);
 
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-        using var dot=new SolidBrush(ForeColor);
+        using var dot=new SolidBrush(DotColor.IsEmpty||SystemInformation.HighContrast?ForeColor:DotColor);
         e.Graphics.FillEllipse(dot,1,Math.Max(2,(Font.Height-6)/2),6,6);
-        base.OnPaint(e);
+        if(!WrapText){
+            base.OnPaint(e);
+            return;
+        }
+
+        var textBounds=new Rectangle(Padding.Left,Padding.Top,
+            Math.Max(0,ClientSize.Width-Padding.Horizontal),Math.Max(0,ClientSize.Height-Padding.Vertical));
+        TextRenderer.DrawText(e.Graphics,Text,Font,textBounds,ForeColor,
+            TextFormatFlags.WordBreak|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
     }
 }
 
