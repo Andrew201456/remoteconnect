@@ -229,7 +229,7 @@ internal sealed class MfDesktopCapture:IDisposable
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
 
-    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,bool chroma444)
+    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,bool useFfmpeg,bool chroma444)
     {
         long started=Stopwatch.GetTimestamp();
         var frameSize=new Size(requested.Width,requested.Height);
@@ -239,7 +239,7 @@ internal sealed class MfDesktopCapture:IDisposable
         if(changed){
             Reset();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
             w=MfVideo.Align(size.Width);h=MfVideo.Align(size.Height);
-            if(chroma444)avc=new Avc444Encoder(spec);
+            if(useFfmpeg)avc=new Avc444Encoder(spec,chroma444);
             else{
                 encoder=new RealtimeMfEncoder((uint)w,(uint)h,(uint)spec.Fps,(uint)spec.Bitrate,spec.Tuning);
                 encoder.Start();

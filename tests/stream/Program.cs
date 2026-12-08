@@ -191,6 +191,11 @@ if(h264Available||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         "Media Foundation H264 Detail 1080p30 roundtrip");
 }else Console.WriteLine("SKIP Media Foundation H264 unavailable on this machine");
 if(Environment.GetEnvironmentVariable("FLAMESUPPORT_TEST_AVC444")=="1"){
+    Check(!Avc444.CanEncodeAsync(CancellationToken.None).GetAwaiter().GetResult(),
+        "missing optional codec leaves the process ready for a later installation");
+    using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(4));
+    Task.Run(()=>AvcAddon.InstallAsync(_=>{},timeout.Token)).GetAwaiter().GetResult();
+    Check(AvcAddon.IsInstalled,"verified H.264 add-on installation");
     Check(Avc444.CanEncodeAsync(CancellationToken.None).GetAwaiter().GetResult()
         &&Avc444.CanDecodeAsync(CancellationToken.None).GetAwaiter().GetResult(),"AVC 4:4:4 add-on initializes");
     var spec=balanced with {Fps=30};
@@ -198,6 +203,18 @@ if(Environment.GetEnvironmentVariable("FLAMESUPPORT_TEST_AVC444")=="1"){
     for(int i=0;i<pixels.Length;i+=4)pixels[i+2]=240;
     using var encoder=new Avc444Encoder(spec);
     using var decoder=new Avc444Decoder();
+    using var compatEncoder=new Avc444Encoder(spec,chroma444:false);
+    using var compatDecoder=new Avc444Decoder(chroma444:false);
+    using var windowsDecoder=new MfVideoDecoder();
+    bool ffmpegDecoded=false,windowsDecoded=false;
+    for(int i=0;i<8;i++){
+        var compatPacket=VideoWire.Pack(compatEncoder.Encode(pixels),balancedSize,1);
+        using var compatImage=compatDecoder.Decode(compatPacket);
+        using var windowsImage=windowsDecoder.Decode(compatPacket);
+        ffmpegDecoded|=compatImage?.Size==balancedSize;
+        windowsDecoded|=windowsImage?.Size==balancedSize;
+    }
+    Check(ffmpegDecoded&&windowsDecoded,"host-only add-on produces H264 4:2:0 for a Windows viewer");
     for(int i=0;i<8;i++){
         var coded=encoder.Encode(pixels);
         using var image=decoder.Decode(VideoWire.Pack(coded,balancedSize,1));

@@ -730,7 +730,7 @@ internal sealed class RemoteForm : Form
         if(busy||(session!=null&&!listening))return;
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try{
-            using var form=new Form{Text="FlameSupport — Ρυθμίσεις",ClientSize=new Size(490,510),
+            using var form=new Form{Text="FlameSupport — Ρυθμίσεις",ClientSize=new Size(490,563),
                 StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
                 MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Theme.Text};
             form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
@@ -752,9 +752,45 @@ internal sealed class RemoteForm : Form
             box.Controls.Add(Theme.Caption("Επιτρεπόμενα ID",12,true));box.Controls.Add(any);
             var idField=Theme.Input(ids,"Επιτρεπόμενα ID");idField.Dock=DockStyle.None;idField.AutoSize=false;idField.Size=new Size(420,122);
             box.Controls.Add(idField);box.Controls.Add(hint);
-            box.Controls.Add(save);box.Controls.Add(remove);form.Controls.Add(box);form.AcceptButton=save;
+            var codec=new ActionButton{Text=AvcAddon.IsInstalled?"Κωδικοποιητής H.264 εγκατεστημένος":"Εγκατάσταση κωδικοποιητή H.264",
+                AutoSize=true,Enabled=!AvcAddon.IsInstalled};
+            box.Controls.Add(save);box.Controls.Add(remove);box.Controls.Add(codec);
+            form.Controls.Add(box);form.AcceptButton=save;
             bool saving=false;
-            form.FormClosing+=(_,e)=>{if(saving)e.Cancel=true;};
+            CancellationTokenSource? codecDownload=null;
+            form.FormClosing+=(_,e)=>{
+                if(saving)e.Cancel=true;
+                codecDownload?.Cancel();
+            };
+            codec.Click+=async (_,_)=>{
+                if(saving)return;
+                if(MessageBox.Show(form,"Λήψη του πρόσθετου FFmpeg για H.264 (περίπου 87 MB) από το GitHub;","Κωδικοποιητής H.264",
+                    MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(4));
+                codecDownload=cancel;saving=true;box.Enabled=false;
+                var progress=new Progress<int>(value=>{
+                    if(!form.IsDisposed&&ReferenceEquals(codecDownload,cancel))
+                        codec.Text=value<100?$"Λήψη κωδικοποιητή H.264 · {value}%":"Εγκατάσταση κωδικοποιητή H.264…";
+                });
+                try{
+                    await AvcAddon.InstallAsync(((IProgress<int>)progress).Report,cancel.Token);
+                    if(!Avc444.NeedsRestart)Avc444.WarmUp();
+                    MessageBox.Show(form,Avc444.NeedsRestart
+                        ?"Το πρόσθετο εγκαταστάθηκε. Βγες από το FlameSupport από το εικονίδιο δίπλα στο ρολόι και άνοιξέ το ξανά."
+                        :"Ο κωδικοποιητής εγκαταστάθηκε. Κλείσε τις Ρυθμίσεις και δοκίμασε ξανά τη σύνδεση.",
+                        "Κωδικοποιητής H.264",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                }catch(OperationCanceledException)when(cancel.IsCancellationRequested){
+                    codec.Text="Εγκατάσταση κωδικοποιητή H.264";
+                }catch(Exception ex){
+                    StreamTrace.Write("H264 add-on install failed: "+ex.GetType().Name+" "+ex.Message);
+                    MessageBox.Show(form,"Η εγκατάσταση του H.264 δεν ολοκληρώθηκε. "+ex.Message,
+                        "Κωδικοποιητής H.264",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                }finally{
+                    codecDownload=null;saving=false;box.Enabled=true;
+                    codec.Enabled=!AvcAddon.IsInstalled;
+                    codec.Text=codec.Enabled?"Εγκατάσταση κωδικοποιητή H.264":"Κωδικοποιητής H.264 εγκατεστημένος";
+                }
+            };
             save.Click+=async (_,_)=>{
                 if(saving)return;
                 string password=pass.Text;
@@ -938,7 +974,7 @@ internal sealed class RemoteForm : Form
                     if(!s.Host){
                         status.Text="Έλεγχος κωδικού στο άλλο PC…";
                         viewerAvc444Available=await Avc444.CanDecodeAsync(s.Token);
-                        viewerVideoAvailable=await MfVideo.CanDecodeAsync(s.Token);
+                        viewerVideoAvailable=viewerAvc444Available||await MfVideo.CanDecodeAsync(s.Token);
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,
@@ -964,8 +1000,13 @@ internal sealed class RemoteForm : Form
                 s.ClipboardText=s.StreamV3&&p.ClipboardText;
                 s.MultiMonitor=s.StreamV3&&p.MultiMonitor;
                 s.CursorSync=s.StreamV3&&p.CursorSync;
-                s.Avc444=s.StreamV4&&p.Avc444&&(s.Host?await Avc444.CanEncodeAsync(s.Token):viewerAvc444Available);
-                s.VideoH264=s.Avc444||(s.StreamV4&&p.VideoH264&&(s.Host?await MfVideo.CanEncodeAsync(s.Token):viewerVideoAvailable));
+                s.UseFfmpeg=s.StreamV4&&(s.Host
+                    ?(p.VideoH264||p.Avc444)&&await Avc444.CanEncodeAsync(s.Token)
+                    :viewerAvc444Available);
+                s.Avc444=s.UseFfmpeg&&p.Avc444;
+                s.VideoH264=s.Avc444||(s.StreamV4&&p.VideoH264&&(s.Host
+                    ?s.UseFfmpeg||await MfVideo.CanEncodeAsync(s.Token)
+                    :viewerVideoAvailable));
                 if(!s.VideoH264)
                     StreamTrace.Write($"H264 {role} not negotiated: stream_v4={s.StreamV4} peer_video={p.VideoH264}");
                 s.Authenticated = true;
@@ -976,7 +1017,7 @@ internal sealed class RemoteForm : Form
                     End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
                         :s.Host?(p.VideoH264?"Ο κωδικοποιητής H.264 δεν είναι διαθέσιμος σε αυτό το PC."
                             :"Ο αποκωδικοποιητής H.264 δεν είναι διαθέσιμος στο άλλο PC.")
-                        :viewerVideoAvailable?"Ο κωδικοποιητής H.264 δεν είναι διαθέσιμος στο άλλο PC."
+                        :viewerVideoAvailable?"Στο άλλο PC, πάτησε Ρυθμίσεις → Εγκατάσταση κωδικοποιητή H.264."
                             :"Ο αποκωδικοποιητής H.264 δεν είναι διαθέσιμος σε αυτό το PC.");
                     return;
                 }

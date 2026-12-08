@@ -29,21 +29,6 @@ jobs:
           node-version: 22
       - name: Test relay and reconnection
         run: node --test tests/direct.mjs
-      - name: Prepare AVC 4:4:4 test libraries
-        shell: pwsh
-        run: |
-          $uri = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2025-12-31-14-28/ffmpeg-n8.0.1-34-gbfa334de42-win64-gpl-shared-8.0.zip'
-          $archive = Join-Path $env:RUNNER_TEMP 'flamesupport-avc444.zip'
-          curl.exe --fail --location --retry 2 --silent --show-error --output $archive $uri
-          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg download failed' }
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'D91EFBE6F8DA5B78EF34B6C1A0BE08E99CE6DD0D12BBF0F7E541DE676B057B85') { throw 'Unexpected FFmpeg archive' }
-          $expanded = Join-Path $env:RUNNER_TEMP 'flamesupport-avc444'
-          Expand-Archive -LiteralPath $archive -DestinationPath $expanded
-          $dest = Join-Path $env:LOCALAPPDATA 'FlameSupport/avc444'
-          New-Item -ItemType Directory -Path $dest -Force | Out-Null
-          $lib = Get-ChildItem -LiteralPath $expanded -Recurse -Filter 'avcodec-62.dll' | Select-Object -First 1
-          if (!$lib) { throw 'FFmpeg library missing' }
-          Get-ChildItem -LiteralPath $lib.DirectoryName -Filter '*.dll' | Copy-Item -Destination $dest
       - name: Test screen updates and updater
         env:
           FLAMESUPPORT_UI_PREVIEW: '1'

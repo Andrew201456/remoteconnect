@@ -253,7 +253,7 @@ internal static class DesktopStream
                 var current=Volatile.Read(ref selection);
                 Rectangle desktop=displays[current.Index];
                 var videoSpec=VideoSpec.Select(selected,adaptive,flow.Delay,desktop.Size);
-                if(!videoAt60||s.Avc444)videoSpec=videoSpec with {Fps=VideoWire.RetryFps};
+                if(!videoAt60||s.UseFfmpeg)videoSpec=videoSpec with {Fps=VideoWire.RetryFps};
                 int fps=pacer.TargetFps(videoSpec.Fps,now,flow.Delay,cost);
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})){
@@ -266,7 +266,7 @@ internal static class DesktopStream
                 bool switched=current.Epoch!=sentEpoch;
                 List<VideoFrame>? frames;
                 try{
-                    frames=video.Capture(desktop,videoSpec,current.Epoch,s.Avc444);
+                    frames=video.Capture(desktop,videoSpec,current.Epoch,s.UseFfmpeg,s.Avc444);
                 }catch(Exception ex) when(videoSpec.Fps>VideoWire.RetryFps){
                     StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
                     videoAt60=false;
@@ -306,7 +306,8 @@ internal static class DesktopStream
                 for(int i=0;i<frames.Count;i++)
                     await s.SendVideoAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
                 double sendMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                string backend=$"{timing.Backend}/{(s.Avc444?"h264-444-x264":"h264-420-mf")}";
+                string codec=s.UseFfmpeg?(s.Avc444?"h264-444-x264":"h264-420-x264"):"h264-420-mf";
+                string backend=$"{timing.Backend}/{codec}";
                 if(lastBackend!=null&&backend!=lastBackend)Report(Environment.TickCount64);
                 lastBackend=backend;
                 setup.Add(timing.SetupMs);
@@ -397,7 +398,7 @@ internal static class DesktopStream
                 int generation=VideoWire.Read(data).Generation;
                 if(generation!=rejectedGeneration){
                     try{
-                        var image=s.Avc444?(avc??=new Avc444Decoder()).Decode(data):video.Decode(data);
+                        var image=s.UseFfmpeg?(avc??=new Avc444Decoder(s.Avc444)).Decode(data):video.Decode(data);
                         batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
                         if(image!=null){missingVideo=0;slot.Publish(image,data.Length,epoch);}
                         else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");

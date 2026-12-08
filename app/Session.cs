@@ -56,7 +56,7 @@ internal sealed class Session : IDisposable
     public string? ListenerNonce;
     public bool Authenticated;
     public bool BinaryFrames;
-    public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync, VideoH264, Avc444;
+    public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync, VideoH264, Avc444, UseFfmpeg;
     int disposed, closing;
     public Session(string room, bool host)
     {

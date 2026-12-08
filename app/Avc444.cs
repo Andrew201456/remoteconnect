@@ -5,21 +5,27 @@ internal static unsafe class Avc444
 {
     internal static readonly string DirectoryPath=Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FlameSupport","avc444");
+    static string? LibraryDirectory=>AvcAddon.IsInstalled?AvcAddon.InstallDirectory:AvcAddon.HasLibraries(DirectoryPath)?DirectoryPath:null;
     static readonly Lazy<bool> loaded=new(Load);
+    internal static bool NeedsRestart=>attemptedDirectory!=null&&attemptedDirectory!=LibraryDirectory;
+    static volatile string? attemptedDirectory;
     static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(ProbeEncoder));
     static readonly Lazy<Task<bool>> decoderReady=new(()=>Task.Run(ProbeDecoder));
     internal static void WarmUp()
     {
-        if(!File.Exists(Path.Combine(DirectoryPath,"avcodec-62.dll")))return;
+        if(LibraryDirectory==null)return;
         _=encoderReady.Value;
         _=decoderReady.Value;
     }
-    internal static Task<bool> CanEncodeAsync(CancellationToken token)=>MfVideo.WaitForProbeAsync(encoderReady.Value,TimeSpan.FromMilliseconds(750),token);
-    internal static Task<bool> CanDecodeAsync(CancellationToken token)=>MfVideo.WaitForProbeAsync(decoderReady.Value,TimeSpan.FromMilliseconds(750),token);
+    internal static Task<bool> CanEncodeAsync(CancellationToken token)=>LibraryDirectory==null
+        ?Task.FromResult(false):MfVideo.WaitForProbeAsync(encoderReady.Value,TimeSpan.FromMilliseconds(750),token);
+    internal static Task<bool> CanDecodeAsync(CancellationToken token)=>LibraryDirectory==null
+        ?Task.FromResult(false):MfVideo.WaitForProbeAsync(decoderReady.Value,TimeSpan.FromMilliseconds(750),token);
     static bool Load()
     {
-        if(!File.Exists(Path.Combine(DirectoryPath,"avcodec-62.dll")))return false;
-        ffmpeg.RootPath=DirectoryPath;
+        attemptedDirectory=LibraryDirectory;
+        if(attemptedDirectory==null)return false;
+        ffmpeg.RootPath=attemptedDirectory;
         return ffmpeg.avcodec_version()>>16==62;
     }
     static bool ProbeEncoder()
@@ -65,7 +71,7 @@ internal sealed unsafe class Avc444Encoder : IDisposable
     SwsContext* conversion;
     long timestamp;
 
-    internal Avc444Encoder(VideoSpec spec)
+    internal Avc444Encoder(VideoSpec spec,bool chroma444=true)
     {
         size=new Size(spec.Width,spec.Height);
         Avc444.RequireLibrary();
@@ -78,18 +84,18 @@ internal sealed unsafe class Avc444Encoder : IDisposable
             if(codec==null||rgb==null||yuv==null||packet==null||conversion==null)
                 throw new OutOfMemoryException();
             codec->width=size.Width;codec->height=size.Height;
-            codec->pix_fmt=AVPixelFormat.AV_PIX_FMT_YUV444P;
+            codec->pix_fmt=chroma444?AVPixelFormat.AV_PIX_FMT_YUV444P:AVPixelFormat.AV_PIX_FMT_YUV420P;
             codec->time_base=new AVRational{num=1,den=spec.Fps};
             codec->framerate=new AVRational{num=spec.Fps,den=1};
             SetBitrate(spec.Bitrate);
             codec->gop_size=spec.Fps*2;codec->max_b_frames=0;codec->thread_count=4;
             Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"preset","ultrafast",0),"preset");
             Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"tune","zerolatency",0),"latency tune");
-            Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"profile","high444",0),"profile");
+            Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"profile",chroma444?"high444":"baseline",0),"profile");
             Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"x264-params","repeat-headers=1:scenecut=0",0),"access-unit settings");
             Avc444.Check(ffmpeg.avcodec_open2(codec,encoder,null),"encoder initialization");
             Avc444.Allocate(rgb,size,AVPixelFormat.AV_PIX_FMT_BGRA);
-            Avc444.Allocate(yuv,size,AVPixelFormat.AV_PIX_FMT_YUV444P);
+            Avc444.Allocate(yuv,size,codec->pix_fmt);
         }catch{Dispose();throw;}
     }
 
@@ -139,8 +145,11 @@ internal sealed unsafe class Avc444Decoder : IDisposable
     int generation;
     Size size;
 
-    internal Avc444Decoder()
+    readonly bool chroma444;
+
+    internal Avc444Decoder(bool chroma444=true)
     {
+        this.chroma444=chroma444;
         Avc444.RequireLibrary();
         var decoder=ffmpeg.avcodec_find_decoder(AVCodecID.AV_CODEC_ID_H264);
         if(decoder==null)throw new IOException("The AVC decoder is unavailable.");
@@ -175,9 +184,10 @@ internal sealed unsafe class Avc444Decoder : IDisposable
         if(result==-11)return null; // The decoder needs another access unit.
         Avc444.Check(result,"decoder output");
         try{
-            if(decoded->width!=size.Width||decoded->height!=size.Height||
-                decoded->format!=(int)AVPixelFormat.AV_PIX_FMT_YUV444P)
-                throw new InvalidDataException("The peer did not send AVC 4:4:4 at the declared resolution.");
+            bool matchingChroma=chroma444?decoded->format==(int)AVPixelFormat.AV_PIX_FMT_YUV444P:
+                (AVPixelFormat)decoded->format is AVPixelFormat.AV_PIX_FMT_YUV420P or AVPixelFormat.AV_PIX_FMT_YUVJ420P;
+            if(decoded->width!=size.Width||decoded->height!=size.Height||!matchingChroma)
+                throw new InvalidDataException("The peer did not send H.264 in the negotiated format.");
             Avc444.Check(ffmpeg.av_frame_make_writable(rgb),"RGB output");
             Avc444.Check(ffmpeg.sws_scale_frame(conversion,rgb,decoded),"4:4:4 to RGB conversion");
             var bitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppRgb);
