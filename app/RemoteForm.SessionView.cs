@@ -172,7 +172,7 @@ internal sealed partial class RemoteForm
             $"\r\nInput RTT {inputRtt} ms · max {Interlocked.Read(ref slot.InputRttMaxMs)} ms · ηλικία {(Environment.TickCount64-Interlocked.Read(ref slot.InputEchoAt))/1000d:F1}s";
         streamMenu.SetDiagnostics($"Διαδρομή: {(session?.TransportLabel??"Cloudflare relay")}\r\n"+
             (string.IsNullOrEmpty(session?.HostDescription)?"":$"Remote Windows: {session.HostDescription}\r\n")+source+receive+input+"\r\n"+
-            $"Εμφάνιση {fps:F1} FPS · αναμονή σχεδίασης {renderWait:F1} ms · σχεδίαση {render:F1} ms · τελευταία εικόνα {age/1000d:F1}s");
+            $"Εμφάνιση {fps:F1} FPS · αναμονή σχεδίασης {renderWait:F1} ms · σχεδίαση {render:F1} ms ({screen.RendererName}) · τελευταία εικόνα {age/1000d:F1}s");
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)

@@ -13,9 +13,26 @@ internal sealed class ViewerBox : Control
     // A runtime frame is not a PictureBox resource. No layout or image-load machinery
     // is involved on each frame; callers own the previously displayed bitmap.
     Image? frame;
+    readonly GpuDesktopPresenter gpu=new();
+    internal string RendererName {get;private set;}="GDI";
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    internal Image? Image {get=>frame;set{if(ReferenceEquals(frame,value))return;frame=value;Invalidate();}}
-    protected override void Dispose(bool disposing){if(disposing){frame?.Dispose();frame=null;}base.Dispose(disposing);}
+    internal Image? Image {get=>frame;set{if(ReferenceEquals(frame,value))return;frame=value;if(value==null)gpu.Reset();Invalidate();}}
+    protected override void Dispose(bool disposing){if(disposing){gpu.Dispose();frame?.Dispose();frame=null;}base.Dispose(disposing);}
+    protected override void OnHandleDestroyed(EventArgs e){gpu.Reset();base.OnHandleDestroyed(e);}
+    // Draw only to the actual live window. WM_PRINT/DrawToBitmap and unsupported GPUs
+    // use the ordinary WinForms rendering path; never present over an offscreen HDC.
+    protected override void WndProc(ref Message m){
+        if(m.Msg==0x000F&&m.WParam==0&&Visible&&frame is Bitmap bitmap&&ClientSize.Width>0&&ClientSize.Height>0){
+            long ready=FrameReadyAt,started=Stopwatch.GetTimestamp();
+            if(gpu.TryDraw(Handle,ClientSize,bitmap,ImageBounds(ClientSize,bitmap.Size,ViewMode),BackColor)){
+                ValidateRect(Handle,0);m.Result=0;RendererName="Direct2D GPU";
+                if(ready!=0){RenderWait.Add(Stopwatch.GetElapsedTime(ready,started).TotalMilliseconds);RenderDraw.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);FrameReadyAt=0;}
+                return;
+            }
+        }
+        base.WndProc(ref m);
+    }
+    [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] static extern bool ValidateRect(nint window,nint rectangle);
     // Runtime viewer setting; not a WinForms designer-serialized property.
     internal int ViewMode;
     internal long FrameReadyAt;
@@ -43,7 +60,8 @@ internal sealed class ViewerBox : Control
         // Clear only when letterboxing is needed, not under every full-screen frame.
         if(rect!=ClientRectangle)e.Graphics.Clear(BackColor);
         e.Graphics.CompositingMode=CompositingMode.SourceCopy;
-        if(image is Bitmap bitmap&&TryDrawDib(e.Graphics,bitmap,rect)){}
+        RendererName="GDI";
+        if(image is Bitmap bitmap&&TryDrawDib(e.Graphics,bitmap,rect)){RendererName="GDI DIB";}
         else if (w == image.Width && h == image.Height) e.Graphics.DrawImageUnscaled(image, x, y);
         else {
             e.Graphics.InterpolationMode = InterpolationMode.Bilinear;
