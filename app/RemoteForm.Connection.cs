@@ -167,7 +167,7 @@ internal sealed partial class RemoteForm
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:true,SystemActions:true));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:true,SystemActions:true,RtcTransport:true));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -213,6 +213,7 @@ internal sealed partial class RemoteForm
                 s.LiveTuning=s.StreamV4&&p.LiveTuning;
                 s.DesktopStatus=s.StreamV4&&p.DesktopStatus;
                 s.LanCapable=s.StreamV4&&p.LanTransport;
+                s.RtcCapable=s.StreamV4&&p.RtcTransport;
                 s.SystemActions=s.StreamV4&&p.SystemActions;
                 s.LiveAudio=s.LiveTuning&&p.LiveAudio&&(!s.Host||allowSystemAudio);
                 s.FfmpegEncoder=s.LiveTuning&&(s.Host?s.UseFfmpeg:p.FfmpegEncoder);
@@ -228,7 +229,7 @@ internal sealed partial class RemoteForm
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
@@ -244,7 +245,12 @@ internal sealed partial class RemoteForm
                     await s.NegotiateLanAsync();
                     if(session!=s)return;
                 }
-                StreamTrace.Write($"connect {role} transport={(s.IsDirect?"direct-lan-tcp":"cloudflare-wss")}");
+                if(!s.IsDirect&&s.RtcCapable){
+                    status.Text="Έλεγχος WebRTC P2P…";
+                    await Task.Run(s.NegotiateRtcAsync);
+                    if(session!=s)return;
+                }
+                StreamTrace.Write($"connect {role} transport={s.TransportLabel}");
                 if(s.Host){
                     await ApproveAsync();
                     if(session==s&&accepted) {
@@ -268,8 +274,8 @@ internal sealed partial class RemoteForm
             accepted = true; status.Text = "Αναμονή εικόνας…";
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
             homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
-            peerLabel.Text="●  PC "+DeviceDirectory.Format(s.PeerId??hostId)+(s.IsDirect?" · LAN":" · Relay");
-            monitorTips.SetToolTip(peerLabel,s.IsDirect?"Απευθείας κρυπτογραφημένη σύνδεση LAN":"Κρυπτογραφημένη σύνδεση μέσω Cloudflare relay");
+            peerLabel.Text="●  PC "+DeviceDirectory.Format(s.PeerId??hostId)+(s.TransportLabel=="WebRTC P2P (UDP)"?" · P2P":s.IsDirect?" · LAN":" · Relay");
+            monitorTips.SetToolTip(peerLabel,"Κρυπτογραφημένη σύνδεση · "+s.TransportLabel);
             viewerMode=0;
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
             StartClipboard(s);

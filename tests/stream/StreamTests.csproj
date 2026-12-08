@@ -11,6 +11,7 @@
   <ItemGroup>
     <EmbeddedResource Include="../../app/FlameSupport.ico" LogicalName="FlameSupport.Icon" />
     <Compile Include="../../app/*.cs" Link="Client/%(Filename)%(Extension)" />
+    <PackageReference Include="SIPSorcery" Version="10.0.21" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <PackageReference Include="FFmpeg.AutoGen" Version="8.0.0.1" />
     <PackageReference Include="SharpMediaFoundationInterop" Version="0.3.1" />

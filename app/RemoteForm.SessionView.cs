@@ -164,7 +164,7 @@ internal sealed partial class RemoteForm
         long inputRtt=Interlocked.Read(ref slot.InputRttMs);
         string input=inputRtt<0?"\r\nInput RTT: αναμονή κίνησης / υποστήριξης από το άλλο PC":
             $"\r\nInput RTT {inputRtt} ms · max {Interlocked.Read(ref slot.InputRttMaxMs)} ms · ηλικία {(Environment.TickCount64-Interlocked.Read(ref slot.InputEchoAt))/1000d:F1}s";
-        streamMenu.SetDiagnostics($"Διαδρομή: {(session?.IsDirect==true?"Direct LAN":"Cloudflare relay")}\r\n"+source+receive+input+"\r\n"+
+        streamMenu.SetDiagnostics($"Διαδρομή: {(session?.TransportLabel??"Cloudflare relay")}\r\n"+source+receive+input+"\r\n"+
             $"Εμφάνιση {fps:F1} FPS · αναμονή σχεδίασης {renderWait:F1} ms · σχεδίαση {render:F1} ms · τελευταία εικόνα {age/1000d:F1}s");
     }
 

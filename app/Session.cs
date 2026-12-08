@@ -12,7 +12,7 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     bool WindowsEncoder = false,bool FfmpegEncoder = false,LiveStreamOptions? StreamOptions = null,
     LiveVideoConfig? VideoConfig = null,LiveHostStats? StreamStats = null,int HardwareEncoders = 0,
     bool DesktopStatus = false, DesktopControlState? DesktopState = null, int DesktopEpoch = 0,
-    bool LanTransport = false, string[]? LanAddresses = null, int LanPort = 0,bool SystemActions=false,string? SystemActionError=null,long InputStamp=0);
+    bool LanTransport = false, string[]? LanAddresses = null, int LanPort = 0,bool SystemActions=false,string? SystemActionError=null,long InputStamp=0,bool RtcTransport=false,string? RtcSignal=null,bool RtcMore=false);
 
 internal sealed class Identity : IDisposable
 {
@@ -47,7 +47,10 @@ internal sealed partial class Session : IDisposable
     public readonly ClientWebSocket Socket = new();
     readonly CancellationTokenSource cancel = new();
     TcpClient? directClient;
-    internal bool IsDirect => directClient != null;
+    RtcDesktopTransport? rtcTransport;
+    internal bool IsDirect => directClient != null || rtcTransport != null;
+    internal bool RtcCapable;
+    internal string TransportLabel=>rtcTransport!=null?"WebRTC P2P (UDP)":directClient!=null?"Direct LAN":"Cloudflare relay";
     internal bool LanCapable;
     readonly SemaphoreSlim sending = new(1, 1);
     byte[]? sendKey, receiveKey;
@@ -152,7 +155,9 @@ internal sealed partial class Session : IDisposable
                 using var aes=new AesGcm(sendKey??throw new CryptographicException(),16);
                 aes.Encrypt(b.AsSpan(8,12),plain,b.AsSpan(36,plain.Length),b.AsSpan(20,16),b.AsSpan(0,8));
                 if(!Host&&!Authenticated&&sent==1)viewerAuthDigest=SHA256.HashData(b.AsSpan(0,length));
-                if(directClient is { } direct)
+                if(rtcTransport is { } rtc)
+                    await rtc.SendAsync(b.AsMemory(0,length),Token).ConfigureAwait(false);
+                else if(directClient is { } direct)
                     await DirectLanTransport.WriteRecordAsync(direct.GetStream(),b.AsMemory(0,length),Token).ConfigureAwait(false);
                 else await Socket.SendAsync(new ArraySegment<byte>(b,0,length),WebSocketMessageType.Binary,true,Token).ConfigureAwait(false);
             }finally{ArrayPool<byte>.Shared.Return(b);}
@@ -162,6 +167,10 @@ internal sealed partial class Session : IDisposable
     public async Task<(WebSocketMessageType Type, byte[] Data)?> ReceiveAsync(CancellationToken cancellation=default)
     {
         var readToken=cancellation.CanBeCanceled?cancellation:Token;
+        if(rtcTransport is { } rtc){
+            var bytes=await rtc.ReadAsync(readToken).ConfigureAwait(false);
+            return bytes==null?null:(WebSocketMessageType.Binary,bytes);
+        }
         if(directClient is { } direct){
             var bytes=await DirectLanTransport.ReadRecordAsync(direct.GetStream(),readToken).ConfigureAwait(false);
             return bytes==null?null:(WebSocketMessageType.Binary,bytes);
@@ -235,6 +244,7 @@ internal sealed partial class Session : IDisposable
     {
         if(Interlocked.Exchange(ref disposed,1)!=0)return;
         cancel.Cancel();
+        rtcTransport?.Dispose();
         directClient?.Dispose();
         Socket.Abort();
         Socket.Dispose();
