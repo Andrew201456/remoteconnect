@@ -12,10 +12,18 @@ internal sealed partial class RemoteForm
         var id=Normalize(targetId.Text);
         if(!DeviceDirectory.ValidId(id)||id==directory.Id){status.Text="Γράψε ένα έγκυρο ID άλλου PC.";return;}
         var pass=remotePassword.Text;
-        if(pass.Length<12){status.Text="Συμπλήρωσε τον κωδικό του άλλου PC.";remotePassword.Focus();return;}
+        if(pass.Length==0){status.Text="Συμπλήρωσε τον κωδικό του άλλου PC.";remotePassword.Focus();return;}
+        if(pass.Length<12){ShowWrongPassword();return;}
         if(listening)End("Σύνδεση…");
         remotePassword.Clear();
         await StartAsync(false,pass,id);
+    }
+    void ShowWrongPassword()
+    {
+        const string message="Έχεις εισαγάγει λάθος κωδικό πρόσβασης. Δοκίμασε ξανά.";
+        status.Text=message;
+        MessageBox.Show(this,message,"Λάθος κωδικός",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        remotePassword.Focus();remotePassword.SelectAll();
     }
     async Task ListenAsync()
     {
@@ -165,9 +173,20 @@ internal sealed partial class RemoteForm
                 else throw new CryptographicException("Invalid peer identity.");
                 continue;
             }
-            var payload = msg.Value.Data.Length >= 65536
-                ? await Task.Run(() => s.OpenPayload(msg.Value.Data))
-                : s.OpenPayload(msg.Value.Data);
+            if(!s.Host&&!s.Authenticated&&s.IsSignedPasswordRejection(msg.Value.Data)){
+                End("Λάθος κωδικός πρόσβασης.");
+                ShowWrongPassword();
+                return;
+            }
+            byte[] payload;
+            try{
+                payload=msg.Value.Data.Length>=65536
+                    ?await Task.Run(()=>s.OpenPayload(msg.Value.Data)):s.OpenPayload(msg.Value.Data);
+            }catch(AuthenticationTagMismatchException) when(s.CanRejectPassword(msg.Value.Data)){
+                // Keep the existing listener backoff and relay rate limits; do not credit failed authentication.
+                await s.SendPasswordRejectionAsync(identity,msg.Value.Data);
+                throw;
+            }
             if (session != s) return;
             var p = System.Text.Json.JsonSerializer.Deserialize<Packet>(payload) ?? throw new InvalidDataException();
             if (!s.Authenticated)

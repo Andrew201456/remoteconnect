@@ -50,6 +50,7 @@ internal sealed partial class Session : IDisposable
     internal bool LanCapable;
     readonly SemaphoreSlim sending = new(1, 1);
     byte[]? sendKey, receiveKey;
+    byte[]? authBinding,viewerAuthDigest;
     readonly ECDiffieHellman ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
     public string EphemeralKey => Convert.ToBase64String(ephemeral.ExportSubjectPublicKeyInfo());
     public string? PeerEphemeral;
@@ -90,6 +91,7 @@ internal sealed partial class Session : IDisposable
     {
         if (PeerEphemeral == null || KeysReady) throw new CryptographicException();
         var salt = SHA256.HashData(Transcript(true, ownPublicKey));
+        authBinding=salt;
         using var remote = ECDiffieHellman.Create();
         var bytes = Convert.FromBase64String(PeerEphemeral);
         remote.ImportSubjectPublicKeyInfo(bytes, out int used);
@@ -144,6 +146,7 @@ internal sealed partial class Session : IDisposable
             RandomNumberGenerator.Fill(b.AsSpan(8, 12));
             using var aes = new AesGcm(sendKey ?? throw new CryptographicException(), 16);
             aes.Encrypt(b.AsSpan(8, 12), plain, b.AsSpan(36), b.AsSpan(20, 16), b.AsSpan(0, 8));
+            if(!Host&&!Authenticated&&sent==1)viewerAuthDigest=SHA256.HashData(b);
             if(directClient is { } direct)
                 await DirectLanTransport.WriteRecordAsync(direct.GetStream(),b,Token).ConfigureAwait(false);
             else await Socket.SendAsync(new ArraySegment<byte>(b), WebSocketMessageType.Binary, true, Token).ConfigureAwait(false);
@@ -171,6 +174,33 @@ internal sealed partial class Session : IDisposable
             ms.Write(buffer,0,result.Count);
         }while(!result.EndOfMessage);
         return (result.MessageType,ms.ToArray());
+    }
+    // A rejection proves only the host identity and binds the exact failed auth record.
+    // Never return ciphertext or a password-derived verifier when password verification fails.
+    internal static byte[] PasswordRejectionProof(byte[] binding,byte[] recordDigest)
+    {
+        if(binding.Length!=32||recordDigest.Length!=32)throw new CryptographicException();
+        ReadOnlySpan<byte> domain="RemoteConnect/v2/password-rejected/"u8;
+        byte[] proof=new byte[domain.Length+64];
+        domain.CopyTo(proof);binding.CopyTo(proof,domain.Length);recordDigest.CopyTo(proof,domain.Length+32);
+        return proof;
+    }
+    internal bool CanRejectPassword(byte[] record)=>Host&&!Authenticated&&KeysReady&&authBinding!=null&&received==0&&
+        record.Length is >=37 and <=4096&&BinaryPrimitives.ReadInt64BigEndian(record)==1;
+    internal Task SendPasswordRejectionAsync(Identity identity,byte[] record)
+    {
+        if(!CanRejectPassword(record))throw new InvalidOperationException();
+        return SendHandshakeAsync(new Packet("passwordRejected",Signature:identity.Sign(PasswordRejectionProof(authBinding!,SHA256.HashData(record)))));
+    }
+    internal bool IsSignedPasswordRejection(byte[] record)
+    {
+        if(Host||Authenticated||!KeysReady||authBinding==null||viewerAuthDigest==null||PeerKey==null||
+            record.Length is <37 or >4096||record[0]!=(byte)'{')return false;
+        try{
+            var packet=JsonSerializer.Deserialize<Packet>(record);
+            return packet is {Type:"passwordRejected",Signature:not null}&&
+                Identity.Verify(Convert.FromBase64String(PeerKey),PasswordRejectionProof(authBinding,viewerAuthDigest),packet.Signature);
+        }catch(Exception ex) when(ex is JsonException or CryptographicException or FormatException or ArgumentException){return false;}
     }
     public Packet Open(byte[] b) => JsonSerializer.Deserialize<Packet>(OpenPayload(b)) ?? throw new InvalidDataException();
     public byte[] OpenPayload(byte[] b)

@@ -24,6 +24,25 @@ Task.Run(async ()=>{
 }).GetAwaiter().GetResult();
 Check(WindowsKeyCapture.IsWindowsKey(91)&&WindowsKeyCapture.IsWindowsKey(92)&&!WindowsKeyCapture.IsWindowsKey(17),"only Windows keys are captured by the hook");
 Check(RemoteSystemActions.IsPowerAction("restartPC")&&RemoteSystemActions.IsPowerAction("shutdownPC")&&!RemoteSystemActions.IsPowerAction("cmd"),"only fixed power actions accepted");
+// Signed failure signals are specific to one handshake and one ciphertext, not password material.
+using(var signing=System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256)){
+    byte[] binding=new byte[32],digest=new byte[32];
+    binding[0]=1;digest[0]=2;
+    var rejection=Session.PasswordRejectionProof(binding,digest);
+    var signature=Convert.ToBase64String(signing.SignData(rejection,System.Security.Cryptography.HashAlgorithmName.SHA256));
+    var publicKey=signing.ExportSubjectPublicKeyInfo();
+    Check(Identity.Verify(publicKey,rejection,signature),"host identity signs a password rejection");
+    digest[1]=3;
+    Check(!Identity.Verify(publicKey,Session.PasswordRejectionProof(binding,digest),signature),"rejection cannot be transplanted to modified auth ciphertext");
+    digest[1]=0;binding[1]=4;
+    Check(!Identity.Verify(publicKey,Session.PasswordRejectionProof(binding,digest),signature),"rejection cannot be replayed across handshakes");
+}
+using(var host=new Session("test",true))
+using(var viewer=new Session("test",false)){
+    Check(!host.CanRejectPassword(new byte[64])&&!viewer.CanRejectPassword(new byte[64])&&
+        !viewer.IsSignedPasswordRejection(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Packet("passwordRejected",Signature:"fake"))),
+        "unauthenticated or unsigned rejection is ignored");
+}
 var desktopGate=new DesktopSessionGate();
 Check(!desktopGate.AllowsInput(0,false)&&!desktopGate.AllowsInput(0,true),"desktop input starts blocked");
 var firstDesktop=desktopGate.Observe(DesktopAvailability.Interactive);
