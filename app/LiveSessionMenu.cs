@@ -1,0 +1,131 @@
+internal sealed class LiveSessionMenu : ContextMenuStrip
+{
+    readonly Action<LiveStreamOptions> optionChanged;
+    readonly Action<int> volumeChanged;
+    readonly List<(ToolStripMenuItem Item,Func<int> Selected,int Value,Func<bool> Available)> choices=[];
+    readonly ToolStripMenuItem adaptive=new("Αυτόματη προσαρμογή");
+    readonly ToolStripMenuItem audio=new("Ήχος συστήματος");
+    readonly ToolStripMenuItem audioPermission=new("Χρειάζεται άδεια στο άλλο PC"){Enabled=false};
+    readonly ToolStripMenuItem volumeLabel=new("Τοπική ένταση · 100%"){Enabled=false};
+    readonly TrackBar volume=new(){Minimum=0,Maximum=100,Value=100,TickStyle=TickStyle.None,
+        AutoSize=false,Size=new Size(205,30),AccessibleName="Τοπική ένταση"};
+    readonly TextBox metrics=new(){ReadOnly=true,Multiline=true,WordWrap=true,ScrollBars=ScrollBars.Vertical,
+        BorderStyle=BorderStyle.None,Size=new Size(505,170),AccessibleName="Μετρήσεις συνεδρίας"};
+    readonly ToolStripMenuItem copyMetrics=new("Αντιγραφή μετρήσεων"){Enabled=false};
+    LiveStreamOptions options=new();
+    bool canWindows,canFfmpeg,can444,canAudio,synchronizingVolume;
+
+    internal LiveSessionMenu(Action<LiveStreamOptions> optionChanged,Action<int> volumeChanged)
+    {
+        this.optionChanged=optionChanged;
+        this.volumeChanged=volumeChanged;
+        Theme.StyleMenu(this);
+        if(!SystemInformation.HighContrast){
+            volume.BackColor=Theme.Card;
+            metrics.BackColor=Theme.Field;
+            metrics.ForeColor=Theme.Text;
+        }
+        AddChoices("Κωδικοποιητής H.264",()=>options.Encoder,
+            value=>options with {Encoder=value,Chroma=value==1&&options.Chroma==444?0:options.Chroma},
+            [(0,"Αυτόματα"),(1,"Windows Media Foundation"),(2,"FFmpeg / x264")],
+            value=>value==0||(value==1?canWindows:canFfmpeg));
+        AddChoices("Χρώμα",()=>options.Chroma,value=>options with {Chroma=value},
+            [(0,"Αυτόματα"),(420,"4:2:0"),(444,"4:4:4")],value=>value!=444||(can444&&canFfmpeg&&options.Encoder!=1));
+        AddChoices("Ανάλυση",()=>options.Height,value=>options with {Height=value},
+            [(0,"Τιμή προφίλ"),(540,"540p"),(720,"720p"),(900,"900p"),(1080,"1080p")]);
+        AddChoices("Ρυθμός καρέ",()=>options.Fps,value=>options with {Fps=value},
+            [(0,"Αυτόματα"),(15,"15 FPS"),(24,"24 FPS"),(30,"30 FPS"),(45,"45 FPS"),(60,"60 FPS")]);
+        AddChoices("Bitrate",()=>options.BitrateKbps,value=>options with {BitrateKbps=value},
+            [(0,"Αυτόματα"),(800,"0,8 Mbps"),(1200,"1,2 Mbps"),(1600,"1,6 Mbps"),(2000,"2 Mbps"),
+             (2500,"2,5 Mbps"),(3200,"3,2 Mbps"),(4000,"4 Mbps"),(5200,"5,2 Mbps")]);
+
+        adaptive.ToolTipText="Μειώνει αυτόματα το bitrate και τα FPS υπό φόρτο.";
+        adaptive.Click+=(_,_)=>SelectOptions(options with {Adaptive=!options.Adaptive});
+        Items.Add(adaptive);
+        Items.Add(new ToolStripSeparator());
+
+        var audioMenu=AddSubmenu("Ήχος");
+        audio.Click+=(_,_)=>{if(canAudio)SelectOptions(options with {Audio=!options.Audio});};
+        volume.ValueChanged+=(_,_)=>{
+            volumeLabel.Text=$"Τοπική ένταση · {volume.Value}%";
+            if(!synchronizingVolume&&canAudio)this.volumeChanged(volume.Value);
+        };
+        audioMenu.DropDownItems.AddRange([audio,audioPermission,volumeLabel,Host(volume)]);
+
+        var measurements=AddSubmenu("Μετρήσεις συνεδρίας");
+        copyMetrics.Click+=(_,_)=>{
+            if(!copyMetrics.Enabled)return;
+            try{Clipboard.SetText(metrics.Text);}catch(System.Runtime.InteropServices.ExternalException){}
+        };
+        measurements.DropDownItems.AddRange([Host(metrics),copyMetrics]);
+        var reset=new ToolStripMenuItem("Επαναφορά προφίλ");
+        reset.Click+=(_,_)=>{
+            SelectOptions(new LiveStreamOptions());
+            volume.Value=100;
+        };
+        Items.Add(reset);
+        SetDiagnostics(null);
+    }
+
+    internal void Configure(LiveStreamOptions current,int currentVolume,bool windows,bool ffmpeg,bool chroma444,bool audioAllowed)
+    {
+        options=current;
+        canWindows=windows;canFfmpeg=ffmpeg;can444=chroma444;canAudio=audioAllowed;
+        synchronizingVolume=true;
+        volume.Value=Math.Clamp(currentVolume,0,100);
+        synchronizingVolume=false;
+        RefreshSelections();
+    }
+
+    internal void SetDiagnostics(string? text)
+    {
+        string display=text??"Αναμονή μετρήσεων…";
+        if(metrics.Text!=display)metrics.Text=display;
+        copyMetrics.Enabled=text!=null;
+    }
+
+    static ToolStripControlHost Host(Control control)=>new(control){
+        AutoSize=false,Size=control.Size,Margin=new Padding(8,3,8,3)
+    };
+
+    ToolStripMenuItem AddSubmenu(string label)
+    {
+        var item=new ToolStripMenuItem(label);
+        Theme.StyleMenu(item.DropDown);
+        Items.Add(item);
+        return item;
+    }
+
+    void AddChoices(string label,Func<int> selected,Func<int,LiveStreamOptions> select,
+        (int Value,string Text)[] entries,Func<int,bool>? available=null)
+    {
+        var submenu=AddSubmenu(label);
+        foreach(var (value,text) in entries){
+            var item=new ToolStripMenuItem(text);
+            item.Click+=(_,_)=>{if(item.Enabled)SelectOptions(select(value));};
+            submenu.DropDownItems.Add(item);
+            choices.Add((item,selected,value,()=>available?.Invoke(value)??true));
+        }
+    }
+
+    void SelectOptions(LiveStreamOptions next)
+    {
+        if(next==options)return;
+        options=next;
+        RefreshSelections();
+        optionChanged(next);
+    }
+
+    void RefreshSelections()
+    {
+        foreach(var (item,selected,value,available) in choices){
+            item.Enabled=available();
+            item.Checked=value==selected();
+        }
+        adaptive.Checked=options.Adaptive;
+        audio.Checked=canAudio&&options.Audio;
+        audio.Enabled=volume.Enabled=canAudio;
+        audioPermission.Visible=!canAudio;
+        volumeLabel.Text=$"Τοπική ένταση · {volume.Value}%";
+    }
+}

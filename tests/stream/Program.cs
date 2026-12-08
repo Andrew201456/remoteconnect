@@ -421,6 +421,44 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
             "selecting a quality keeps the WinForms menu reusable");
     }
 }
+var streamButton=Children(form).OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
+Check(streamButton.AccessibleName=="Ρυθμίσεις ροής"&&streamButton.Text.EndsWith("▾"),"remote toolbar offers a stream dropdown");
+var optionEvents=new List<LiveStreamOptions>();
+var volumeEvents=new List<int>();
+using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
+    streamMenu.Configure(new LiveStreamOptions(),84,true,true,true,true);
+    ToolStripMenuItem Group(string label)=>streamMenu.Items.OfType<ToolStripMenuItem>().Single(i=>i.Text==label);
+    ToolStripMenuItem Choice(string group,string label)=>Group(group).DropDownItems.OfType<ToolStripMenuItem>()
+        .Single(i=>i.Text==label);
+    void Pick(string group,string label){
+        if(!streamMenu.Visible)streamMenu.Show(form,new Point(20,35));
+        Group(group).ShowDropDown();
+        Application.DoEvents();
+        Check(Group(group).DropDown.Visible,"stream choices open as a native submenu");
+        Choice(group,label).PerformClick();
+        Application.DoEvents();
+    }
+    Pick("Ανάλυση","540p");
+    Check(optionEvents.Count==1&&optionEvents[0].Height==540&&Choice("Ανάλυση","540p").Checked,
+        "selecting resolution applies immediately and stays checked");
+    Pick("Bitrate","1,2 Mbps");
+    Pick("Χρώμα","4:4:4");
+    Pick("Κωδικοποιητής H.264","Windows Media Foundation");
+    Check(optionEvents.Count==4&&optionEvents[3] is {Height:540,BitrateKbps:1200,Encoder:1,Chroma:0}
+        &&!Choice("Χρώμα","4:4:4").Enabled,"successive picks retain earlier options and resolve incompatible chroma");
+    Pick("Ήχος","Ήχος συστήματος");
+    Check(optionEvents.Count==5&&optionEvents[4].Audio,"audio toggle applies without a separate button");
+    var slider=(TrackBar)Group("Ήχος").DropDownItems.OfType<ToolStripControlHost>().Single().Control;
+    Check(slider.Value==84&&volumeEvents.Count==0,"opening the volume slider preserves local volume");
+    slider.Value=35;
+    Check(volumeEvents.SequenceEqual(new[]{35}),"volume updates immediately in the dropdown");
+    streamMenu.SetDiagnostics("Κωδικοποίηση 5,0 ms");
+    Check(Choice("Μετρήσεις συνεδρίας","Αντιγραφή μετρήσεων").Enabled,"diagnostics are available in the same dropdown");
+    Group("Επαναφορά προφίλ").PerformClick();
+    Check(optionEvents.Count==6&&optionEvents[^1]==new LiveStreamOptions()&&volumeEvents.SequenceEqual(new[]{35,100}),
+        "reset applies default options and volume immediately");
+    streamMenu.Close();
+}
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
 foreach(int width in new[]{780,460,740}){
     form.ClientSize=new Size(width,530);

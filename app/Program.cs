@@ -127,7 +127,7 @@ internal sealed class RemoteForm : Form
     Task keyboardSend=Task.CompletedTask;
     Size homeSize;
     LatestDesktopFrame? latestDesktop;
-    LiveSessionSettingsForm? streamSettings;
+    readonly LiveSessionMenu streamMenu;
     LiveStreamOptions streamOptions=new();
     RemoteAudioPlayback? viewerAudio;
     int viewerVolume=100;
@@ -147,7 +147,7 @@ internal sealed class RemoteForm : Form
     readonly FlowLayoutPanel viewButtons=new(){AutoSize=true,WrapContents=false,Margin=new Padding(5,0,5,0)};
     readonly Label monitorLabel=new(){AutoSize=true,Margin=new Padding(4,10,5,0),ForeColor=Theme.Muted};
     int viewerMode;
-    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις ροής (F9)",AutoSize=true};
+    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις ροής ▾",AccessibleName="Ρυθμίσεις ροής",AutoSize=true};
     readonly ActionButton remoteStop=new(){Text="Αποσύνδεση",AutoSize=true,BackColor=Theme.Danger};
 
     readonly ToolTip monitorTips=new();
@@ -229,8 +229,13 @@ internal sealed class RemoteForm : Form
         remoteBar.Controls.Add(ToolbarGroup(true,qualityButtons));
         remoteBar.Controls.Add(ToolbarGroup(false,streamOptionsButton));
         remoteBar.Controls.Add(ToolbarGroup(true,fullscreenButton,remoteStop));
+        streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
+        streamMenu.Closed+=(_,_)=>{
+            if(CanControl&&IsHandleCreated&&!Disposing)
+                BeginInvoke((Action)(()=>{if(CanControl&&screen.CanFocus)screen.Focus();}));
+        };
         streamOptionsButton.Click+=(_,_)=>OpenStreamSettings();
-        monitorTips.SetToolTip(streamOptionsButton,"Ζωντανές ρυθμίσεις εικόνας, ήχου και μετρήσεις");
+        monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις εικόνας, ήχου και μετρήσεις (F9)");
         remoteBar.Controls.Add(ToolbarGroup(true,remoteStats));
         viewport.Controls.Add(screen);layout.Controls.Add(viewport,0,2);
         viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
@@ -581,7 +586,7 @@ internal sealed class RemoteForm : Form
     protected override void Dispose(bool disposing)
     {
         // WinForms still uses the menu handle after Closed returns on an item click.
-        if(disposing)qualityMenu.Dispose();
+        if(disposing){streamMenu?.Dispose();qualityMenu.Dispose();}
         base.Dispose(disposing);
     }
     static FlowLayoutPanel ToolbarGroup(bool separator,params Control[] controls)
@@ -1206,23 +1211,27 @@ internal sealed class RemoteForm : Form
                 MessageBoxButtons.OK,MessageBoxIcon.Information);
             return;
         }
-        if(streamSettings is {IsDisposed:false} existing){existing.Activate();return;}
-        var dialog=new LiveSessionSettingsForm(streamOptions,active.Avc444,active.LiveAudio,options=>{
-            if(session!=active||!CanControl)return;
-            streamOptions=options.Normalize();
-            viewerAudio?.SetEnabled(streamOptions.Audio);
-            _=SafeSend(new Packet("streamOptions",StreamOptions:streamOptions));
-        },volume=>{
-            viewerVolume=volume;
-            viewerAudio?.SetVolume(volume);
-        },viewerVolume);
-        dialog.SetEncoderAvailability(active.WindowsEncoder,active.FfmpegEncoder);
-        dialog.FormClosed+=(_,_)=>{
-            if(ReferenceEquals(streamSettings,dialog))streamSettings=null;
-            if(CanControl&&Visible)screen.Focus();
-        };
-        streamSettings=dialog;
-        dialog.Show(this);
+        if(streamMenu.Visible){streamMenu.Close();return;}
+        streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio);
+        if(streamOptionsButton.Visible)streamMenu.Show(streamOptionsButton,new Point(0,streamOptionsButton.Height));
+        else if(screen.Visible)streamMenu.Show(screen,new Point(16,16));
+    }
+
+    void ApplyStreamOptions(LiveStreamOptions next)
+    {
+        if(!CanControl||session is not {LiveTuning:true} active)return;
+        next=next.Normalize() with {Audio=active.LiveAudio&&next.Audio};
+        if(streamOptions==next)return;
+        streamOptions=next;
+        viewerAudio?.SetEnabled(next.Audio);
+        _=SafeSend(new Packet("streamOptions",StreamOptions:next));
+    }
+
+    void SetStreamVolume(int volume)
+    {
+        if(!CanControl)return;
+        viewerVolume=volume;
+        viewerAudio?.SetVolume(volume);
     }
 
     void UpdateStreamStats()
@@ -1251,7 +1260,7 @@ internal sealed class RemoteForm : Form
 
     void UpdateLiveDiagnostics(double fps,long age,double renderWait,double render)
     {
-        if(streamSettings is not {IsDisposed:false} dialog||latestDesktop is not { } slot)return;
+        if(!streamMenu.Visible||latestDesktop is not { } slot)return;
         string codec=slot.VideoConfig is { } config
             ?$"{(config.Ffmpeg?"FFmpeg":"Windows")} H.264 {(config.Chroma444?"4:4:4":"4:2:0")}":"Αναμονή δεδομένων";
         var host=slot.HostStats;
@@ -1265,7 +1274,7 @@ internal sealed class RemoteForm : Form
         var viewer=slot.ViewerStats;
         string receive=viewer==null?"":"\r\n"+
             $"Αποσυσκευασία {viewer.ReceiveMs:F1} ms · decode {viewer.DecodeMs:F1} ms · νεότερα καρέ αντικατέστησαν {viewer.Dropped}";
-        dialog.SetDiagnostics(source+receive+"\r\n"+
+        streamMenu.SetDiagnostics(source+receive+"\r\n"+
             $"Εμφάνιση {fps:F1} FPS · αναμονή σχεδίασης {renderWait:F1} ms · σχεδίαση {render:F1} ms · τελευταία εικόνα {age/1000d:F1}s");
     }
 
@@ -1497,7 +1506,7 @@ internal sealed class RemoteForm : Form
     {
         var s = session; session = null; accepted = false; listening=false;
         timer.Stop(); clipboardTimer.Stop(); clipboardBridge?.Dispose(); clipboardBridge=null;
-        streamSettings?.Close();streamSettings=null;
+        streamMenu.Close();streamMenu.SetDiagnostics(null);
         viewerAudio?.SetEnabled(false);viewerAudio=null;
         keyboardSend=Task.CompletedTask;
         SetMonitorButtons([]);displayedCursor=-1;screen.Cursor=Cursors.Default;

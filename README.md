@@ -28,7 +28,7 @@ H.264 batches travel in authenticated parts when necessary. The viewer acknowled
 
 ### Live session tuning
 
-Open **Stream settings** in the remote toolbar or press **F9**. You can compare the Windows and FFmpeg H.264 encoders, 4:2:0 and 4:4:4, resolution caps, frame rates and bitrate without reconnecting. Profiles still supply the defaults. The adaptive option can reduce pacing and bitrate under load. Keep both computers updated for live controls.
+Open the **Stream settings** dropdown in the remote toolbar or press **F9**. Each selection applies immediately. You can compare the Windows and FFmpeg H.264 encoders, 4:2:0 and 4:4:4, resolution caps, frame rates and bitrate without reconnecting. Profiles still supply the defaults. The adaptive option can reduce pacing and bitrate under load. Keep both computers updated for live controls.
 
 Diagnostics distinguish capture, encoding, socket send, frame acknowledgment turnaround, viewer decoding and drawing. The acknowledgment timing includes both network directions and viewer processing. Desktop changes determine actual frame rate, so an idle screen can send fewer frames than the target.
 

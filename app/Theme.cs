@@ -28,7 +28,7 @@ internal static class Theme
         Font=new Font(bold?"Segoe UI Semibold":"Segoe UI",size),Margin=new Padding(0,0,0,6)
     };
 
-    internal static void StyleMenu(ContextMenuStrip menu)
+    internal static void StyleMenu(ToolStripDropDown menu)
     {
         if(SystemInformation.HighContrast)return;
         menu.ForeColor=Text;
