@@ -48,4 +48,4 @@ internal sealed record LiveHostStats(string Capture,int Width,int Height,int Tar
     int ActualKbps,long AckMs,int Pending,double CaptureMs,double ConvertMs,double EncodeMs,double QueueMs,
     double SendMs,bool Audio,bool Restored);
 
-internal sealed record LiveViewerStats(double ReceiveMs,double DecodeMs,int Dropped);
+internal sealed record LiveViewerStats(double ReceiveMs,double DecodeMs,int Dropped,double ArrivalMeanMs=0,double ArrivalMaxMs=0,double DecodeMaxMs=0);

@@ -245,11 +245,13 @@ internal sealed class MfDesktopCapture:IDisposable
     long timestamp,lastEncode,nextBitrateUpdate;
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
+    internal bool WaitingForDesktopFrame {get;private set;}
 
     internal static bool BitrateRestartNeeded(int current,int next)=>current<=0||Math.Abs((long)next-current)*100>=current*25L;
 
     internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444)
     {
+        WaitingForDesktopFrame=false;
         long started=Stopwatch.GetTimestamp();
         long now=Environment.TickCount64;
         bool hardware=H264Backends.IsHardware(backend);
@@ -279,7 +281,7 @@ internal sealed class MfDesktopCapture:IDisposable
         bool usedDxgi=dxgi.TryCopy(size,target,current!,spec.Tuning==EncoderTuning.Speed);
         if(!usedDxgi){
             // Help a codec that buffers its first sample, even if DXGI has gone idle.
-            if(dxgi.IsActive&&produced&&missing==0)return null;
+            if(dxgi.IsActive&&produced&&missing==0){WaitingForDesktopFrame=true;return null;}
             if(capture==null){
                 capture=new NativeDesktopBuffer(size.Width,size.Height);
                 capture.WritablePixels.Clear();

@@ -114,7 +114,7 @@ internal static class DesktopViewerStream
                 long now=Environment.TickCount64;
                 if(now-lastLog>=1000){
                     int dropped=slot.TakeReplacedCount();
-                    slot.ViewerStats=new LiveViewerStats(receive.Mean,decode.Mean,dropped);
+                    slot.ViewerStats=new LiveViewerStats(receive.Mean,decode.Mean,dropped,arrivalGap.Mean,arrivalGap.Max,decode.Max);
                     StreamTrace.Write($"pipeline viewer codec=h264 count={receive.Count} window_ms={now-lastLog} "+
                         $"receive_ms={receive.Take()} decode_ms={decode.Take()} arrival_gap_ms={arrivalGap.Take()} "+
                         $"replaced_frames={dropped} process_cpu_pct={cpu.Sample()}");

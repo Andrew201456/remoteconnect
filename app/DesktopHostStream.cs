@@ -240,7 +240,13 @@ internal static class DesktopHostStream
                     throw new IOException("Αποτυχία κωδικοποίησης H.264 σε αυτό το PC.",ex);
                 }
                 cost=(int)Math.Min(500,Stopwatch.GetElapsedTime(captureStarted).TotalMilliseconds);
-                if(frames==null)continue;
+                if(frames==null){
+                    if(video.WaitingForDesktopFrame){
+                        pacer.RetryIdle(Stopwatch.GetTimestamp(),Math.Max(1,Stopwatch.Frequency/500));
+                        await captureWait.WaitAsync(pacer.Remaining(Stopwatch.GetTimestamp())).ConfigureAwait(false);
+                    }
+                    continue;
+                }
                 token.ThrowIfCancellationRequested();
                 var timing=video.Timing;
                 long readyAt=Stopwatch.GetTimestamp();

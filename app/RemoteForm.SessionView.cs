@@ -167,8 +167,9 @@ internal sealed partial class RemoteForm
             (host.Restored?" · επανήλθαν οι βασικές ρυθμίσεις μετά από σφάλμα":"");
         var viewer=slot.ViewerStats;
         string receive=viewer==null?"":"\r\n"+
-            $"Αποσυσκευασία {viewer.ReceiveMs:F1} ms · decode {viewer.DecodeMs:F1} ms · νεότερα καρέ αντικατέστησαν {viewer.Dropped}";
-        streamMenu.SetDiagnostics(source+receive+"\r\n"+
+            $"Αποσυσκευασία {viewer.ReceiveMs:F1} ms · decode {viewer.DecodeMs:F1} / max {viewer.DecodeMaxMs:F1} ms · αντικαταστάσεις καρέ {viewer.Dropped}\r\n"+
+            $"Διάστημα άφιξης καρέ {viewer.ArrivalMeanMs:F1} / max {viewer.ArrivalMaxMs:F1} ms";
+        streamMenu.SetDiagnostics($"Διαδρομή: {(session?.IsDirect==true?"Direct LAN":"Cloudflare relay")}\r\n"+source+receive+"\r\n"+
             $"Εμφάνιση {fps:F1} FPS · αναμονή σχεδίασης {renderWait:F1} ms · σχεδίαση {render:F1} ms · τελευταία εικόνα {age/1000d:F1}s");
     }
 

@@ -131,6 +131,11 @@ Check(stableStarts>=28&&stableStarts<=31&&stableStarts>previousStarts,
     "absolute frame deadlines avoid accumulating coarse timer delay");
 Check(pacer.TryStart(50_000_000,tickPeriod)&&!pacer.TryStart(50_000_001,tickPeriod)
     &&pacer.TryStart(50_000_000+tickPeriod,tickPeriod),"capture does not burst after prolonged backpressure");
+var idlePacer=new CapturePacer();
+Check(idlePacer.TryStart(1000,333334),"idle capture starts");
+idlePacer.RetryIdle(1010,20000);
+Check(!idlePacer.TryStart(21009,333334)&&idlePacer.TryStart(21010,333334)&&!idlePacer.TryStart(21011,333334),
+    "DXGI idle polling retries promptly without a burst");
 var fastPacer=new CapturePacer();
 int fastStarts=0;
 for(long wake=1;wake<=10_000_001;wake+=10_000){

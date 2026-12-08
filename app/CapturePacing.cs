@@ -18,6 +18,8 @@ internal sealed class CapturePacer
     }
 
     internal long Remaining(long now)=>Math.Max(0,deadline-now);
+    // Retry an empty DXGI poll without wasting a complete frame period.
+    internal void RetryIdle(long now,long retryTicks)=>deadline=Math.Min(deadline,now+Math.Max(1,retryTicks));
 
     internal bool TryStart(long now,long period)
     {
