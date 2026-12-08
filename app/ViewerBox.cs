@@ -11,6 +11,7 @@ internal sealed class ViewerBox : Control
     // A runtime frame is not a PictureBox resource. No layout or image-load machinery
     // is involved on each frame; callers own the previously displayed bitmap.
     Image? frame;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal Image? Image {get=>frame;set{if(ReferenceEquals(frame,value))return;frame=value;Invalidate();}}
     protected override void Dispose(bool disposing){if(disposing){frame?.Dispose();frame=null;}base.Dispose(disposing);}
     // Runtime viewer setting; not a WinForms designer-serialized property.
