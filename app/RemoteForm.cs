@@ -65,7 +65,7 @@ internal sealed partial class RemoteForm : Form
     readonly ContextMenuStrip qualityMenu=new();
     int qualityMode;
     readonly TableLayoutPanel sessionBar=new(){
-        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=6,RowCount=1,Margin=Padding.Empty,
+        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty,
         Padding=new Padding(10,3,9,3),BackColor=Theme.Card
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
@@ -74,18 +74,11 @@ internal sealed partial class RemoteForm : Form
         AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,
         ForeColor=Theme.Text,Margin=new Padding(0,0,5,0)
     };
-    readonly ActionButton desktopOptions=new(){
-        Name="DesktopOptions",Text="Προβολή ▾",AccessibleName="Μέγεθος, ποιότητα και πλήρης οθόνη",AutoSize=true,Quiet=true
-    };
-    readonly ContextMenuStrip desktopMenu=new();
-    readonly ActionButton monitorButton=new(){Name="SessionMonitor",Text="Οθόνη 1 ▾",AccessibleName="Επιλογή οθόνης",AutoSize=true,Quiet=true,Enabled=false};
-    readonly ContextMenuStrip monitorMenu=new();
-    readonly ToolStripMenuItem sessionView=new("Μέγεθος εικόνας");
-    readonly ToolStripMenuItem sessionProfile=new("Προφίλ ποιότητας");
+    ToolStripMenuItem sessionMonitors=null!,sessionView=null!;
     readonly ToolStripMenuItem sessionFullscreen=new("Πλήρης οθόνη") { ShortcutKeyDisplayString="F11" };
     static readonly string[] ViewModes=["Προσαρμογή","Πραγματικό μέγεθος (100%)","Κάλυψη"];
     int viewerMode;
-    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ροή ▾",AccessibleName="Ρυθμίσεις ροής",AutoSize=true,Quiet=true};
+    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις ▾",AccessibleName="Ρυθμίσεις συνεδρίας",AutoSize=true,Quiet=true};
     readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AutoSize=true,BackColor=Theme.Danger};
 
     readonly ToolTip monitorTips=new();
@@ -124,9 +117,10 @@ internal sealed partial class RemoteForm : Form
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
         ClientSize=new Size(820,504);MinimumSize=new Size(450,550);
         homeRoot=BuildHomeView();
-        sessionRoot=BuildSessionView();
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
+        sessionRoot=BuildSessionView();
         streamMenu.Closed+=(_,_)=>RestoreViewerFocus();
+        streamOptionsButton.ContextMenuStrip=streamMenu;
         streamOptionsButton.Click+=(_,_)=>OpenStreamSettings();
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις εικόνας, ήχου και μετρήσεις (F9)");
         Controls.Add(homeRoot);
@@ -251,7 +245,7 @@ internal sealed partial class RemoteForm : Form
     protected override void Dispose(bool disposing)
     {
         // WinForms still uses the menu handle after Closed returns on an item click.
-        if(disposing){streamMenu?.Dispose();qualityMenu.Dispose();desktopMenu.Dispose();}
+        if(disposing){streamMenu?.Dispose();qualityMenu.Dispose();}
         base.Dispose(disposing);
     }
 }

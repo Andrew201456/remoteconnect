@@ -96,7 +96,6 @@ internal sealed partial class RemoteForm
         targetId.Enabled=remotePassword.Enabled=idle;
         profileButton.Enabled=idle;
         stop.Visible=session!=null&&!listening;
-        sessionProfile.Enabled=CanControl&&session?.StreamV2==true;
         streamOptionsButton.Enabled=CanControl;
         resume.Visible=paused&&Configured&&session==null&&!busy;
         RefreshTray();

@@ -21,6 +21,8 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     internal static readonly LiveStreamOptions BalancedProfile=LiveStreamOptions.ForProfile(0);
     internal static readonly LiveStreamOptions DetailProfile=LiveStreamOptions.ForProfile(3);
     readonly List<(ToolStripMenuItem Item,LiveStreamOptions Profile)> profiles=[];
+    readonly List<ToolStripMenuItem> manualGroups=[];
+    bool liveTuning=true;
     int selectedProfile;
 
     internal LiveSessionMenu(Action<LiveStreamOptions> optionChanged,Action<int> volumeChanged)
@@ -59,9 +61,6 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             });
         AddChoices("Χρώμα",()=>options.Chroma,value=>options with {Chroma=value},
             [(0,"Αυτόματα"),(420,"4:2:0"),(444,"4:4:4")],value=>value!=444||Supports444((H264Backend)options.Encoder));
-        // Both existing entry points select the same complete profile, not a separate size override.
-        AddChoices("Ανάλυση",()=>selectedProfile,value=>LiveStreamOptions.ForProfile(value,options.Audio),
-            [(3,DetailLabel),(0,BalancedLabel),(1,FastLabel)]);
         AddChoices("Ρυθμός καρέ",()=>options.Fps,value=>options with {Fps=value},
             [(0,"Αυτόματα"),(15,"15 FPS"),(24,"24 FPS"),(30,"30 FPS"),(45,"45 FPS"),(60,"60 FPS")]);
         AddChoices("Bitrate",()=>options.BitrateKbps,value=>options with {BitrateKbps=value},
@@ -74,6 +73,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         Items.Add(new ToolStripSeparator());
 
         var audioMenu=AddSubmenu("Ήχος");
+        manualGroups.Add(audioMenu);
         audio.Click+=(_,_)=>{if(canAudio)SelectOptions(options with {Audio=!options.Audio});};
         volume.ValueChanged+=(_,_)=>{
             volumeLabel.Text=$"Τοπική ένταση · {volume.Value}%";
@@ -93,12 +93,14 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             volume.Value=100;
         };
         Items.Add(reset);
+        manualGroups.Add(reset);
         SetDiagnostics(null);
     }
 
-    internal void Configure(LiveStreamOptions current,int currentVolume,bool windows,bool ffmpeg,bool chroma444,bool audioAllowed,int hardwareEncoders=0,int qualityMode=0)
+    internal void Configure(LiveStreamOptions current,int currentVolume,bool windows,bool ffmpeg,bool chroma444,bool audioAllowed,int hardwareEncoders=0,int qualityMode=0,bool supportsLiveTuning=true)
     {
         options=current;
+        liveTuning=supportsLiveTuning;
         selectedProfile=current.Profile>=0?current.Profile:qualityMode==2?0:qualityMode;
         hardware=hardwareEncoders;
         canWindows=windows;canFfmpeg=ffmpeg;can444=chroma444;canAudio=audioAllowed;
@@ -132,7 +134,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         if(menu.Location!=point)menu.Location=point;
     }
 
-    ToolStripMenuItem AddSubmenu(string label)
+    internal ToolStripMenuItem AddSubmenu(string label,int position=-1)
     {
         var item=new ToolStripMenuItem(label);
         Theme.StyleMenu(item.DropDown);
@@ -146,7 +148,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             item.DropDownDirection=right>=width||right>=left?ToolStripDropDownDirection.Right:ToolStripDropDownDirection.Left;
         };
         item.DropDownOpened+=(_,_)=>KeepOnSessionScreen(item.DropDown);
-        Items.Add(item);
+        if(position<0)Items.Add(item);else Items.Insert(position,item);
         return item;
     }
 
@@ -154,6 +156,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         (int Value,string Text)[] entries,Func<int,bool>? available=null)
     {
         var submenu=AddSubmenu(label);
+        manualGroups.Add(submenu);
         foreach(var (value,text) in entries){
             var item=new ToolStripMenuItem(text);
             item.Click+=(_,_)=>{if(item.Enabled)SelectOptions(select(value));};
@@ -179,6 +182,8 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         }
         foreach(var (item,profile) in profiles)item.Checked=profile.Profile==selectedProfile;
         adaptive.Checked=options.Adaptive;
+        adaptive.Enabled=liveTuning;
+        foreach(var group in manualGroups)group.Enabled=liveTuning;
         audio.Checked=canAudio&&options.Audio;
         audio.Enabled=volume.Enabled=canAudio;
         audioPermission.Visible=!canAudio;

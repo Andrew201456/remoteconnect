@@ -4,8 +4,8 @@ internal sealed partial class RemoteForm
 {
     void SetMonitors(MonitorInfo[] monitors)
     {
-        foreach(var item in monitorMenu.Items.Cast<ToolStripItem>().ToArray())item.Dispose();
-        monitorMenu.Items.Clear();
+        foreach(var item in sessionMonitors.DropDownItems.Cast<ToolStripItem>().ToArray())item.Dispose();
+        sessionMonitors.DropDownItems.Clear();
         remoteMonitors=monitors;
         requestedMonitor=0;requestedMonitorEpoch=0;presentedMonitorEpoch=-1;
         foreach(var monitor in monitors){
@@ -14,16 +14,16 @@ internal sealed partial class RemoteForm
                 ToolTipText=$"{monitor.Width}×{monitor.Height}"+(index==0?" · Κύρια":"")
             };
             item.Click+=async (_,_)=>await SelectMonitorAsync(index);
-            monitorMenu.Items.Add(item);
+            sessionMonitors.DropDownItems.Add(item);
         }
-        monitorButton.Enabled=monitors.Length>1;
+        sessionMonitors.Enabled=monitors.Length>1;
         RefreshMonitorMenu();
     }
 
     void RefreshMonitorMenu()
     {
-        monitorButton.Text=$"Οθόνη {requestedMonitor+1}"+(remoteMonitors.Length>1?" ▾":"");
-        CheckMenuSelection(monitorMenu.Items,requestedMonitor);
+        sessionMonitors.Text=$"Οθόνη {requestedMonitor+1}";
+        CheckMenuSelection(sessionMonitors.DropDownItems,requestedMonitor);
     }
 
     async Task SelectMonitorAsync(int index)
@@ -87,28 +87,23 @@ internal sealed partial class RemoteForm
     void OpenMonitorMenu()
     {
         if(!CanControl||remoteMonitors.Length<2)return;
-        if(monitorMenu.Visible){monitorMenu.Close();return;}
-        if(monitorButton.Visible)monitorMenu.Show(monitorButton,new Point(0,monitorButton.Height));
-        else monitorMenu.Show(screen,new Point(16,16));
+        if(!streamMenu.Visible)OpenStreamSettings();
+        if(streamMenu.Visible)sessionMonitors.ShowDropDown();
     }
 
     void OpenStreamSettings()
     {
         if(!CanControl||session is not { } active)return;
-        if(!active.LiveTuning){
-            MessageBox.Show(this,"Για ζωντανές ρυθμίσεις ροής ενημέρωσε το FlameSupport και στο άλλο PC.","Ρυθμίσεις ροής",
-                MessageBoxButtons.OK,MessageBoxIcon.Information);
-            return;
-        }
         if(streamMenu.Visible){streamMenu.Close();return;}
-        streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio,active.HardwareEncoders,qualityMode);
+        streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio,active.HardwareEncoders,qualityMode,active.LiveTuning);
         if(streamOptionsButton.Visible)streamMenu.Show(streamOptionsButton,new Point(0,streamOptionsButton.Height));
         else if(screen.Visible)streamMenu.Show(screen,new Point(16,16));
     }
 
     void ApplyStreamOptions(LiveStreamOptions next)
     {
-        if(!CanControl||session is not {LiveTuning:true} active)return;
+        if(!CanControl||session is not { } active)return;
+        if(!active.LiveTuning){if(next.Profile>=0)_=SetQualityAsync(next.Profile);return;}
         next=next.Normalize() with {Audio=active.LiveAudio&&next.Audio};
         if(streamOptions==next)return;
         streamOptions=next;
@@ -182,10 +177,7 @@ internal sealed partial class RemoteForm
         if(CanControl&&keyData==Keys.F9){OpenStreamSettings();return true;}
         if(CanControl&&keyData==Keys.F10){OpenMonitorMenu();return true;}
         if (CanControl && keyData == Keys.F11) { ToggleFullscreen(); return true; }
-        if(CanControl&&session?.StreamV2==true&&keyData==Keys.F8){
-            qualityMenu.Show(screen,new Point(16,16));
-            return true;
-        }
+        if(CanControl&&keyData==Keys.F8){OpenStreamSettings();return true;}
         if (CanControl && (fullscreen || WindowState == FormWindowState.Maximized) && keyData == (Keys.Control | Keys.Alt | Keys.Escape))
         {
             if (fullscreen) ToggleFullscreen(); else WindowState = FormWindowState.Normal;
@@ -227,53 +219,39 @@ internal sealed partial class RemoteForm
 
         sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        for(int i=0;i<4;i++)sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        for(int i=0;i<2;i++)sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sessionBar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         sessionBar.Controls.Add(peerLabel,0,0);
         sessionBar.Controls.Add(remoteStats,1,0);
-        sessionBar.Controls.Add(monitorButton,2,0);
-        sessionBar.Controls.Add(desktopOptions,3,0);
-        sessionBar.Controls.Add(streamOptionsButton,4,0);
-        sessionBar.Controls.Add(remoteStop,5,0);
-        foreach(var button in new[]{monitorButton,desktopOptions,streamOptionsButton,remoteStop}){
+        sessionBar.Controls.Add(streamOptionsButton,2,0);
+        sessionBar.Controls.Add(remoteStop,3,0);
+        foreach(var button in new[]{streamOptionsButton,remoteStop}){
             button.Margin=new Padding(3,0,0,0);
             button.Anchor=AnchorStyles.Right;
         }
         sessionBar.SizeChanged+=(_,_)=>peerLabel.Visible=sessionBar.ClientSize.Width>=LogicalToDeviceUnits(780);
-        monitorTips.SetToolTip(monitorButton,"Επιλογή οθόνης (F10)");
-        monitorButton.ContextMenuStrip=monitorMenu;
-        monitorButton.Click+=(_,_)=>OpenMonitorMenu();
-        Theme.StyleMenu(monitorMenu);
-        monitorMenu.Closed+=(_,_)=>RestoreViewerFocus();
         remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
         status.TextChanged+=(_,_)=>{
             remoteStats.Text=status.Text;
             if(CanControl)monitorTips.SetToolTip(remoteStats,peerLabel.Text+" · "+status.Text);
         };
 
+        sessionMonitors=streamMenu.AddSubmenu("Οθόνη 1",0);
+        sessionMonitors.Enabled=false;
+        sessionView=streamMenu.AddSubmenu("Μέγεθος εικόνας",1);
         for(int i=0;i<ViewModes.Length;i++){
             int mode=i;
             var item=new ToolStripMenuItem(ViewModes[i]);
             item.Click+=(_,_)=>{viewerMode=mode;ConfigureViewport();};
             sessionView.DropDownItems.Add(item);
         }
-        foreach(int mode in ProfileModes){
-            var item=new ToolStripMenuItem(Modes[mode]);
-            item.Click+=async (_,_)=>await SetQualityAsync(mode);
-            sessionProfile.DropDownItems.Add(item);
-        }
         sessionFullscreen.Click+=(_,_)=>ToggleFullscreen();
-        desktopMenu.Items.AddRange([sessionView,sessionProfile,new ToolStripSeparator(),sessionFullscreen]);
-        Theme.StyleMenu(desktopMenu);
-        Theme.StyleMenu(sessionView.DropDown);
-        Theme.StyleMenu(sessionProfile.DropDown);
-        desktopMenu.Opening+=(_,_)=>{
+        streamMenu.Items.Insert(2,sessionFullscreen);
+        streamMenu.Items.Insert(3,new ToolStripSeparator());
+        streamMenu.Opening+=(_,_)=>{
             CheckMenuSelection(sessionView.DropDownItems,viewerMode);
-            CheckQualitySelection(sessionProfile.DropDownItems,EffectiveProfileMode);
+            RefreshMonitorMenu();
         };
-        desktopMenu.Closed+=(_,_)=>RestoreViewerFocus();
-        desktopOptions.ContextMenuStrip=desktopMenu;
-        desktopOptions.Click+=(_,_)=>desktopMenu.Show(desktopOptions,new Point(0,desktopOptions.Height));
 
         viewport.Controls.Add(screen);
         viewport.Controls.Add(desktopPaused);

@@ -500,7 +500,7 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     }
 }
 var streamButton=Children(form).OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
-Check(streamButton.AccessibleName=="Ρυθμίσεις ροής"&&streamButton.Text.EndsWith("▾"),"remote toolbar offers a stream dropdown");
+Check(streamButton.AccessibleName=="Ρυθμίσεις συνεδρίας"&&streamButton.Text.EndsWith("▾"),"remote toolbar offers a stream dropdown");
 var optionEvents=new List<LiveStreamOptions>();
 var volumeEvents=new List<int>();
 using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
@@ -518,10 +518,10 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
         Choice(group,label).PerformClick();
         Application.DoEvents();
     }
-    Check(Group("Ανάλυση").DropDownItems.OfType<ToolStripMenuItem>().Select(item=>item.Text).SequenceEqual(new[]{LiveSessionMenu.DetailLabel,LiveSessionMenu.BalancedLabel,LiveSessionMenu.FastLabel})&&Choice("Ανάλυση",LiveSessionMenu.BalancedLabel).Checked,
+    Check(!streamMenu.Items.OfType<ToolStripMenuItem>().Any(item=>item.Text=="Ανάλυση")&&Group("Προφίλ ροής").DropDownItems.OfType<ToolStripMenuItem>().Select(item=>item.Text).SequenceEqual(new[]{LiveSessionMenu.DetailLabel,LiveSessionMenu.BalancedLabel,LiveSessionMenu.FastLabel})&&Choice("Προφίλ ροής",LiveSessionMenu.BalancedLabel).Checked,
         "resolution menu uses descriptive choices and reflects the starting profile");
-    Pick("Ανάλυση",LiveSessionMenu.DetailLabel);
-    Check(optionEvents.Count==1&&optionEvents[0]==LiveSessionMenu.DetailProfile&&Choice("Ανάλυση",LiveSessionMenu.DetailLabel).Checked&&Choice("Προφίλ ροής",LiveSessionMenu.DetailLabel).Checked,
+    Pick("Προφίλ ροής",LiveSessionMenu.DetailLabel);
+    Check(optionEvents.Count==1&&optionEvents[0]==LiveSessionMenu.DetailProfile&&Choice("Προφίλ ροής",LiveSessionMenu.DetailLabel).Checked,
         "selecting resolution applies immediately and stays checked");
     Pick("Bitrate","1,2 Mbps");
     Pick("Χρώμα","4:4:4");
@@ -550,12 +550,12 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     Pick("Προφίλ ροής",LiveSessionMenu.FastLabel);
     Check(optionEvents.Count==8&&optionEvents[^1]==LiveSessionMenu.FastProfile&&
         optionEvents[^1] is {Encoder:0,Chroma:420,Height:1080,Fps:30,BitrateKbps:1600,Adaptive:true,Audio:false,Profile:1}&&
-        Choice("Ανάλυση",LiveSessionMenu.FastLabel).Checked&&Choice("Χρώμα","4:2:0").Checked&&Choice("Προφίλ ροής",LiveSessionMenu.FastLabel).Checked,
+        Choice("Χρώμα","4:2:0").Checked&&Choice("Προφίλ ροής",LiveSessionMenu.FastLabel).Checked,
         "fast profile applies all low-latency settings together");
     Pick("Προφίλ ροής",LiveSessionMenu.BalancedLabel);
-    Check(optionEvents[^1]==LiveSessionMenu.BalancedProfile&&Choice("Ανάλυση",LiveSessionMenu.BalancedLabel).Checked,"balanced profile applies in one click");
+    Check(optionEvents[^1]==LiveSessionMenu.BalancedProfile&&Choice("Προφίλ ροής",LiveSessionMenu.BalancedLabel).Checked,"balanced profile applies in one click");
     Pick("Προφίλ ροής",LiveSessionMenu.DetailLabel);
-    Check(optionEvents[^1]==LiveSessionMenu.DetailProfile&&Choice("Ανάλυση",LiveSessionMenu.DetailLabel).Checked,"resolution priority applies in one click");
+    Check(optionEvents[^1]==LiveSessionMenu.DetailProfile&&Choice("Προφίλ ροής",LiveSessionMenu.DetailLabel).Checked,"resolution priority applies in one click");
     streamMenu.Close();
 }
 Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rectangle(0,0,1920,1040))==new Point(1620,840)&&
@@ -597,14 +597,13 @@ foreach(int width in new[]{780,460,740}){
         "profile menu retains an accessible name");
     var sessionToolbar=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionToolbar");
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
-    var monitorButton=(Button)sessionToolbar.GetControlFromPosition(2,0)!;
-    var desktopOptions=(Button)sessionToolbar.GetControlFromPosition(3,0)!;
-    Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(5,0)?.Name=="SessionDisconnect",
+    var settingsButton=(Button)sessionToolbar.GetControlFromPosition(2,0)!;
+    Check(sessionToolbar.RowCount==1&&sessionToolbar.ColumnCount==4&&sessionToolbar.GetControlFromPosition(3,0)?.Name=="SessionDisconnect",
         "session uses one toolbar row with a fixed disconnect position");
-    Check(monitorButton.Name=="SessionMonitor"&&monitorButton.Text.StartsWith("Οθόνη 1")&&monitorButton.AccessibleName=="Επιλογή οθόνης",
-        "monitor selection is directly available on the session toolbar");
-    Check(desktopOptions.Name=="DesktopOptions"&&desktopOptions.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Count()==3&&
-        sessionToolbar.GetControlFromPosition(4,0)?.Name=="LiveStreamOptionsButton","compact session keeps view and stream controls");
+    var settingsItems=settingsButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).ToArray();
+    Check(settingsButton.Name=="LiveStreamOptionsButton"&&settingsItems.Contains("Οθόνη 1")&&settingsItems.Contains("Μέγεθος εικόνας")&&settingsItems.Contains("Πλήρης οθόνη")&&
+        settingsItems.Count(i=>i=="Προφίλ ροής")==1&&!settingsItems.Contains("Ανάλυση")&&!settingsItems.Contains("Προφίλ ποιότητας"),
+        "one session dropdown contains monitor, view, fullscreen and a single profile selector");
     var connect=controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση");
     var connectionStatus=controls.OfType<Label>().Single(label=>label.Name=="ConnectionStatus");
     var sessionLayout=(TableLayoutPanel)connectionStatus.Parent!;
@@ -687,7 +686,7 @@ foreach(int width in new[]{780,460,740}){
         var viewport=sessionRoot.GetControlFromPosition(0,1)!;
         Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(46)&&viewport.Top==sessionToolbar.Bottom&&
             viewport.Height>form.ClientSize.Height*0.8&&
-            sessionToolbar.ClientRectangle.Contains(sessionToolbar.GetControlFromPosition(5,0)!.Bounds),
+            sessionToolbar.ClientRectangle.Contains(sessionToolbar.GetControlFromPosition(3,0)!.Bounds),
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         if(width==780&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
             form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
