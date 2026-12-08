@@ -167,7 +167,7 @@ internal sealed partial class RemoteForm
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:true,SystemActions:true,RtcTransport:true));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:true,SystemActions:true,RtcTransport:true,DirtyTiles:viewerAvc444Available));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -211,6 +211,7 @@ internal sealed partial class RemoteForm
                 s.UseFfmpeg=s.StreamV4&&(s.Host?await ffmpegProbe:viewerAvc444Available);
                 s.Avc444=s.UseFfmpeg&&p.Avc444;
                 s.LiveTuning=s.StreamV4&&p.LiveTuning;
+                s.DirtyTiles=s.LiveTuning&&p.DirtyTiles;
                 s.DesktopStatus=s.StreamV4&&p.DesktopStatus;
                 s.LanCapable=s.StreamV4&&p.LanTransport;
                 s.RtcCapable=s.StreamV4&&p.RtcTransport;
@@ -229,7 +230,7 @@ internal sealed partial class RemoteForm
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
@@ -271,11 +272,14 @@ internal sealed partial class RemoteForm
             }
             if (s.Host || p.Type != "approved" || accepted) throw new InvalidDataException("Unexpected session packet.");
             StreamTrace.Write($"connect viewer approved_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2}");
+            s.HostComputer=RemoteSystemActions.SafeIdentityText(p.HostComputer);
+            s.HostUser=RemoteSystemActions.SafeIdentityText(p.HostUser);
+            s.HostWindowsSession=p.HostWindowsSession;
             accepted = true; status.Text = "Αναμονή εικόνας…";
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
             homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
             peerLabel.Text="●  PC "+DeviceDirectory.Format(s.PeerId??hostId)+(s.TransportLabel=="WebRTC P2P (UDP)"?" · P2P":s.IsDirect?" · LAN":" · Relay");
-            monitorTips.SetToolTip(peerLabel,"Κρυπτογραφημένη σύνδεση · "+s.TransportLabel);
+            monitorTips.SetToolTip(peerLabel,"Κρυπτογραφημένη σύνδεση · "+s.TransportLabel+"\r\n"+s.HostDescription);
             viewerMode=0;
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
             StartClipboard(s);
@@ -305,7 +309,8 @@ internal sealed partial class RemoteForm
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
         ShowAccessNotice();
         StreamTrace.Write($"host windows_client_animations={RemotePointer.ClientAnimationsEnabled() switch {true=>"on",false=>"off",_=>"unknown"}}");
-        await SafeSend(new Packet("approved"));
+        using var hostProcess=Process.GetCurrentProcess();
+        await SafeSend(new Packet("approved",HostComputer:Environment.MachineName,HostUser:Environment.UserName,HostWindowsSession:hostProcess.SessionId));
         if(session==s){StartClipboard(s);_=directory.CreditAuthenticatedAsync(s);}
     }
 

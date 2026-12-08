@@ -134,6 +134,7 @@ internal sealed unsafe class Avc444Encoder : IDisposable
     AVPacket* packet;
     SwsContext* conversion;
     long timestamp;
+    internal bool LastOutputMatchesInput {get;private set;}
 
     internal Avc444Encoder(VideoSpec spec,bool chroma444=true,H264Backend backend=H264Backend.X264)
     {
@@ -219,13 +220,16 @@ internal sealed unsafe class Avc444Encoder : IDisposable
             dest[size.Width..].Fill(dest[size.Width-1]);
         }
         Avc444.Check(ffmpeg.sws_scale_frame(conversion,yuv,rgb),"RGB to encoder conversion");
-        yuv->pts=timestamp++;
+        long submitted=timestamp++;
+        yuv->pts=submitted;
+        LastOutputMatchesInput=false;
         Avc444.Check(ffmpeg.avcodec_send_frame(codec,yuv),"encoder input");
         int result=ffmpeg.avcodec_receive_packet(codec,packet);
         if(result==-11)return null; // Hardware may retain the first input until its output is ready.
         Avc444.Check(result,"encoder output");
         try{
             if(packet->size<=0||packet->size>8*1024*1024-VideoWire.Header)throw new InvalidDataException("Invalid AVC packet size.");
+            LastOutputMatchesInput=packet->pts==submitted;
             return new ReadOnlySpan<byte>(packet->data,packet->size).ToArray();
         }finally{ffmpeg.av_packet_unref(packet);}
     }
@@ -303,23 +307,29 @@ internal sealed unsafe class Avc444Decoder : IDisposable
             }
             Avc444.Check(ffmpeg.av_frame_make_writable(rgb),"RGB output");
             Avc444.Check(ffmpeg.sws_scale_frame(conversion,rgb,decoded),"4:4:4 to RGB conversion");
-            var bitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppRgb);
-            try{
-                var bits=bitmap.LockBits(new Rectangle(Point.Empty,size),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
-                try{
-                    int rowBytes=size.Width*4;
-                    // A contiguous bitmap needs just one bulk copy; keep the stride-safe
-                    // row path for padded or unusual surfaces.
-                    if(rgb->linesize[0]==rowBytes&&bits.Stride==rowBytes)
-                        new ReadOnlySpan<byte>(rgb->data[0],rowBytes*size.Height)
-                            .CopyTo(new Span<byte>((byte*)bits.Scan0,rowBytes*size.Height));
-                    else for(int y=0;y<size.Height;y++)
-                        new ReadOnlySpan<byte>(rgb->data[0]+y*rgb->linesize[0],rowBytes)
-                            .CopyTo(new Span<byte>((byte*)bits.Scan0+y*bits.Stride,rowBytes));
-                }finally{bitmap.UnlockBits(bits);}
-                return bitmap;
-            }catch{bitmap.Dispose();throw;}
+            return CopyLastBitmap();
         }finally{ffmpeg.av_frame_unref(decoded);}
+    }
+
+    internal Bitmap CopyLastBitmap()
+    {
+        if(rgb==null||rgb->data[0]==null||!VideoWire.ValidSize(size))throw new InvalidDataException("No decoded tile baseline.");
+        var bitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppRgb);
+        try{
+            var bits=bitmap.LockBits(new Rectangle(Point.Empty,size),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
+            try{
+                int rowBytes=size.Width*4;
+                // A contiguous bitmap needs just one bulk copy; keep the stride-safe
+                // row path for padded or unusual surfaces.
+                if(rgb->linesize[0]==rowBytes&&bits.Stride==rowBytes)
+                    new ReadOnlySpan<byte>(rgb->data[0],rowBytes*size.Height)
+                        .CopyTo(new Span<byte>((byte*)bits.Scan0,rowBytes*size.Height));
+                else for(int y=0;y<size.Height;y++)
+                    new ReadOnlySpan<byte>(rgb->data[0]+y*rgb->linesize[0],rowBytes)
+                        .CopyTo(new Span<byte>((byte*)bits.Scan0+y*bits.Stride,rowBytes));
+            }finally{bitmap.UnlockBits(bits);}
+            return bitmap;
+        }catch{bitmap.Dispose();throw;}
     }
 
     public void Dispose()

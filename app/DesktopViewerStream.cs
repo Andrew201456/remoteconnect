@@ -10,6 +10,8 @@ internal static class DesktopViewerStream
         await using var incoming=new ViewerReceiveAhead(s.ReceiveAsync,s.Token);
         using var clipboardUpdates=new LatestViewerClipboard(clipboard,s.Token);
         Avc444Decoder? avc=null;
+        Bitmap? tileCanvas=null;
+        int lastFullGeneration=-1;
         try{
             bool retriedVideo=false,retriedDefaults=false;
             int missingVideo=0,rejectedGeneration=-1,decodedCount=0;
@@ -51,6 +53,7 @@ internal static class DesktopViewerStream
                         state.Epoch==slot.Desktop.Epoch+1&&(state.Epoch==1||state.Available!=slot.Desktop.Available)){
                         video.Dispose();
                         avc?.Dispose();avc=null;
+                        tileCanvas?.Dispose();tileCanvas=null;lastFullGeneration=-1;
                         missingVideo=0;retriedVideo=retriedDefaults=false;rejectedGeneration=-1;
                         lastArrival=0;
                         slot.SetDesktop(state);
@@ -85,15 +88,27 @@ internal static class DesktopViewerStream
                         continue;
                     }
                 }
-                if(!VideoWire.IsVideo(data[0]))throw new InvalidDataException("Το άλλο PC δεν στέλνει H.264. Ενημέρωσε το FlameSupport και στα δύο PC.");
+                bool tilePatch=data[0]==DirtyTileWire.Marker;
+                if(tilePatch&&!s.DirtyTiles)throw new InvalidDataException("Unnegotiated tile update.");
+                if(!tilePatch&&!VideoWire.IsVideo(data[0]))throw new InvalidDataException("Το άλλο PC δεν στέλνει H.264. Ενημέρωσε το FlameSupport και στα δύο PC.");
                 if(s.DesktopStatus&&!slot.Desktop.Available)throw new InvalidDataException("Video arrived for an unavailable desktop.");
                 long decodeStarted=Stopwatch.GetTimestamp();
                 batchReceiveMs+=Stopwatch.GetElapsedTime(processingStarted,decodeStarted).TotalMilliseconds;
-                int generation=VideoWire.Read(data).Generation;
+                int generation=tilePatch?DirtyTileWire.Read(data).Generation:VideoWire.Read(data).Generation;
                 if(s.LiveTuning&&generation!=configuredGeneration)throw new InvalidDataException("Missing video configuration.");
                 if(generation!=rejectedGeneration){
                     try{
-                        var image=s.UseFfmpeg?(avc??=new Avc444Decoder(chroma444)).Decode(data):video.Decode(data);
+                        Bitmap? image;
+                        if(tilePatch){
+                            if(avc==null||lastFullGeneration!=generation||missingVideo!=0)throw new InvalidDataException("Tile baseline unavailable.");
+                            tileCanvas??=avc.CopyLastBitmap();
+                            DirtyTileWire.Apply(data,tileCanvas);
+                            image=tileCanvas.Clone(new Rectangle(Point.Empty,tileCanvas.Size),System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+                        }else{
+                            tileCanvas?.Dispose();tileCanvas=null;
+                            image=s.UseFfmpeg?(avc??=new Avc444Decoder(chroma444)).Decode(data):video.Decode(data);
+                            lastFullGeneration=image==null?-1:generation;
+                        }
                         batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
                         if(image!=null){decodedCount++;missingVideo=0;retriedVideo=retriedDefaults=false;slot.Publish(image,data.Length,epoch);}
                         else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");
@@ -107,6 +122,7 @@ internal static class DesktopViewerStream
                         missingVideo=0;
                         video.Dispose();
                         avc?.Dispose();avc=null;
+                        tileCanvas?.Dispose();tileCanvas=null;lastFullGeneration=-1;
                         await s.SendAsync(useDefaults?new Packet("videoDefaults"):new Packet("videoFallback",Quality:VideoWire.RetryFps)).ConfigureAwait(false);
                     }
                 }
@@ -134,6 +150,6 @@ internal static class DesktopViewerStream
                 }
             }
             if(pendingAck!=null)await pendingAck.ConfigureAwait(false);
-        }finally{avc?.Dispose();}
+        }finally{avc?.Dispose();tileCanvas?.Dispose();}
     }
 }

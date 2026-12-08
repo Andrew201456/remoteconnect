@@ -4,7 +4,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using SharpMediaFoundationInterop.Transforms.H264;
 
-internal sealed record VideoFrame(byte[] Bytes,Size Size,int Generation);
+internal sealed record VideoFrame(byte[] Bytes,Size Size,int Generation,bool IsTilePatch=false);
 
 internal enum EncoderTuning { Default, Balanced, Speed }
 
@@ -242,7 +242,7 @@ internal sealed class MfDesktopCapture:IDisposable
     bool use444;
     H264Backend encoderBackend;
     byte[]? current,previous,nv12,output;
-    long timestamp,lastEncode,nextBitrateUpdate,lastDxgiFrame,lastGdiProbe;
+    long timestamp,lastEncode,nextBitrateUpdate,lastDxgiFrame,lastGdiProbe,lastFullEncode;
     readonly EncoderRateStabilizer rateStabilizer=new();
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
@@ -253,7 +253,7 @@ internal sealed class MfDesktopCapture:IDisposable
 
     internal static bool ShouldProbeGdi(bool active,long now,long lastDxgi,long lastProbe)=>active&&now-lastDxgi>=50&&now-lastProbe>=33;
 
-    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444,bool interactive=false)
+    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444,bool interactive=false,bool allowTiles=false)
     {
         WaitingForDesktopFrame=UsedGdiProbe=false;
         long started=Stopwatch.GetTimestamp();
@@ -308,6 +308,23 @@ internal sealed class MfDesktopCapture:IDisposable
         if(produced&&missing==0&&now-lastEncode<1000&&current!.AsSpan().SequenceEqual(previous)){
             WaitingForDesktopFrame=true;return null;
         }
+        // Small RGB changes bypass full-frame H.264. Only use a known immediate
+        // encoder output as baseline; periodically refresh through normal video.
+        if(allowTiles&&produced&&missing==0&&avc?.LastOutputMatchesInput==true&&
+            lastFullEncode!=0&&now-lastFullEncode<1500){
+            long patchStarted=Stopwatch.GetTimestamp();
+            var patch=DirtyTileWire.TryPack(current!,previous!,size,generation);
+            if(patch!=null){
+                lastEncode=now;
+                (current,previous)=(previous,current);
+                Timing=new CaptureTiming(usedDxgi?"dxgi-tiles":"gdi-tiles",
+                    Stopwatch.GetElapsedTime(started,copyStarted).TotalMilliseconds,
+                    Stopwatch.GetElapsedTime(copyStarted,copied).TotalMilliseconds,
+                    Stopwatch.GetElapsedTime(copied,patchStarted).TotalMilliseconds,
+                    Stopwatch.GetElapsedTime(patchStarted).TotalMilliseconds);
+                return [new VideoFrame(patch,size,generation,true)];
+            }
+        }
         if(avc!=null)return CaptureAvc(started,copyStarted,copied,now,usedDxgi);
         MfVideo.ToNv12(current!,size,nv12!,w,h);
         timestamp+=10_000_000L/spec.Fps;
@@ -344,7 +361,7 @@ internal sealed class MfDesktopCapture:IDisposable
             if(++missing>=12)throw new IOException("H264 encoder produced no output.");
             return null;
         }
-        missing=0;produced=true;
+        missing=0;produced=true;lastFullEncode=now;
         Timing=new CaptureTiming(usedDxgi?"dxgi-readback":"gdi-dib",
             Stopwatch.GetElapsedTime(started,copyStarted).TotalMilliseconds,
             Stopwatch.GetElapsedTime(copyStarted,copied).TotalMilliseconds,
@@ -366,7 +383,7 @@ internal sealed class MfDesktopCapture:IDisposable
         capture?.Dispose();capture=null;
         current=previous=nv12=output=null;
         produced=canUpdateBitrate=false;
-        timestamp=lastEncode=nextBitrateUpdate=lastDxgiFrame=lastGdiProbe=0;
+        timestamp=lastEncode=nextBitrateUpdate=lastDxgiFrame=lastGdiProbe=lastFullEncode=0;
         rateStabilizer.Reset();
         missing=0;
     }

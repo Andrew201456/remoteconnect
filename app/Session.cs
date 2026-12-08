@@ -12,7 +12,7 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     bool WindowsEncoder = false,bool FfmpegEncoder = false,LiveStreamOptions? StreamOptions = null,
     LiveVideoConfig? VideoConfig = null,LiveHostStats? StreamStats = null,int HardwareEncoders = 0,
     bool DesktopStatus = false, DesktopControlState? DesktopState = null, int DesktopEpoch = 0,
-    bool LanTransport = false, string[]? LanAddresses = null, int LanPort = 0,bool SystemActions=false,string? SystemActionError=null,long InputStamp=0,bool RtcTransport=false,string? RtcSignal=null,bool RtcMore=false);
+    bool LanTransport = false, string[]? LanAddresses = null, int LanPort = 0,bool SystemActions=false,string? SystemActionError=null,long InputStamp=0,bool RtcTransport=false,string? RtcSignal=null,bool RtcMore=false,bool DirtyTiles=false,string? HostComputer=null,string? HostUser=null,int HostWindowsSession=-1);
 
 internal sealed class Identity : IDisposable
 {
@@ -49,7 +49,10 @@ internal sealed partial class Session : IDisposable
     TcpClient? directClient;
     RtcDesktopTransport? rtcTransport;
     internal bool IsDirect => directClient != null || rtcTransport != null;
-    internal bool RtcCapable;
+    internal bool RtcCapable,DirtyTiles;
+    internal string? HostComputer,HostUser;
+    internal int HostWindowsSession=-1;
+    internal string HostDescription=>HostComputer==null||HostUser==null?"":$"{HostComputer} / {HostUser} (Windows session {HostWindowsSession})";
     internal string TransportLabel=>rtcTransport!=null?"WebRTC P2P (UDP)":directClient!=null?"Direct LAN":"Cloudflare relay";
     internal bool LanCapable;
     readonly SemaphoreSlim sending = new(1, 1);
@@ -131,6 +134,10 @@ internal sealed partial class Session : IDisposable
     public Task SendVideoAsync(VideoFrame frame,bool more)
     {
         if(!VideoH264||!Authenticated)throw new InvalidOperationException("Video not negotiated.");
+        if(frame.IsTilePatch){
+            if(!DirtyTiles||more)throw new InvalidOperationException("Tile updates not negotiated.");
+            return SendImageAsync(frame.Bytes);
+        }
         return SendImageAsync(VideoWire.Pack(frame.Bytes,frame.Size,frame.Generation,more));
     }
     async Task SendImageAsync(byte[] payload)

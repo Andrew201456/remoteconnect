@@ -31,7 +31,11 @@ internal sealed partial class RemoteForm
     void PresentLatestDesktop()
     {
         if(!CanControl||!Visible||WindowState==FormWindowState.Minimized||latestDesktop is not { } slot)return;
-        if(Interlocked.Exchange(ref slot.SystemActionResult,null) is { } result){status.Text=result;monitorTips.Show(result,systemActionsButton,3000);}
+        if(Interlocked.Exchange(ref slot.SystemActionResult,null) is { } result){
+            status.Text=result;
+            if(result=="Η εντολή έγινε αποδεκτή.")monitorTips.Show(result,systemActionsButton,4000);
+            else MessageBox.Show(this,result,"Ενέργεια στο απομακρυσμένο PC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
         bool tracksDesktop=session?.DesktopStatus==true;
         var pending=slot.Take(out var desktop);
         if(tracksDesktop&&desktop.Epoch>0&&desktop.Epoch!=shownDesktopStateEpoch){
@@ -154,7 +158,7 @@ internal sealed partial class RemoteForm
             $"Βασικό ACK {host.BaseAckMs} ms · πρόσθετη καθυστέρηση {host.ExcessAckMs} ms\r\n"+
             $"Μέγιστα ms: setup {host.SetupMaxMs:F1} · capture {host.CaptureMaxMs:F1} · encode {host.EncodeMaxMs:F1} · send {host.SendMaxMs:F1}\r\n"+
             (host.SentFps<0?"":$"Host αποστολή {host.SentFps:F1} FPS · μέγιστο κενό {host.SendGapMaxMs:F1} ms · αναμονή παραθύρου ACK {host.FlowWaitMs:F0} ms · DXGI χωρίς νέο καρέ {host.IdlePolls} · λοιπές κενές λήψεις {host.EmptyEncodes}\r\n")+
-            (host.CpuPercent<0?"":$"Host CPU {host.CpuPercent:F1}% συνολικής ισχύος · RAM {host.WorkingSetMiB} MiB · Gen2 GC {host.Gen2Collections} · GDI probes {host.GdiProbes}\r\n")+
+            (host.CpuPercent<0?"":$"Host CPU {host.CpuPercent:F1}% συνολικής ισχύος · RAM {host.WorkingSetMiB} MiB · Gen2 GC {host.Gen2Collections} · GDI probes {host.GdiProbes} · lossless tiles {host.TileFrames}\r\n")+
             $"Ηλικία μετρήσεων {(Environment.TickCount64-Interlocked.Read(ref slot.HostStatsAt))/1000d:F1}s"+
             (host.Restored?" · επανήλθαν οι βασικές ρυθμίσεις μετά από σφάλμα":"");
         var viewer=slot.ViewerStats;
@@ -166,7 +170,8 @@ internal sealed partial class RemoteForm
         long inputRtt=Interlocked.Read(ref slot.InputRttMs);
         string input=inputRtt<0?"\r\nInput RTT: αναμονή κίνησης / υποστήριξης από το άλλο PC":
             $"\r\nInput RTT {inputRtt} ms · max {Interlocked.Read(ref slot.InputRttMaxMs)} ms · ηλικία {(Environment.TickCount64-Interlocked.Read(ref slot.InputEchoAt))/1000d:F1}s";
-        streamMenu.SetDiagnostics($"Διαδρομή: {(session?.TransportLabel??"Cloudflare relay")}\r\n"+source+receive+input+"\r\n"+
+        streamMenu.SetDiagnostics($"Διαδρομή: {(session?.TransportLabel??"Cloudflare relay")}\r\n"+
+            (string.IsNullOrEmpty(session?.HostDescription)?"":$"Remote Windows: {session.HostDescription}\r\n")+source+receive+input+"\r\n"+
             $"Εμφάνιση {fps:F1} FPS · αναμονή σχεδίασης {renderWait:F1} ms · σχεδίαση {render:F1} ms · τελευταία εικόνα {age/1000d:F1}s");
     }
 

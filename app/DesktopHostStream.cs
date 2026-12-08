@@ -106,11 +106,11 @@ internal static class DesktopHostStream
             int sentGeneration=0;
             var pacer=new CapturePacer();
             using var captureWait=new CaptureWait(token);
-            bool videoAt60=true;
+            bool videoAt60=true,tilesEnabled=s.DirtyTiles&&s.IsDirect;
             long lastAdapt=Environment.TickCount64;
             long reportAt=lastAdapt;
             long sentBytes=0,lastSentAt=0,flowWaitTicks=0;
-            int idlePolls=0,emptyEncodes=0,gdiProbes=0;
+            int idlePolls=0,emptyEncodes=0,gdiProbes=0,tileFrames=0;
             TimingSamples sendGap=default;
             TimingSamples setup=default,copy=default,prepare=default,encode=default,queue=default,send=default;
             using var cpu=new StreamCpuMeter();
@@ -209,7 +209,7 @@ internal static class DesktopHostStream
                 if(restart!=0){
                     if(restart==2){activeVideo=new LiveStreamOptions();restored=true;}
                     StreamTrace.Write(restart==2?"H264 viewer requested default settings":"H264 host retry at 30 FPS requested by viewer");
-                    videoAt60=false;
+                    videoAt60=false;tilesEnabled=false;
                     video.ResetCodec();
                 }
                 var current=Volatile.Read(ref selection);
@@ -243,7 +243,7 @@ internal static class DesktopHostStream
                 bool interacting=lastInput!=0&&now-lastInput<750;
                 List<VideoFrame>? frames;
                 try{
-                    frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444,interacting);
+                    frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444,interacting,tilesEnabled&&backend!=H264Backend.Windows);
                     if(video.UsedGdiProbe)Interlocked.Increment(ref gdiProbes);
                 }catch(Exception) when(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
                     nextDesktopProbe=0;
@@ -329,6 +329,7 @@ internal static class DesktopHostStream
                     await s.SendAsync(new Packet("videoConfig",VideoConfig:config)).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
                     sentGeneration=config.Generation;
                 }
+                if(frames[0].IsTilePatch)Interlocked.Increment(ref tileFrames);
                 for(int i=0;i<frames.Count;i++)
                     await s.SendVideoAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
                 double sendMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -356,7 +357,7 @@ internal static class DesktopHostStream
                             setup.Max,copy.Max,encode.Max,send.Max,send.Count*1000d/Math.Max(1,now-reportAt),sendGap.Max,
                             Interlocked.Exchange(ref idlePolls,0),Interlocked.Exchange(ref emptyEncodes,0),
                             Stopwatch.GetElapsedTime(0,Interlocked.Exchange(ref flowWaitTicks,0)).TotalMilliseconds,
-                            cpu.LastTotalCpuPercent,cpu.WorkingSetMiB,cpu.LastGen2Collections,Interlocked.Exchange(ref gdiProbes,0));
+                            cpu.LastTotalCpuPercent,cpu.WorkingSetMiB,cpu.LastGen2Collections,Interlocked.Exchange(ref gdiProbes,0),Interlocked.Exchange(ref tileFrames,0));
                         Interlocked.Exchange(ref latestStats,stats);
                     }
                     Report(now,cpuSample);

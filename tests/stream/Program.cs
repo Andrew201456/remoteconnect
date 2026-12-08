@@ -139,6 +139,24 @@ using(var buffer=new NativeDesktopBuffer(64,48)){
 }
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),0)==new Rectangle(0,119,1000,562),"fit geometry");
 Check(typeof(ViewerBox).BaseType==typeof(Control),"viewer paints directly without PictureBox frame layout");
+var tileSize=new Size(256,256);
+var tileBefore=new byte[tileSize.Width*tileSize.Height*4];
+var tileAfter=(byte[])tileBefore.Clone();
+for(int y=66;y<90;y++)for(int x=70;x<100;x++)tileAfter[(y*tileSize.Width+x)*4+2]=240;
+var tiles=DirtyTileWire.TryPack(tileAfter,tileBefore,tileSize,7);
+Check(tiles!=null&&DirtyTileWire.Read(tiles)==(tileSize,7)&&tiles.Length<2048,"small desktop changes use a compact lossless patch");
+using(var tileBitmap=new Bitmap(tileSize.Width,tileSize.Height,PixelFormat.Format32bppRgb)){
+    using(var g=Graphics.FromImage(tileBitmap))g.Clear(Color.Black);
+    DirtyTileWire.Apply(tiles!,tileBitmap);
+    Check(tileBitmap.GetPixel(75,75).R==240&&tileBitmap.GetPixel(5,5).R==0,"tile patch preserves unchanged pixels and exact RGB values");
+    try{DirtyTileWire.Apply(tiles![..8],tileBitmap);throw new Exception("Truncated tile accepted");}
+    catch(InvalidDataException){}
+}
+Check(DirtyTileWire.TryPack(tileBefore,tileBefore,tileSize,7)==null,"no tile payload for unchanged desktop");
+Array.Fill(tileAfter,(byte)255);
+Check(DirtyTileWire.TryPack(tileAfter,tileBefore,tileSize,7)==null,"large changes fall back to H264");
+Check(RemoteSystemActions.SafeIdentityText("PC\nUSER")=="PCUSER","remote identity label removes control characters");
+
 using(var source=new Bitmap(32,32,PixelFormat.Format32bppRgb))
 using(var target=new Bitmap(40,40,PixelFormat.Format32bppRgb)){
     using(var g=Graphics.FromImage(source)){
