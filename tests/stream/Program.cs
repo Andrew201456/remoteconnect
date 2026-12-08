@@ -117,6 +117,12 @@ Check(fastPacer.TargetFps(60,0,50,12)==60&&fastPacer.TargetFps(60,500,50,23)==30
     &&fastPacer.TargetFps(60,1500,50,12)==30&&fastPacer.TargetFps(60,1800,50,12)==60
     &&fastPacer.TargetFps(60,1900,180,12)==30&&fastPacer.TargetFps(30,3200,50,12)==30,
     "capture cadence drops under load and recovers after the hold interval");
+var severePacer=new CapturePacer();
+Check(severePacer.TargetFps(30,0,350,10)==20&&severePacer.TargetFps(30,1199,50,10)==20&&severePacer.TargetFps(30,1201,50,10)==30,
+    "severe congestion lowers cadence without changing resolution, then recovers");
+Check(DesktopFrameWindow.ResponseWindowAllows(true,2,170000,150)&&!DesktopFrameWindow.ResponseWindowAllows(true,3,4000,150)&&
+    !DesktopFrameWindow.ResponseWindowAllows(true,1,190000,150)&&DesktopFrameWindow.ResponseWindowAllows(false,3,190000,150),
+    "response profile bounds stale-frame backlog independently from quality profiles");
 Task.Run(async ()=>{
     using var cts=new CancellationTokenSource();
     using var timer=new CaptureWait(cts.Token);

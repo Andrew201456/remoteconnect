@@ -193,7 +193,8 @@ internal static class DesktopHostStream
                 var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.Delay,desktop.Size,backend==H264Backend.X264,!videoAt60);
                 int fps=activeVideo.Adaptive?pacer.TargetFps(videoSpec.Fps,now,flow.Delay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
-                if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})){
+                bool response=activeVideo.Profile==1;
+                if(!flow.CanCaptureFor(response)||!flow.CanPrepare(outgoing is {IsCompleted:false},response)){
                     await captureWait.WaitAsync().ConfigureAwait(false);continue;
                 }
                 long captureStarted=Stopwatch.GetTimestamp();
@@ -247,7 +248,7 @@ internal static class DesktopHostStream
                 if(outgoing!=null)await outgoing.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 bool desktopInterrupted=false;
-                while(!flow.CanCapture){
+                while(!flow.CanCaptureFor(response)){
                     long blockedAt=Environment.TickCount64;
                     if(flow.Expired(blockedAt))throw new IOException("Frame acknowledgment timeout.");
                     if(blockedAt>=nextDesktopProbe){

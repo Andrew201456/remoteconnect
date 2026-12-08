@@ -133,19 +133,23 @@ internal static class MfVideo
     {
         if(bgra.Length!=visible.Width*visible.Height*4||nv12.Length!=w*h*3/2||w<visible.Width||h<visible.Height)throw new ArgumentException();
         Parallel.For(0,h/2,new ParallelOptions{MaxDegreeOfParallelism=Math.Clamp(Environment.ProcessorCount-1,1,8)},row=>{
-            int y=row*2;
+            int y=row*2, width=visible.Width;
+            int top=Math.Min(y,visible.Height-1)*width*4;
+            int bottom=Math.Min(y+1,visible.Height-1)*width*4;
+            int luma=y*w,uv=w*h+row*w;
             for(int x=0;x<w;x+=2){
-                int sumR=0,sumG=0,sumB=0;
-                for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++){
-                    int i=(Math.Min(y+dy,visible.Height-1)*visible.Width+Math.Min(x+dx,visible.Width-1))*4;
-                    int b=bgra[i],g=bgra[i+1],r=bgra[i+2];
-                    nv12[(y+dy)*w+x+dx]=(byte)Clamp(((66*r+129*g+25*b+128)>>8)+16);
-                    sumR+=r;sumG+=g;sumB+=b;
-                }
-                int rr=sumR/4,gg=sumG/4,bb=sumB/4,uv=w*h+row*w+x;
-                nv12[uv]=(byte)Clamp(((-38*rr-74*gg+112*bb+128)>>8)+128);
-                nv12[uv+1]=(byte)Clamp(((112*rr-94*gg-18*bb+128)>>8)+128);
+                int left=Math.Min(x,width-1)*4,right=Math.Min(x+1,width-1)*4;
+                int a=top+left,b=top+right,c=bottom+left,d=bottom+right;
+                int ra=bgra[a+2],rb=bgra[b+2],rc=bgra[c+2],rd=bgra[d+2];
+                int ga=bgra[a+1],gb=bgra[b+1],gc=bgra[c+1],gd=bgra[d+1];
+                int ba=bgra[a],bb=bgra[b],bc=bgra[c],bd=bgra[d];
+                nv12[luma+x]=Y(ra,ga,ba);nv12[luma+x+1]=Y(rb,gb,bb);
+                nv12[luma+w+x]=Y(rc,gc,bc);nv12[luma+w+x+1]=Y(rd,gd,bd);
+                int r=(ra+rb+rc+rd)/4,g=(ga+gb+gc+gd)/4,blue=(ba+bb+bc+bd)/4;
+                nv12[uv+x]=(byte)(((-38*r-74*g+112*blue+128)>>8)+128);
+                nv12[uv+x+1]=(byte)(((112*r-94*g-18*blue+128)>>8)+128);
             }
+            static byte Y(int r,int g,int b)=>(byte)(((66*r+129*g+25*b+128)>>8)+16);
         });
     }
     internal static unsafe Bitmap ToBitmap(byte[] nv12,Size size,int w,int h)
@@ -158,13 +162,15 @@ internal static class MfVideo
                 IntPtr scan=locked.Scan0;int stride=locked.Stride;
                 Parallel.For(0,size.Height,new ParallelOptions{MaxDegreeOfParallelism=Math.Clamp(Environment.ProcessorCount-1,1,8)},y=>{
                     byte* dst=(byte*)scan+y*stride;
-                    for(int x=0;x<size.Width;x++){
-                        int l=Math.Max(0,nv12[y*w+x]-16),uv=w*h+(y/2)*w+(x&~1);
-                        int u=nv12[uv]-128,v=nv12[uv+1]-128;
-                        dst[x*4]=(byte)Clamp((298*l+516*u+128)>>8);
-                        dst[x*4+1]=(byte)Clamp((298*l-100*u-208*v+128)>>8);
-                        dst[x*4+2]=(byte)Clamp((298*l+409*v+128)>>8);
-                        dst[x*4+3]=255;
+                    int luma=y*w,uvRow=w*h+(y/2)*w;
+                    for(int x=0;x<size.Width;x+=2){
+                        int u=nv12[uvRow+x]-128,v=nv12[uvRow+x+1]-128;
+                        int blue=516*u+128,green=-100*u-208*v+128,red=409*v+128;
+                        WritePixel(dst+x*4,298*Math.Max(0,nv12[luma+x]-16),blue,green,red);
+                        WritePixel(dst+(x+1)*4,298*Math.Max(0,nv12[luma+x+1]-16),blue,green,red);
+                    }
+                    static void WritePixel(byte* p,int l,int b,int g,int r){
+                        p[0]=(byte)Clamp((l+b)>>8);p[1]=(byte)Clamp((l+g)>>8);p[2]=(byte)Clamp((l+r)>>8);p[3]=255;
                     }
                 });
             }finally{bitmap.UnlockBits(locked);}

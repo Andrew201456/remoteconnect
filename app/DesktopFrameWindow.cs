@@ -10,8 +10,10 @@ internal sealed class DesktopFrameWindow
     internal bool CanCapture {get{lock(gate)return WindowAllows(queue.Count,bytes,delay);}}
     internal static bool WindowAllows(int count,int bytes,long delay)=>bytes<420000&&
         (bytes<96000?count<6:count<4&&(delay<220||count<2));
+    internal bool CanCaptureFor(bool response){lock(gate)return WindowAllows(queue.Count,bytes,delay)&&ResponseWindowAllows(response,queue.Count,bytes,delay);}
+    internal static bool ResponseWindowAllows(bool response,int count,int bytes,long delay)=>!response||delay<140||(count<3&&bytes<180000);
     internal int Pending {get{lock(gate)return queue.Count;}}
-    internal bool CanPrepare(bool sending){lock(gate)return !sending||delay<120||bytes<96000;}
+    internal bool CanPrepare(bool sending,bool response=false){lock(gate)return !sending||(!response&&(delay<120||bytes<96000))||(response&&delay<100&&queue.Count<2); }
     internal long Delay {get{lock(gate)return delay;}}
     internal void Add(long at,int size,long sentAt=0)
     {

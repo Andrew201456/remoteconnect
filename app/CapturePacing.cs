@@ -5,13 +5,15 @@ using Microsoft.Win32.SafeHandles;
 internal sealed class CapturePacer
 {
     long deadline,interval;
-    long slowUntil;
+    long slowUntil,severeUntil;
 
     internal static int MaxFps(int mode)=>mode==3?30:60;
 
     internal int TargetFps(int maximum,long now,long acknowledgmentDelay,int captureMs)
     {
         if(acknowledgmentDelay>=180||captureMs>22)slowUntil=now+1200;
+        if(acknowledgmentDelay>=350||captureMs>42)severeUntil=now+1200;
+        if(now<severeUntil)return Math.Min(maximum,20);
         return now<slowUntil?Math.Min(maximum,30):maximum;
     }
 
