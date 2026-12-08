@@ -321,6 +321,7 @@ internal sealed partial class RemoteForm
         streamMenu.Close();streamMenu.SetDiagnostics(null);
         viewerAudio?.SetEnabled(false);viewerAudio=null;
         keyboardSend=Task.CompletedTask;
+        lastInputProbe=0;
         SetMonitors([]);displayedCursor=-1;screen.Cursor=Cursors.Default;
         lock(inputGate){inputSession=null;ReleaseInput();}
         if(s!=null)disconnecting=Task.WhenAll(disconnecting,s.CloseGracefullyAsync());

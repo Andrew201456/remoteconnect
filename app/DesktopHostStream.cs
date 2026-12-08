@@ -19,15 +19,20 @@ internal static class DesktopHostStream
             long lastLog=Environment.TickCount64;
             TimingSamples acknowledgments=default;
             using var clip=new ClipboardWire();
+            // Clipboard/OLE may stall the STA. Never gate input or frame ACKs on it.
+            using var clipboardUpdates=new LatestViewerClipboard(clipboard,token);
+            Task? inputEcho=null;
+            long lastEcho=0;
             bool requestedVideoRestart=false;
             while(!token.IsCancellationRequested){
+                if(inputEcho is {IsCompleted:true}){await inputEcho.ConfigureAwait(false);inputEcho=null;}
                 var message=await s.ReceiveAsync().ConfigureAwait(false);
                 if(message==null)return;
                 if(message.Value.Type!=WebSocketMessageType.Binary)throw new InvalidDataException();
                 var payload=s.OpenPayload(message.Value.Data);
                 if(payload[0]==ClipboardWire.Marker){
                     if(!s.ClipboardText)throw new InvalidDataException();
-                    var text=clip.Add(payload);if(text!=null)await clipboard(text).ConfigureAwait(false);
+                    var text=clip.Add(payload);if(text!=null)clipboardUpdates.Post(text);
                     continue;
                 }
                 var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(payload)??throw new InvalidDataException();
@@ -70,8 +75,16 @@ internal static class DesktopHostStream
                 }else {
                     var current=Volatile.Read(ref selection);
                     if(desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)&&
-                        (!s.MultiMonitor||packet.Type=="release"||packet.MonitorEpoch==current.Epoch))
+                        (!s.MultiMonitor||packet.Type=="release"||packet.MonitorEpoch==current.Epoch)){
                         await input(packet,displays[current.Index]).ConfigureAwait(false);
+                        // Only new viewers request an echo, and at most one write is
+                        // outstanding. It measures the complete input round trip.
+                        long now=Environment.TickCount64;
+                        if(packet.Type=="move"&&packet.InputStamp>0&&inputEcho==null&&now-lastEcho>=150){
+                            lastEcho=now;
+                            inputEcho=s.SendAsync(new Packet("inputAck",InputStamp:packet.InputStamp));
+                        }
+                    }
                 }
             }
         }

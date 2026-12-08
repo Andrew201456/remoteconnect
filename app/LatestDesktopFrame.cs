@@ -16,6 +16,17 @@ internal sealed class LatestDesktopFrame : IDisposable
     internal volatile LiveHostStats? HostStats;
     internal volatile LiveViewerStats? ViewerStats;
     internal long HostStatsAt,IdleAt;
+    internal long InputRttMs=-1,InputRttMaxMs=-1,InputEchoAt;
+    internal void RecordInputEcho(long stamp,long now){
+        if(stamp<=0||stamp>now)return;
+        double elapsed=Stopwatch.GetElapsedTime(stamp,now).TotalMilliseconds;
+        if(elapsed>30000)return;
+        long ms=(long)Math.Round(elapsed);
+        Interlocked.Exchange(ref InputRttMs,ms);
+        long max=Interlocked.Read(ref InputRttMaxMs);
+        if(ms>max)Interlocked.Exchange(ref InputRttMaxMs,ms);
+        Interlocked.Exchange(ref InputEchoAt,Environment.TickCount64);
+    }
     internal string? SystemActionResult;
     internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
     internal void SetCursor(int kind,int epoch)

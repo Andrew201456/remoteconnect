@@ -54,6 +54,7 @@ internal sealed partial class RemoteForm : Form
     Task disconnecting=Task.CompletedTask;
     (MouseEventArgs Event,int DesktopEpoch)? latestMove;
     Task keyboardSend=Task.CompletedTask;
+    long lastInputProbe;
     Size homeSize;
     LatestDesktopFrame? latestDesktop;
     readonly LiveSessionMenu streamMenu;
@@ -176,7 +177,6 @@ internal sealed partial class RemoteForm : Form
                 while(CanControl && latestMove is { } next){
                     latestMove=null;
                     await Pointer(next.Event,"move",next.DesktopEpoch);
-                    await Task.Yield();
                 }
             }finally{moving=false;}
         };

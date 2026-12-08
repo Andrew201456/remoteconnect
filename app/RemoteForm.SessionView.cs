@@ -161,7 +161,10 @@ internal sealed partial class RemoteForm
             $"Αποσυσκευασία {viewer.ReceiveMs:F1} ms · decode {viewer.DecodeMs:F1} / max {viewer.DecodeMaxMs:F1} ms · αντικαταστάσεις καρέ {viewer.Dropped}\r\n"+
             $"Διάστημα άφιξης καρέ {viewer.ArrivalMeanMs:F1} / max {viewer.ArrivalMaxMs:F1} ms"+
             (viewer.ReceivedFps<0?"":$"\r\nViewer λήψη {viewer.ReceivedFps:F1} FPS · αποκωδικοποιημένα {viewer.DecodedFps:F1} FPS");
-        streamMenu.SetDiagnostics($"Διαδρομή: {(session?.IsDirect==true?"Direct LAN":"Cloudflare relay")}\r\n"+source+receive+"\r\n"+
+        long inputRtt=Interlocked.Read(ref slot.InputRttMs);
+        string input=inputRtt<0?"\r\nInput RTT: αναμονή κίνησης / υποστήριξης από το άλλο PC":
+            $"\r\nInput RTT {inputRtt} ms · max {Interlocked.Read(ref slot.InputRttMaxMs)} ms · ηλικία {(Environment.TickCount64-Interlocked.Read(ref slot.InputEchoAt))/1000d:F1}s";
+        streamMenu.SetDiagnostics($"Διαδρομή: {(session?.IsDirect==true?"Direct LAN":"Cloudflare relay")}\r\n"+source+receive+input+"\r\n"+
             $"Εμφάνιση {fps:F1} FPS · αναμονή σχεδίασης {renderWait:F1} ms · σχεδίαση {render:F1} ms · τελευταία εικόνα {age/1000d:F1}s");
     }
 

@@ -12,7 +12,7 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     bool WindowsEncoder = false,bool FfmpegEncoder = false,LiveStreamOptions? StreamOptions = null,
     LiveVideoConfig? VideoConfig = null,LiveHostStats? StreamStats = null,int HardwareEncoders = 0,
     bool DesktopStatus = false, DesktopControlState? DesktopState = null, int DesktopEpoch = 0,
-    bool LanTransport = false, string[]? LanAddresses = null, int LanPort = 0,bool SystemActions=false,string? SystemActionError=null);
+    bool LanTransport = false, string[]? LanAddresses = null, int LanPort = 0,bool SystemActions=false,string? SystemActionError=null,long InputStamp=0);
 
 internal sealed class Identity : IDisposable
 {

@@ -50,7 +50,14 @@ internal sealed partial class RemoteForm
         int x=point.X,y=point.Y;
         int button = PointerButton(e.Button);
         if ((type == "down" || type == "up") && button == 0) return;
-        await SafeSend(new Packet(type, X: x, Y: y, Button: button, Delta: e.Delta,MonitorEpoch:presentedMonitorEpoch,DesktopEpoch:desktopEpoch));
+        long stamp=0;
+        if(type=="move"){
+            long now=System.Diagnostics.Stopwatch.GetTimestamp();
+            if(lastInputProbe==0||System.Diagnostics.Stopwatch.GetElapsedTime(lastInputProbe,now).TotalMilliseconds>=250){
+                stamp=now;lastInputProbe=now;
+            }
+        }
+        await SafeSend(new Packet(type, X: x, Y: y, Button: button, Delta: e.Delta,MonitorEpoch:presentedMonitorEpoch,DesktopEpoch:desktopEpoch,InputStamp:stamp));
     }
 
     void ApplyInput(Packet p,Rectangle? display=null)

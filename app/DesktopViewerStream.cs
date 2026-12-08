@@ -54,6 +54,8 @@ internal static class DesktopViewerStream
                         missingVideo=0;retriedVideo=retriedDefaults=false;rejectedGeneration=-1;
                         lastArrival=0;
                         slot.SetDesktop(state);
+                    }else if(packet.Type=="inputAck"&&packet.InputStamp>0){
+                        slot.RecordInputEcho(packet.InputStamp,Stopwatch.GetTimestamp());
                     }else if(packet.Type=="systemActionResult"&&s.SystemActions){
                         slot.SystemActionResult=packet.SystemActionError??"Η εντολή έγινε αποδεκτή.";
                         slot.FrameAvailable?.Invoke();
