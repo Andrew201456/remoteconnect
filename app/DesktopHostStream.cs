@@ -93,7 +93,9 @@ internal static class DesktopHostStream
             bool videoAt60=true;
             long lastAdapt=Environment.TickCount64;
             long reportAt=lastAdapt;
-            long sentBytes=0;
+            long sentBytes=0,lastSentAt=0,flowWaitTicks=0;
+            int idlePolls=0,emptyEncodes=0;
+            TimingSamples sendGap=default;
             TimingSamples setup=default,copy=default,prepare=default,encode=default,queue=default,send=default;
             using var cpu=new StreamCpuMeter();
             cpu.Sample();
@@ -204,7 +206,10 @@ internal static class DesktopHostStream
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 bool response=activeVideo.IsAutomatic||activeVideo.Profile==1;
                 if(!flow.CanCaptureFor(response,fps)||!flow.CanPrepare(outgoing is {IsCompleted:false},response)){
-                    await captureWait.WaitAsync().ConfigureAwait(false);continue;
+                    long blocked=Stopwatch.GetTimestamp();
+                    await captureWait.WaitAsync().ConfigureAwait(false);
+                    Interlocked.Add(ref flowWaitTicks,Stopwatch.GetTimestamp()-blocked);
+                    continue;
                 }
                 long captureStarted=Stopwatch.GetTimestamp();
                 if(!pacer.TryStart(captureStarted,period)){
@@ -250,9 +255,10 @@ internal static class DesktopHostStream
                 cost=(int)Math.Min(500,Stopwatch.GetElapsedTime(captureStarted).TotalMilliseconds);
                 if(frames==null){
                     if(video.WaitingForDesktopFrame){
+                        Interlocked.Increment(ref idlePolls);
                         pacer.RetryIdle(Stopwatch.GetTimestamp(),Math.Max(1,Stopwatch.Frequency/500));
                         await captureWait.WaitAsync(pacer.Remaining(Stopwatch.GetTimestamp())).ConfigureAwait(false);
-                    }
+                    }else Interlocked.Increment(ref emptyEncodes);
                     continue;
                 }
                 token.ThrowIfCancellationRequested();
@@ -271,7 +277,9 @@ internal static class DesktopHostStream
                         if(desktopInterrupted)break;
                         nextDesktopProbe=blockedAt+120;
                     }
+                    long blocked=Stopwatch.GetTimestamp();
                     await captureWait.WaitAsync().ConfigureAwait(false);
+                    Interlocked.Add(ref flowWaitTicks,Stopwatch.GetTimestamp()-blocked);
                 }
                 if(desktopInterrupted||DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
                     // The discarded batch can be a reference for later H.264 frames.
@@ -312,6 +320,9 @@ internal static class DesktopHostStream
                 encode.Add(timing.EncodeMs);
                 queue.Add(Stopwatch.GetElapsedTime(readyAt,started).TotalMilliseconds);
                 send.Add(sendMs);
+                long sentAt=Stopwatch.GetTimestamp();
+                if(lastSentAt!=0)sendGap.Add(Stopwatch.GetElapsedTime(lastSentAt,sentAt).TotalMilliseconds);
+                lastSentAt=sentAt;
                 sentBytes+=size;
                 long now=Environment.TickCount64;
                 if(now-reportAt>=1000){
@@ -320,7 +331,9 @@ internal static class DesktopHostStream
                         int kbps=(int)Math.Min(int.MaxValue,sentBytes*8/Math.Max(1,now-reportAt));
                         var stats=new LiveHostStats(timing.Backend,spec.Width,spec.Height,fps,spec.Bitrate/1000,kbps,
                             flow.Delay,flow.Pending,copy.Mean,prepare.Mean,encode.Mean,queue.Mean,send.Mean,audioOn,reverted,flow.BaseDelay,flow.ExcessDelay,
-                            setup.Max,copy.Max,encode.Max,send.Max);
+                            setup.Max,copy.Max,encode.Max,send.Max,send.Count*1000d/Math.Max(1,now-reportAt),sendGap.Max,
+                            Interlocked.Exchange(ref idlePolls,0),Interlocked.Exchange(ref emptyEncodes,0),
+                            Stopwatch.GetElapsedTime(0,Interlocked.Exchange(ref flowWaitTicks,0)).TotalMilliseconds);
                         Interlocked.Exchange(ref latestStats,stats);
                     }
                     Report(now);
@@ -334,6 +347,7 @@ internal static class DesktopHostStream
                         $"setup_ms={setup.Take()} capture_ms={copy.Take()} prep_ms={prepare.Take()} encode_ms={encode.Take()} "+
                         $"send_queue_ms={queue.Take()} send_ms={send.Take()} pending={flow.Pending} process_cpu_pct={cpu.Sample()}");
                     sentBytes=0;
+                    sendGap=default;
                 }
                 reportAt=now;
             }

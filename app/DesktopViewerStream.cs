@@ -12,7 +12,7 @@ internal static class DesktopViewerStream
         Avc444Decoder? avc=null;
         try{
             bool retriedVideo=false,retriedDefaults=false;
-            int missingVideo=0,rejectedGeneration=-1;
+            int missingVideo=0,rejectedGeneration=-1,decodedCount=0;
             using var clip=new ClipboardWire();
             long lastLog=Environment.TickCount64;
             int epoch=0;
@@ -93,7 +93,7 @@ internal static class DesktopViewerStream
                     try{
                         var image=s.UseFfmpeg?(avc??=new Avc444Decoder(chroma444)).Decode(data):video.Decode(data);
                         batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
-                        if(image!=null){missingVideo=0;retriedVideo=retriedDefaults=false;slot.Publish(image,data.Length,epoch);}
+                        if(image!=null){decodedCount++;missingVideo=0;retriedVideo=retriedDefaults=false;slot.Publish(image,data.Length,epoch);}
                         else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");
                     }catch(Exception ex){
                         StreamTrace.Write($"H264 viewer decode failure: {ex.GetType().Name} {ex.Message}");
@@ -120,7 +120,9 @@ internal static class DesktopViewerStream
                 long now=Environment.TickCount64;
                 if(now-lastLog>=1000){
                     int dropped=slot.TakeReplacedCount();
-                    slot.ViewerStats=new LiveViewerStats(receive.Mean,decode.Mean,dropped,arrivalGap.Mean,arrivalGap.Max,decode.Max);
+                    double seconds=Math.Max(0.001,(now-lastLog)/1000d);
+                    slot.ViewerStats=new LiveViewerStats(receive.Mean,decode.Mean,dropped,arrivalGap.Mean,arrivalGap.Max,decode.Max,receive.Count/seconds,decodedCount/seconds);
+                    decodedCount=0;
                     StreamTrace.Write($"pipeline viewer codec=h264 count={receive.Count} window_ms={now-lastLog} "+
                         $"receive_ms={receive.Take()} decode_ms={decode.Take()} arrival_gap_ms={arrivalGap.Take()} "+
                         $"replaced_frames={dropped} process_cpu_pct={cpu.Sample()}");
