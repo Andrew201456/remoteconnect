@@ -138,6 +138,8 @@ using(var buffer=new NativeDesktopBuffer(64,48)){
     Check(raw.Length==64*48*4&&raw[2]==255&&raw[0]==0&&raw[^4]==255&&raw[^2]==0,"native DIB shared top-down pixels");
 }
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),0)==new Rectangle(0,119,1000,562),"fit geometry");
+Check(typeof(ViewerBox).BaseType==typeof(Control),"viewer paints directly without PictureBox frame layout");
+Check(LiveStreamOptions.ForProfile(1).Fps==60&&LiveStreamOptions.ForProfile(1).Height==1080,"response profile targets smooth 60 fps without resolution loss");
 Check(ViewerBox.ImageBounds(new Size(1920,1080),new Size(1920,1080),1)==new Rectangle(0,0,1920,1080),"native image geometry");
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),2)==new Rectangle(0,0,1000,800),"stretch geometry");
 Check(ViewerBox.RemotePoint(new Point(500,400),new Rectangle(0,0,1000,800))==new Point(5000,5000),"stretch pointer coordinates");

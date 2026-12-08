@@ -200,7 +200,7 @@ internal static class DesktopHostStream
                     ?encoders.Select(activeVideo)
                     :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
                 var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
-                int fps=activeVideo.Adaptive?pacer.TargetFps(videoSpec.Fps,now,flow.CongestionDelay,cost):videoSpec.Fps;
+                int fps=activeVideo.Adaptive||activeVideo.Profile==1?pacer.TargetFps(videoSpec.Fps,now,flow.CongestionDelay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 bool response=activeVideo.IsAutomatic||activeVideo.Profile==1;
                 if(!flow.CanCaptureFor(response,fps)||!flow.CanPrepare(outgoing is {IsCompleted:false},response)){

@@ -1,13 +1,18 @@
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 
-internal sealed class ViewerBox : PictureBox
+internal sealed class ViewerBox : Control
 {
     public ViewerBox() {
-        SetStyle(ControlStyles.Selectable | ControlStyles.OptimizedDoubleBuffer |
-            ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.Selectable | ControlStyles.UserPaint | ControlStyles.Opaque |
+            ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw,true);
         TabStop = true;
     }
+    // A runtime frame is not a PictureBox resource. No layout or image-load machinery
+    // is involved on each frame; callers own the previously displayed bitmap.
+    Image? frame;
+    internal Image? Image {get=>frame;set{if(ReferenceEquals(frame,value))return;frame=value;Invalidate();}}
+    protected override void Dispose(bool disposing){if(disposing){frame?.Dispose();frame=null;}base.Dispose(disposing);}
     // Runtime viewer setting; not a WinForms designer-serialized property.
     internal int ViewMode;
     internal long FrameReadyAt;
@@ -26,11 +31,15 @@ internal sealed class ViewerBox : PictureBox
         (int)Math.Clamp((point.Y-image.Y)/(double)Math.Max(1,image.Height)*10000,0,10000));
     protected override void OnPaint(PaintEventArgs e)
     {
-        if (Image is not Image image || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+        if(ClientSize.Width<=0||ClientSize.Height<=0)return;
+        if(Image is not Image image){e.Graphics.Clear(BackColor);return;}
         long readyAt=FrameReadyAt;
         long started=readyAt==0?0:Stopwatch.GetTimestamp();
         var rect=ImageBounds(ClientSize,image.Size,ViewMode);
         int x=rect.X,y=rect.Y,w=rect.Width,h=rect.Height;
+        // Clear only when letterboxing is needed, not under every full-screen frame.
+        if(rect!=ClientRectangle)e.Graphics.Clear(BackColor);
+        e.Graphics.CompositingMode=CompositingMode.SourceCopy;
         if (w == image.Width && h == image.Height) e.Graphics.DrawImageUnscaled(image, x, y);
         else {
             e.Graphics.InterpolationMode = InterpolationMode.Bilinear;

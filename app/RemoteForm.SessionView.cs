@@ -59,6 +59,9 @@ internal sealed partial class RemoteForm
         screen.FrameReadyAt=next.ReadyAt;
         screen.Image=next.Image;previous?.Dispose();
         if(changedSize)ConfigureViewport();
+        // Paint the selected newest frame now, not at an indefinitely postponed
+        // low-priority WM_PAINT after a busy stream of posted messages.
+        if(screen.Visible)screen.Update();
         NoteFrame(next.Bytes);PresentRemoteCursor();
     }
 

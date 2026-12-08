@@ -31,7 +31,9 @@ internal sealed partial class RemoteForm : Form
     readonly ActionButton resume=new() { Text = "Ενεργοποίηση πρόσβασης", AutoSize = true, Visible = false };
     readonly ActionButton retry=new() { Text = "Επανάληψη", AutoSize = true, Visible = false };
     readonly ConnectionStatusLabel status=new(){Name="ConnectionStatus",Text="Σύνδεση στον server…",AutoSize=true,MaximumSize=new Size(380,0)};
-    readonly ViewerBox screen=new(){Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Theme.Viewer,Visible=false};
+    readonly ViewerBox screen=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Visible=false};
+    const int PresentFrameMessage=0x8047;
+    int presentationPosted;
     const string DesktopPausedMessage="Η απομακρυσμένη επιφάνεια εργασίας δεν είναι διαθέσιμη.\r\nΑν εμφανίζεται προτροπή των Windows, απάντησε τοπικά στο άλλο PC.";
     readonly Label desktopPaused=new(){Dock=DockStyle.Fill,Visible=false,TextAlign=ContentAlignment.MiddleCenter,
         ForeColor=Theme.Text,BackColor=Theme.Viewer,Text=DesktopPausedMessage};
@@ -211,6 +213,20 @@ internal sealed partial class RemoteForm : Form
             appTrayMenu?.Dispose();appTrayMenu=null;activeNoticeItem=trayStatusItem=trayDisconnectItem=trayPauseItem=trayResumeItem=null;identity.Dispose(); };
     }
     void RequestAppExit(){exitRequested=true;Close();}
+
+    // Deliver exactly one presentation per native message instead of allowing the
+    // WinForms BeginInvoke queue to continuously drain callbacks ahead of WM_PAINT.
+    protected override void WndProc(ref Message m){
+        if(m.Msg==PresentFrameMessage){
+            Interlocked.Exchange(ref presentationPosted,0);
+            if(!presentationSuspended)PresentLatestDesktop();
+            return;
+        }
+        base.WndProc(ref m);
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="PostMessageW")]
+    [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    static extern bool PostPresentation(nint window,uint message,nint wParam,nint lParam);
 
     protected override void OnHandleCreated(EventArgs e)
     {

@@ -280,16 +280,10 @@ internal sealed partial class RemoteForm
             streamOptions=s.LiveTuning?LiveStreamOptions.ForAutomatic():new LiveStreamOptions();
             if(s.LiveTuning)await SafeSend(new Packet("streamOptions",StreamOptions:streamOptions));
             if(session!=s)return;
-            int presentPosted=0;
+            nint presentationWindow=Handle;
             slot.FrameAvailable=()=>{
-                if(presentationSuspended||Interlocked.Exchange(ref presentPosted,1)!=0)return;
-                try{
-                    BeginInvoke((Action)(()=>{
-                        Interlocked.Exchange(ref presentPosted,0);
-                        if(session==s&&ReferenceEquals(latestDesktop,slot)&&!presentationSuspended)
-                            PresentLatestDesktop();
-                    }));
-                }catch(InvalidOperationException){Interlocked.Exchange(ref presentPosted,0);}
+                if(s.Token.IsCancellationRequested||presentationSuspended||Interlocked.Exchange(ref presentationPosted,1)!=0)return;
+                if(!PostPresentation(presentationWindow,PresentFrameMessage,0,0))Interlocked.Exchange(ref presentationPosted,0);
             };
             try { await Task.Run(()=>DesktopViewerStream.RunAsync(s,slot,text=>ReceiveClipboardAsync(s,text),monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitors(monitors);},s.Token),audio)); }
             finally { if(ReferenceEquals(viewerAudio,audio))viewerAudio=null;slot.Dispose(); }
