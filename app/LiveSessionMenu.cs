@@ -15,12 +15,26 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     LiveStreamOptions options=new();
     bool canWindows,canFfmpeg,can444,canAudio,synchronizingVolume;
     int hardware;
+    Rectangle menuArea;
+    internal static readonly LiveStreamOptions FastProfile=new(Chroma:420,Height:720,Fps:30,BitrateKbps:1600,Adaptive:true,Audio:false);
 
     internal LiveSessionMenu(Action<LiveStreamOptions> optionChanged,Action<int> volumeChanged)
     {
         this.optionChanged=optionChanged;
         this.volumeChanged=volumeChanged;
         Theme.StyleMenu(this);
+        Opening+=(_,_)=>{
+            var source=SourceControl;
+            menuArea=source==null?Screen.FromPoint(Cursor.Position).WorkingArea:
+                Screen.FromControl((Control?)source.FindForm()??source).WorkingArea;
+        };
+        Opened+=(_,_)=>KeepOnSessionScreen(this);
+        var fast=new ToolStripMenuItem("Γρήγορη σύνδεση (720p)"){
+            ToolTipText="720p · 30 FPS · 1,6 Mbps · αυτόματος encoder · χωρίς ήχο"
+        };
+        fast.Click+=(_,_)=>SelectOptions(FastProfile);
+        Items.Add(fast);
+        Items.Add(new ToolStripSeparator());
         if(!SystemInformation.HighContrast){
             volume.BackColor=Theme.Card;
             metrics.BackColor=Theme.Field;
@@ -95,10 +109,31 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         AutoSize=false,Size=control.Size,Margin=new Padding(8,3,8,3)
     };
 
+    internal static Point ClampMenuLocation(Rectangle bounds,Rectangle area)=>new(
+        Math.Clamp(bounds.X,area.Left,Math.Max(area.Left,area.Right-bounds.Width)),
+        Math.Clamp(bounds.Y,area.Top,Math.Max(area.Top,area.Bottom-bounds.Height)));
+
+    void KeepOnSessionScreen(ToolStripDropDown menu)
+    {
+        if(menuArea.IsEmpty)return;
+        var point=ClampMenuLocation(menu.Bounds,menuArea);
+        if(menu.Location!=point)menu.Location=point;
+    }
+
     ToolStripMenuItem AddSubmenu(string label)
     {
         var item=new ToolStripMenuItem(label);
         Theme.StyleMenu(item.DropDown);
+        item.DropDownOpening+=(_,_)=>{
+            if(menuArea.IsEmpty)return;
+            var owner=item.Owner;
+            if(owner==null)return;
+            var anchor=owner.RectangleToScreen(item.Bounds);
+            int width=Math.Max(item.DropDown.Width,item.DropDown.GetPreferredSize(Size.Empty).Width);
+            int right=menuArea.Right-anchor.Right,left=anchor.Left-menuArea.Left;
+            item.DropDownDirection=right>=width||right>=left?ToolStripDropDownDirection.Right:ToolStripDropDownDirection.Left;
+        };
+        item.DropDownOpened+=(_,_)=>KeepOnSessionScreen(item.DropDown);
         Items.Add(item);
         return item;
     }

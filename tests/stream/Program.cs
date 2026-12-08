@@ -502,6 +502,8 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
         Group(group).ShowDropDown();
         Application.DoEvents();
         Check(Group(group).DropDown.Visible,"stream choices open as a native submenu");
+        Check(Screen.FromControl(form).WorkingArea.Contains(Group(group).DropDown.Bounds),
+            "stream submenu remains inside the session display");
         Choice(group,label).PerformClick();
         Application.DoEvents();
     }
@@ -532,8 +534,16 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     Pick("Κωδικοποιητής H.264","NVIDIA NVENC");
     Check(optionEvents.Count==7&&optionEvents[^1].Encoder==(int)H264Backend.Nvenc&&optionEvents[^1].Chroma==0
         &&!Choice("Χρώμα","4:4:4").Enabled,"hardware selection applies immediately and switches to compatible chroma");
+    Group("Γρήγορη σύνδεση (720p)").PerformClick();
+    Check(optionEvents.Count==8&&optionEvents[^1]==LiveSessionMenu.FastProfile&&
+        optionEvents[^1] is {Encoder:0,Chroma:420,Height:720,Fps:30,BitrateKbps:1600,Adaptive:true,Audio:false}&&
+        Choice("Ανάλυση","720p").Checked&&Choice("Χρώμα","4:2:0").Checked,
+        "fast profile applies all low-latency settings together");
     streamMenu.Close();
 }
+Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rectangle(0,0,1920,1040))==new Point(1620,840)&&
+    LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
+    "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
 foreach(int width in new[]{780,460,740}){
     form.ClientSize=new Size(width,530);
