@@ -63,6 +63,19 @@ internal sealed class ClipboardBridge : IDisposable
         catch(ArgumentException){pendingRemote=null;return true;}
     }
 
+    internal bool TryApplyRemoteImage(Bitmap image)
+    {
+        if(closed||session.Token.IsCancellationRequested)return false;
+        try{
+            var data=new DataObject();
+            data.SetImage(image);
+            Clipboard.SetDataObject(data,copy:true,retryTimes:1,retryDelay:0);
+            sequence=GetClipboardSequenceNumber();
+            pendingRemote=null;
+            return true;
+        }catch(ExternalException){return false;}
+    }
+
     internal async Task FlushAsync()
     {
         if(closed||session.Token.IsCancellationRequested)return;

@@ -203,9 +203,20 @@ internal sealed partial class RemoteForm : Form
         };
         screen.KeyDown += (_,e) => {
             if(!CanControl)return;
-            e.Handled=true; QueueKeyboard("keyDown",e.KeyValue,e.Control&&e.KeyCode==Keys.V);
+            e.Handled=true;
+            if(e.KeyCode==Keys.V&&(clipboardImageKeyDown||
+                (e.Modifiers==Keys.Control&&TryStartClipboardImagePaste()))){
+                clipboardImageKeyDown=true;
+                return;
+            }
+            QueueKeyboard("keyDown",e.KeyValue,e.Control&&e.KeyCode==Keys.V);
         };
         screen.KeyUp += (_,e) => {
+            if(e.KeyCode==Keys.V&&clipboardImageKeyDown){
+                clipboardImageKeyDown=false;
+                e.Handled=true;
+                return;
+            }
             if(e.KeyCode==Keys.F10&&monitorShortcutDown){
                 monitorShortcutDown=false;
                 e.Handled=true;
@@ -213,7 +224,10 @@ internal sealed partial class RemoteForm : Form
             }
             if(CanControl){e.Handled=true;QueueKeyboard("keyUp",e.KeyValue,false);}
         };
-        screen.LostFocus += (_,_) => { if(CanControl) QueueKeyboard("release",0,false); };
+        screen.LostFocus += (_,_) => {
+            CancelClipboardImagePaste();
+            if(CanControl)QueueKeyboard("release",0,false);
+        };
         FormClosing += (_,e) => {
             if(updateCancel!=null){closeAfterCancel=true;e.Cancel=true;updateCancel.Cancel();return;}
             if(startupCodecCancel!=null&&(exitRequested||e.CloseReason!=CloseReason.UserClosing)){

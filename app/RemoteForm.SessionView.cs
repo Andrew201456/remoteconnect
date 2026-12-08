@@ -21,6 +21,7 @@ internal sealed partial class RemoteForm
     async Task SelectMonitorAsync(int index)
     {
         if(!CanControl||session is not {MultiMonitor:true} active||index<0||index>=remoteMonitors.Length||index==requestedMonitor)return;
+        CancelClipboardImagePaste();
         requestedMonitor=index;requestedMonitorEpoch++;
         int epoch=requestedMonitorEpoch;
         latestMove=null;displayedCursor=-1;screen.Cursor=Cursors.Default;RefreshMonitorMenu();
@@ -51,6 +52,7 @@ internal sealed partial class RemoteForm
         bool tracksDesktop=session?.DesktopStatus==true;
         var pending=slot.Take(out var desktop);
         if(tracksDesktop&&desktop.Epoch>0&&desktop.Epoch!=shownDesktopStateEpoch){
+            CancelClipboardImagePaste();
             shownDesktopStateEpoch=desktop.Epoch;
             lastReceivedAt=lastStatsAt=Environment.TickCount64;
             receivedFrames=lastImageBytes=0;

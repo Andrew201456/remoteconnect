@@ -204,6 +204,61 @@ Task.Run(async ()=>{
     Check((await second.ReadAsync(timeout.Token))!.SequenceEqual(record),"WebRTC data channel delivers a multi-part record in order");
     await second.SendAsync(record.AsMemory(0,200),timeout.Token);
     Check((await first.ReadAsync(timeout.Token))!.SequenceEqual(record.Take(200)),"WebRTC data channel delivers return input records");
+
+    // Send enough PNG data to cross a receive window on the real encrypted WebRTC path.
+    using var bitmap=new Bitmap(640,480,PixelFormat.Format24bppRgb);
+    var bitmapData=bitmap.LockBits(new Rectangle(0,0,bitmap.Width,bitmap.Height),ImageLockMode.WriteOnly,bitmap.PixelFormat);
+    try {
+        var noise=new byte[bitmapData.Stride*bitmap.Height];
+        new Random(23).NextBytes(noise);
+        System.Runtime.InteropServices.Marshal.Copy(noise,0,bitmapData.Scan0,noise.Length);
+    } finally { bitmap.UnlockBits(bitmapData); }
+    byte[] screenshot=ClipboardImageCodec.Encode(bitmap);
+    Check(screenshot.Length>ClipboardImagePart.DirectChunk*ClipboardImagePart.Window,"screenshot covers multiple receipt windows");
+    const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+    using var source=new Session("clipboard-loopback",false){Authenticated=true};
+    using var target=new Session("clipboard-loopback",true){Authenticated=true,ClipboardImages=true};
+    foreach(var (side,transport,send,read) in new[]{(source,first,aKey,bKey),(target,second,bKey,aKey)}){
+        typeof(Session).GetField("rtcTransport",ports)!.SetValue(side,transport);
+        typeof(Session).GetField("sendKey",ports)!.SetValue(side,(byte[])send.Clone());
+        typeof(Session).GetField("receiveKey",ports)!.SetValue(side,(byte[])read.Clone());
+    }
+    Check(!await source.SendClipboardImageAsync(screenshot,1,0,timeout.Token),"legacy peer cannot receive image packets");
+    source.ClipboardImages=true;
+    var assemble=Task.Run(async ()=>{
+        using var receiver=new ClipboardImageReceiver();
+        while(true){
+            var message=await target.ReceiveAsync(timeout.Token);
+            var part=ClipboardImagePart.Read(target.OpenPayload(message!.Value.Data),direct:true);
+            var png=receiver.Add(part);
+            if(png!=null){
+                using var decoded=ClipboardImageCodec.Decode(png);
+                Check(png.SequenceEqual(screenshot)&&decoded?.Size==bitmap.Size&&part.DesktopEpoch==1&&part.MonitorEpoch==0,
+                    "encrypted screenshot arrives intact, associated with its desktop and monitor");
+            }
+            if(part.WantsReceipt)
+                await target.SendAsync(new Packet("clipboardImageAck",ClipboardImageResult:new ClipboardImageReceipt(part.Id,part.End)));
+            if(png!=null)return;
+        }
+    },timeout.Token);
+    var receiveReceipts=Task.Run(async ()=>{
+        int count=0;
+        while(true){
+            var message=await source.ReceiveAsync(timeout.Token);
+            var packet=source.Open(message!.Value.Data);
+            Check(packet.Type=="clipboardImageAck"&&packet.ClipboardImageResult!=null,"clipboard receipt uses the encrypted return channel");
+            var receipt=packet.ClipboardImageResult!;
+            count++;
+            source.AcknowledgeClipboardImage(receipt);
+            if(receipt.ReceivedBytes==screenshot.Length){
+                Check(count>1,"each screenshot window gets backpressure over WebRTC");
+                return;
+            }
+        }
+    },timeout.Token);
+    var uploaded=source.SendClipboardImageAsync(screenshot,1,0,timeout.Token);
+    await Task.WhenAll(uploaded,assemble,receiveReceipts);
+    Check(await uploaded,"clipboard image sender completes after the final receipt");
 }).GetAwaiter().GetResult();
 
 
@@ -544,6 +599,32 @@ using(var clip=new ClipboardWire()){
     Check(result==sample,"clipboard Unicode round trip");
     Check(!ClipboardWire.Split(new string('x',ClipboardWire.MaxBytes+1)).Any(),"clipboard size cap");
     Check(ClipboardWire.Split("abc").Single()[1]==3,"single clipboard packet");
+}
+using(var sampleImage=new Bitmap(48,24)){
+    sampleImage.SetPixel(2,7,Color.FromArgb(255,217,54,149));
+    var png=ClipboardImageCodec.Encode(sampleImage);
+    using var decoded=ClipboardImageCodec.Decode(png);
+    Check(decoded?.Size==sampleImage.Size&&decoded.GetPixel(2,7)==sampleImage.GetPixel(2,7),"clipboard PNG preserves screenshot pixels");
+    var oversized=(byte[])png.Clone();
+    System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(oversized.AsSpan(16),int.MaxValue);
+    Check(ClipboardImageCodec.Decode(oversized)==null,"clipboard image limits dimensions before decoding");
+    Check(ClipboardImageCodec.Decode([1,2,3])==null,"clipboard decoder rejects non-PNG payloads");
+}
+using(var receiver=new ClipboardImageReceiver()){
+    int size=ClipboardImagePart.RelayChunk;
+    var screenshot=new byte[size*2+10];
+    new Random(42).NextBytes(screenshot);
+    ClipboardImagePart Chunk(int id,int offset,int count,bool receipt){
+        var record=ClipboardImagePart.Pack(screenshot,id,offset,count,3,2,receipt);
+        Check(record.Length+36<=4096,"clipboard image passes the existing Cloudflare viewer size cap");
+        return ClipboardImagePart.Read(record,direct:false);
+    }
+    Check(receiver.Add(Chunk(1,0,size,false))==null,"unfinished clipboard images cannot be applied");
+    try{receiver.Add(Chunk(1,2*size,10,true));throw new Exception("accepted missing clipboard chunk");}
+    catch(InvalidDataException){}
+    Check(receiver.Add(Chunk(2,0,size,false))==null&&receiver.Add(Chunk(2,size,size,false))==null,
+        "a new paste replaces an interrupted image transfer");
+    Check(receiver.Add(Chunk(2,2*size,10,true))!.SequenceEqual(screenshot),"relay-sized clipboard image packets reassemble exactly");
 }
 
 var dir=Directory.CreateTempSubdirectory();

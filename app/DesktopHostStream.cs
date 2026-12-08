@@ -4,7 +4,8 @@ using System.Net.WebSockets;
 internal static class DesktopHostStream
 {
     // All capture, encoding, socket I/O and ACK bookkeeping happen on background threads.
-    internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Task> input,Func<string,Task> clipboard,Func<bool,Task> audioStatus)
+    internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Task> input,
+        Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,Func<bool,Task> audioStatus)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
@@ -20,9 +21,10 @@ internal static class DesktopHostStream
             long lastLog=Environment.TickCount64;
             TimingSamples acknowledgments=default;
             using var clip=new ClipboardWire();
+            using var images=new ClipboardImageReceiver();
             // Clipboard/OLE may stall the STA. Never gate input or frame ACKs on it.
             using var clipboardUpdates=new LatestViewerClipboard(clipboard,token);
-            Task? inputEcho=null;
+            Task? inputEcho=null, imagePaste=null;
             long lastEcho=0;
             bool requestedVideoRestart=false;
             while(!token.IsCancellationRequested){
@@ -34,6 +36,20 @@ internal static class DesktopHostStream
                 if(payload[0]==ClipboardWire.Marker){
                     if(!s.ClipboardText)throw new InvalidDataException();
                     var text=clip.Add(payload);if(text!=null)clipboardUpdates.Post(text);
+                    continue;
+                }
+                if(payload[0]==ClipboardImagePart.Marker){
+                    if(!s.ClipboardImages)throw new InvalidDataException("Clipboard images were not negotiated.");
+                    var part=ClipboardImagePart.Read(payload,s.IsDirect);
+                    var png=images.Add(part);
+                    if(png==null){
+                        if(part.WantsReceipt)await ReplyToImage(part.Id,part.End).ConfigureAwait(false);
+                    }else if(imagePaste is {IsCompleted:false}){
+                        await ReplyToImage(part.Id,-1).ConfigureAwait(false);
+                    }else{
+                        // Decoding and clipboard access must not delay input or frame ACKs.
+                        imagePaste=DecodeAndPaste(part,png);
+                    }
                     continue;
                 }
                 var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(payload)??throw new InvalidDataException();
@@ -91,6 +107,32 @@ internal static class DesktopHostStream
                 }
             }
         }
+
+        Task ReplyToImage(int id,int bytes) =>
+            s.SendAsync(new Packet("clipboardImageAck",ClipboardImageResult:new ClipboardImageReceipt(id,bytes)));
+
+        async Task DecodeAndPaste(ClipboardImagePart part,byte[] png)
+        {
+            bool CurrentDesktop() => !token.IsCancellationRequested &&
+                desktopGate.AllowsInput(part.DesktopEpoch,s.DesktopStatus) &&
+                (!s.MultiMonitor||part.MonitorEpoch==Volatile.Read(ref selection).Epoch);
+            bool pasted=false;
+            try{
+                if(CurrentDesktop()){
+                    using var image=await Task.Run(()=>ClipboardImageCodec.Decode(png),token).ConfigureAwait(false);
+                    if(image!=null&&CurrentDesktop())
+                        pasted=await pasteImage(image,CurrentDesktop).ConfigureAwait(false);
+                }
+            }catch(Exception ex){
+                if(token.IsCancellationRequested)return;
+                StreamTrace.Write($"Clipboard image paste failed: {ex.GetType().Name}");
+            }
+            if(!token.IsCancellationRequested){
+                try{await ReplyToImage(part.Id,pasted?png.Length:-1).ConfigureAwait(false);}
+                catch(Exception){/* The session reader handles connection loss. */}
+            }
+        }
+
         async Task Send()
         {
             using var video=new MfDesktopCapture();

@@ -166,7 +166,7 @@ internal sealed partial class RemoteForm
                         viewerVideoAvailable=viewerAvc444Available||await windowsDecoder;
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
-                            Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,
+                            Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,ClipboardImages:true,
                             MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:true,SystemActions:true,RtcTransport:true,DirtyTiles:viewerAvc444Available));
                     }
                 }
@@ -213,6 +213,7 @@ internal sealed partial class RemoteForm
                 s.LiveTuning=s.StreamV4&&p.LiveTuning;
                 s.DirtyTiles=s.LiveTuning&&p.DirtyTiles;
                 s.DesktopStatus=s.StreamV4&&p.DesktopStatus;
+                s.ClipboardImages=s.ClipboardText&&s.DesktopStatus&&p.ClipboardImages;
                 s.LanCapable=s.StreamV4&&p.LanTransport;
                 s.RtcCapable=s.StreamV4&&p.RtcTransport;
                 s.SystemActions=s.StreamV4&&p.SystemActions;
@@ -230,7 +231,7 @@ internal sealed partial class RemoteForm
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
@@ -264,7 +265,9 @@ internal sealed partial class RemoteForm
                                     DesktopAvailabilityCheck.Read()==DesktopAvailability.Interactive)ApplyInput(packet,display);
                             }
                             return Task.CompletedTask;
-                        },text=>ReceiveClipboardAsync(s,text),active=>SetAudioNoticeAsync(s,active)));
+                        },text=>ReceiveClipboardAsync(s,text),
+                            (bitmap,current)=>ReceiveClipboardImageAsync(s,bitmap,current),
+                            active=>SetAudioNoticeAsync(s,active)));
                         return;
                     }
                 }
@@ -329,6 +332,7 @@ internal sealed partial class RemoteForm
     {
         var s = session; session = null; accepted = false; listening=false;
         systemActionsMenu.Close();
+        CancelClipboardImagePaste();
         timer.Stop(); clipboardTimer.Stop(); clipboardBridge?.Dispose(); clipboardBridge=null;
         streamMenu.Close();streamMenu.SetDiagnostics(null);
         viewerAudio?.SetEnabled(false);viewerAudio=null;
