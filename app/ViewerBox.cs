@@ -14,6 +14,7 @@ internal sealed class ViewerBox : Control
     // is involved on each frame; callers own the previously displayed bitmap.
     Image? frame;
     readonly GpuDesktopPresenter gpu=new();
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal string RendererName {get;private set;}="GDI";
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal Image? Image {get=>frame;set{if(ReferenceEquals(frame,value))return;frame=value;if(value==null)gpu.Reset();Invalidate();}}

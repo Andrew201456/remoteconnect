@@ -5,6 +5,8 @@ using Vortice.DCommon;
 using Vortice.Mathematics;
 using Color=System.Drawing.Color;
 using Bitmap=System.Drawing.Bitmap;
+using Rectangle=System.Drawing.Rectangle;
+using Point=System.Drawing.Point;
 
 // UI-thread-owned hardware render target. Upload each new decoded bitmap once;
 // resize and redraw on the GPU. The CPU decoder/upload remains a separate stage.
@@ -25,7 +27,7 @@ internal sealed class GpuDesktopPresenter : IDisposable
             if(target==null||window!=hwnd||clientSize!=client){
                 Reset();
                 factory=D2D1.D2D1CreateFactory<ID2D1Factory>();
-                var format=new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm,AlphaMode.Ignore);
+                var format=new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm,Vortice.DCommon.AlphaMode.Ignore);
                 target=factory.CreateHwndRenderTarget(
                     new RenderTargetProperties(RenderTargetType.Hardware,format,96,96,RenderTargetUsage.None,Vortice.Direct2D1.FeatureLevel.Default),
                     new HwndRenderTargetProperties{Hwnd=hwnd,PixelSize=new SizeI(client.Width,client.Height),PresentOptions=PresentOptions.Immediately});
@@ -34,7 +36,7 @@ internal sealed class GpuDesktopPresenter : IDisposable
             if(texture==null||imageSize!=image.Size){
                 texture?.Dispose();texture=null;uploaded=null;
                 texture=target.CreateBitmap(new SizeI(image.Width,image.Height),new BitmapProperties(
-                    new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm,AlphaMode.Ignore)));
+                    new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm,Vortice.DCommon.AlphaMode.Ignore)));
                 imageSize=image.Size;
             }
             if(!ReferenceEquals(uploaded,image)){
