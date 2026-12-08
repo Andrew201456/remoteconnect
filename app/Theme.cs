@@ -4,11 +4,11 @@ using System.Drawing.Drawing2D;
 
 internal static class Theme
 {
-    internal static readonly Color Night=Color.FromArgb(15,17,21), Card=Color.FromArgb(25,29,36),
-        Device=Color.FromArgb(33,40,47), Field=Color.FromArgb(17,21,27),
+    internal static readonly Color Night=Color.FromArgb(17,19,24), Card=Color.FromArgb(25,29,36),
+        Device=Color.FromArgb(33,38,47), Field=Color.FromArgb(16,19,25),
         Line=Color.FromArgb(55,64,76), Muted=Color.FromArgb(166,177,190),
-        Text=Color.FromArgb(244,247,242), Accent=Color.FromArgb(196,238,167), OnAccent=Color.FromArgb(22,34,19),
-        Button=Color.FromArgb(35,42,48), Selected=Color.FromArgb(57,79,51), Danger=Color.FromArgb(102,45,49),
+        Text=Color.FromArgb(244,247,242), Accent=Color.FromArgb(255,181,114), OnAccent=Color.FromArgb(48,26,12),
+        Button=Color.FromArgb(35,42,48), Selected=Color.FromArgb(82,56,35), Danger=Color.FromArgb(102,45,49),
         Hover=Color.FromArgb(49,62,67), Ready=Color.FromArgb(151,221,176), Error=Color.FromArgb(255,163,153),
         Viewer=Color.FromArgb(11,13,13);
 
@@ -221,7 +221,7 @@ internal sealed class ActionButton : Button
         var fillColor=Quiet?background:BackColor;
         if(!Enabled&&!Quiet)fillColor=Theme.Card;
         else if(Enabled){
-            var highlight=primary?Color.FromArgb(217,243,185):selected?Color.FromArgb(75,95,61):Theme.Hover;
+            var highlight=primary?Color.FromArgb(255,207,156):selected?Color.FromArgb(108,75,47):Theme.Hover;
             fillColor=Blend(fillColor,highlight,hover);
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
         }

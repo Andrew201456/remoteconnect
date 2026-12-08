@@ -23,7 +23,7 @@ internal sealed partial class RemoteForm
             paused=false;UpdateButtons();_=ListenAsync();
         });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Έξοδος FlameSupport",null,(_,_)=>{exitRequested=true;BeginInvoke((Action)Close);});
+        menu.Items.Add("Έξοδος FlameSupport",null,(_,_)=>BeginInvoke((Action)RequestAppExit));
         var tray=new NotifyIcon{Icon=FlameMark.AppIcon,Text="FlameSupport",ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>RestoreApp();appTray=tray;appTrayMenu=menu;
         menu.Opening+=(_,_)=>RefreshTray();

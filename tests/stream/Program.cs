@@ -533,6 +533,11 @@ static void WaitForHover(ActionButton button,float expected)
 
 form.Show();
 Application.DoEvents();
+var initialContent=Children(form).OfType<TableLayoutPanel>().Single(c=>c.Name=="MainContent");
+var initialConnect=Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση");
+var initialButtonBounds=new Rectangle(initialContent.PointToClient(initialConnect.PointToScreen(Point.Empty)),initialConnect.Size);
+Check(initialConnect.Visible&&initialContent.ClientRectangle.Contains(initialButtonBounds)&&!initialContent.AutoScroll&&!initialContent.VerticalScroll.Visible,
+    "default window shows the entire connection button without scrolling");
 if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     var profile=Children(form).OfType<Button>().Single(b=>b.Text=="Αντιγραφή");
     var previousCursor=Cursor.Position;
@@ -614,7 +619,7 @@ Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rec
     LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
     "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
-foreach(int width in new[]{780,460,740}){
+foreach(int width in new[]{780,660,740}){
     form.ClientSize=new Size(width,530);
     // Reproduce layout invalidations from minimize/restore and a large window.
     int originalHeight=Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση").Height;
@@ -636,8 +641,8 @@ foreach(int width in new[]{780,460,740}){
     var workspace=(TableLayoutPanel)connectionForm.Parent!;
     var connectCell=workspace.GetCellPosition(connectionForm);
     var deviceCell=workspace.GetCellPosition(devicePanel);
-    Check(connectCell.Column==deviceCell.Column&&deviceCell.Row==0&&connectCell.Row==1&&workspace.Width<=form.LogicalToDeviceUnits(452),
-        "home uses a compact centered single-column layout");
+    Check(deviceCell.Column==0&&connectCell.Column==1&&deviceCell.Row==connectCell.Row&&workspace.ColumnCount==2,
+        "home uses one unified horizontal workspace");
     Check(controls.OfType<ActionButton>().Single(b=>b.Text=="Αντιγραφή").AccessibleName=="Αντιγραφή του ID μου",
         "copy icon has an accessible name");
     Check(connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="ID υπολογιστή")
@@ -656,6 +661,9 @@ foreach(int width in new[]{780,460,740}){
         Children(settingsPanel).OfType<Button>().Count(i=>i.Name.StartsWith("StreamProfile"))==4,
         "one custom panel replaces native stream setting submenus");
     var connect=controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση");
+    var exit=controls.OfType<Button>().Single(b=>b.Name=="ExitApplication");
+    Check(exit.Visible&&exit.Text=="Έξοδος"&&form.ClientRectangle.Contains(new Rectangle(form.PointToClient(exit.PointToScreen(Point.Empty)),exit.Size)),
+        "full exit is clearly available in the home footer");
     var connectionStatus=controls.OfType<Label>().Single(label=>label.Name=="ConnectionStatus");
     var sessionLayout=(TableLayoutPanel)connectionStatus.Parent!;
     var sessionButtons=sessionLayout.GetControlFromPosition(0,0)!;
@@ -689,7 +697,7 @@ foreach(int width in new[]{780,460,740}){
         &&content.Bottom<=footer.Top&&updateButton.Text=="Έλεγχος για ενημερώσεις",
         "download progress remains fully visible in the compact updater footer");
 
-    if(width==460){
+    if(width==660){
         var connectionBounds=new Rectangle(content.PointToClient(connectionForm.PointToScreen(Point.Empty)),connectionForm.Size);
         Check(content.ClientRectangle.Contains(connectionBounds),"compact connection card remains fully visible during an update");
         if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
@@ -704,7 +712,7 @@ foreach(int width in new[]{780,460,740}){
     form.SetUpdateProgress(null);
     updateButton.Enabled=true;
     Check(!progress.Visible,"updater footer releases its progress row after the download");
-    if((width==780||width==460)&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+    if((width==780||width==660)&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
         inputs.Single(b=>b.ReadOnly).Text="123 456 789";
         foreach(var input in inputs.Where(b=>!b.ReadOnly))input.Enabled=true;
         connect.Enabled=true;
@@ -727,7 +735,7 @@ foreach(int width in new[]{780,460,740}){
             Console.WriteLine((width==780?"UI_WIDE_PREVIEW_PNG ":"UI_COMPACT_PREVIEW_PNG ")+
                 encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
     }
-    if(width==780||width==460){
+    if(width==780||width==660){
         var homeRoot=content.Parent!;
         homeRoot.Hide();
         sessionRoot.Show();
@@ -751,5 +759,15 @@ foreach(int width in new[]{780,460,740}){
         homeRoot.Show();
     }
 
+}
+// Close through the new explicit Exit action rather than hiding to the tray.
+using(var exitForm=new RemoteForm(startServices:false)){
+    exitForm.Show();Application.DoEvents();
+    exitForm.Close();Application.DoEvents();
+    Check(!exitForm.IsDisposed&&!exitForm.Visible,"ordinary window close still hides to tray");
+    exitForm.Show();Application.DoEvents();
+    Children(exitForm).OfType<Button>().Single(b=>b.Name=="ExitApplication").PerformClick();
+    Application.DoEvents();
+    Check(exitForm.IsDisposed,"explicit exit closes and disposes the interactive form");
 }
 }}

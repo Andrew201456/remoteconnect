@@ -11,7 +11,7 @@ internal sealed partial class RemoteForm
 
         var content=new TableLayoutPanel{
             Name="MainContent",Dock=DockStyle.Fill,Padding=HomeInsets,Margin=Padding.Empty,
-            AutoScroll=true,ColumnCount=1,RowCount=2
+            AutoScroll=false,ColumnCount=1,RowCount=2
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -22,12 +22,13 @@ internal sealed partial class RemoteForm
 
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         updates.RowStyles.Add(new RowStyle(SizeType.Absolute,1));
         updates.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         updates.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var footerRule=new Panel{Dock=DockStyle.Fill,BackColor=Theme.Line,Margin=Padding.Empty};
         updates.Controls.Add(footerRule,0,0);
-        updates.SetColumnSpan(footerRule,2);
+        updates.SetColumnSpan(footerRule,3);
         update.Anchor=AnchorStyles.Left;
         update.Margin=new Padding(0,4,0,0);
         updates.Controls.Add(update,0,1);
@@ -35,8 +36,12 @@ internal sealed partial class RemoteForm
         version.Anchor=AnchorStyles.Right;
         version.Margin=new Padding(0,4,0,0);
         updates.Controls.Add(version,1,1);
+        exitButton.Anchor=AnchorStyles.Right;
+        exitButton.Margin=new Padding(12,4,0,0);
+        exitButton.Click+=(_,_)=>RequestAppExit();
+        updates.Controls.Add(exitButton,2,1);
         updates.Controls.Add(updateProgress,0,2);
-        updates.SetColumnSpan(updateProgress,2);
+        updates.SetColumnSpan(updateProgress,3);
         update.Click+=async (_,_)=>await CheckUpdatesAsync();
         root.Controls.Add(updates,0,1);
         return root;
@@ -49,51 +54,43 @@ internal sealed partial class RemoteForm
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.Controls.Add(new FlameMark(),0,0);
-        var name=Theme.Caption("FlameSupport",17,true);
+        var name=Theme.Caption("FlameSupport",19,true);
         name.Margin=Padding.Empty;
         name.Anchor=AnchorStyles.Left;
         heading.Controls.Add(name,1,0);
         settings.Anchor=AnchorStyles.Right;
         settings.Margin=Padding.Empty;
-        settings.Quiet=true;
+        settings.Quiet=false;
         heading.Controls.Add(settings,2,0);
         return heading;
     }
 
     TableLayoutPanel CreateHomeWorkspace()
     {
-        // One centered, compact panel rather than two uneven cards.
-        var centered=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-            ColumnCount=3,RowCount=1,Margin=Padding.Empty,BackColor=Theme.Night};
-        centered.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-        var width=new ColumnStyle(SizeType.Absolute,400);
-        centered.ColumnStyles.Add(width);
-        centered.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-        centered.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var workspace=new Surface(1){Name="HomeWorkspace",RowCount=2,CornerRadius=20,Padding=new Padding(16,12,16,15),
-            Margin=Padding.Empty,BackColor=Theme.Card};
-        workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        // A single, low-profile horizontal workspace. Both halves share one surface;
+        // the connection fields and local status are never stacked behind a scrollbar.
+        var workspace=new Surface(2){Name="HomeWorkspace",RowCount=1,CornerRadius=18,
+            Padding=new Padding(10),Margin=Padding.Empty,BackColor=Theme.Card};
+        workspace.ColumnStyles.Clear();
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,42));
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,58));
         workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var device=CreateDevicePanel();
         var connection=CreateConnectionPanel();
-        device.Padding=new Padding(10,6,10,8);
-        device.Margin=new Padding(0,0,0,5);
-        connection.Padding=new Padding(10,6,10,3);
-        connection.Margin=Padding.Empty;
+        device.Dock=DockStyle.Fill;
+        device.Padding=new Padding(15,18,15,12);
+        device.Margin=new Padding(0,0,6,0);
+        connection.Dock=DockStyle.Fill;
+        connection.Padding=new Padding(16,12,16,10);
+        connection.Margin=new Padding(6,0,0,0);
         foreach(var field in connection.Controls.OfType<Surface>()){
             field.Margin=new Padding(0,0,0,7);
-            field.Padding=new Padding(12,7,12,7);
+            field.Padding=new Padding(12,8,12,8);
         }
         workspace.Controls.Add(device,0,0);
-        workspace.Controls.Add(connection,0,1);
+        workspace.Controls.Add(connection,1,0);
         device.TabIndex=0;connection.TabIndex=1;
-        centered.Controls.Add(workspace,1,0);
-        void Fit(){
-            int next=Math.Min(LogicalToDeviceUnits(450),Math.Max(1,centered.ClientSize.Width));
-            if((int)width.Width!=next)width.Width=next;
-        }
-        centered.SizeChanged+=(_,_)=>Fit();
-        return centered;
+        return workspace;
     }
 
     Surface CreateConnectionPanel()
@@ -103,9 +100,9 @@ internal sealed partial class RemoteForm
         };
         for(int i=0;i<5;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.RowStyles.Add(new RowStyle(SizeType.Absolute,47));
-        var title=Theme.Caption("Σύνδεση σε άλλο PC",14,true);
+        var title=Theme.Caption("Σύνδεση σε άλλο PC",15,true);
         title.Name="ConnectionHeading";
-        title.Margin=new Padding(0,0,0,7);
+        title.Margin=new Padding(0,0,0,9);
         connect.Controls.Add(title,0,0);
         connect.Controls.Add(Theme.Caption("ID υπολογιστή",9,true),0,1);
         targetId.PlaceholderText="123 456 789";
@@ -130,23 +127,23 @@ internal sealed partial class RemoteForm
     {
         var local=new Surface(1){
             Name="DevicePanel",RowCount=4,Padding=new Padding(18,15,18,16),Margin=Padding.Empty,
-            BackColor=Theme.Device,CornerRadius=13
+            BackColor=Theme.Device,CornerRadius=12
         };
         for(int i=0;i<4;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var title=Theme.Caption("Αυτός ο υπολογιστής",10,true);
+        var title=Theme.Caption("Ο υπολογιστής μου",12,true);
         title.Name="DeviceHeading";
-        title.Margin=new Padding(0,0,0,3);
+        title.Margin=new Padding(0,0,0,12);
         local.Controls.Add(title,0,0);
 
         var idRow=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,RowCount=2,Margin=Padding.Empty};
         idRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         idRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var idLabel=Theme.Caption("Το ID μου",9);
+        var idLabel=Theme.Caption("ID συσκευής",9);
         idLabel.Margin=new Padding(0,0,0,1);
         idRow.Controls.Add(idLabel,0,0);
-        ownId.Font=new Font("Consolas",22,FontStyle.Bold);
+        ownId.Font=new Font("Consolas",20,FontStyle.Bold);
         ownId.BackColor=Theme.Device;
-        ownId.ForeColor=Theme.Accent;
+        ownId.ForeColor=Theme.Text;
         ownId.BorderStyle=BorderStyle.None;
         ownId.TabStop=false;
         ownId.Margin=Padding.Empty;
@@ -158,7 +155,7 @@ internal sealed partial class RemoteForm
         idRow.Controls.Add(copy,1,0);
         idRow.SetRowSpan(copy,2);
         local.Controls.Add(idRow,0,1);
-        local.Controls.Add(new Panel{Dock=DockStyle.Top,Height=1,BackColor=Theme.Line,Margin=new Padding(0,5,0,3)},0,2);
+        local.Controls.Add(new Panel{Dock=DockStyle.Top,Height=1,BackColor=Theme.Line,Margin=new Padding(0,11,0,6)},0,2);
 
         var actions=new FlowLayoutPanel{
             Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty

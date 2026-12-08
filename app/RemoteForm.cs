@@ -11,16 +11,17 @@ internal sealed partial class RemoteForm : Form
     readonly ActionButton update=new(){Text=UpdateLabel,AutoSize=true,Quiet=true,ForeColor=Theme.Text};
     readonly TableLayoutPanel updates=new(){
         Name="UpdateFooter",Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty,Padding=new Padding(24,0,24,12),
-        ColumnCount=2,RowCount=3
+        ColumnCount=3,RowCount=3
     };
     readonly Label updateProgress=new(){
         Name="UpdateProgress",AutoSize=true,Visible=false,Anchor=AnchorStyles.Left|AnchorStyles.Right,
         ForeColor=Theme.Text,Margin=new Padding(9,0,0,6),UseMnemonic=false
     };
-    static readonly Padding HomeInsets=new(16,10,16,4);
+    static readonly Padding HomeInsets=new(18,12,18,4);
     CancellationTokenSource? updateCancel,startupCodecCancel;
     bool closeAfterCancel;
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
+    readonly ActionButton exitButton=new(){Name="ExitApplication",Text="Έξοδος",AccessibleName="Πλήρης έξοδος από το FlameSupport",AutoSize=true,ForeColor=Theme.Error};
     readonly ActionButton join=new() { Text = "Σύνδεση", AutoSize = false };
     readonly ActionButton copy=new(){
         Text="Αντιγραφή",AccessibleName="Αντιγραφή του ID μου",Glyph=ButtonGlyph.Copy,
@@ -113,7 +114,7 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        ClientSize=new Size(510,462);MinimumSize=new Size(420,490);
+        ClientSize=new Size(720,375);MinimumSize=SizeFromClientSize(new Size(650,375));
         homeRoot=BuildHomeView();
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
         sessionRoot=BuildSessionView();
@@ -209,6 +210,8 @@ internal sealed partial class RemoteForm : Form
             if(appTray!=null){appTray.Visible=false;appTray.Dispose();appTray=null;}
             appTrayMenu?.Dispose();appTrayMenu=null;activeNoticeItem=trayStatusItem=trayDisconnectItem=trayPauseItem=trayResumeItem=null;identity.Dispose(); };
     }
+    void RequestAppExit(){exitRequested=true;Close();}
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
