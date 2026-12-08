@@ -253,7 +253,7 @@ internal sealed class MfDesktopCapture:IDisposable
         // Vendor rate changes can require a new encoder. Limit adaptive restarts to avoid churn.
         if(hardware&&spec.Bitrate!=requested.Bitrate&&now>=nextBitrateUpdate)changed=true;
         if(changed){
-            Reset();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
+            ResetCodec();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
             encoderBackend=backend;use444=chroma444;
             w=MfVideo.Align(size.Width);h=MfVideo.Align(size.Height);
             if(backend!=H264Backend.Windows)avc=new Avc444Encoder(spec,chroma444,backend);
@@ -268,7 +268,7 @@ internal sealed class MfDesktopCapture:IDisposable
         }
         dxgi.SelectOutput(desktop,now);
         long copyStarted=Stopwatch.GetTimestamp();
-        bool usedDxgi=dxgi.TryCopy(size,target,current!);
+        bool usedDxgi=dxgi.TryCopy(size,target,current!,spec.Tuning==EncoderTuning.Speed);
         if(!usedDxgi){
             // Help a codec that buffers its first sample, even if DXGI has gone idle.
             if(dxgi.IsActive&&produced&&missing==0)return null;
@@ -333,9 +333,14 @@ internal sealed class MfDesktopCapture:IDisposable
 
     internal void Reset()
     {
+        ResetCodec();
+        dxgi.ResetOutput();
+    }
+
+    internal void ResetCodec()
+    {
         encoder?.Dispose();encoder=null;
         avc?.Dispose();avc=null;
-        dxgi.Dispose();
         capture?.Dispose();capture=null;
         current=previous=nv12=output=null;
         produced=canUpdateBitrate=false;

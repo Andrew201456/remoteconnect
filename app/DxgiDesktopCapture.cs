@@ -65,7 +65,7 @@ internal sealed class DxgiDesktopCapture : IDisposable
         return false;
     }
 
-    internal bool TryCopy(Size canvas,Rectangle target,Span<byte> destination)
+    internal bool TryCopy(Size canvas,Rectangle target,Span<byte> destination,bool fastScale=false)
     {
         if(duplication==null||context==null||staging==null)return false;
 
@@ -86,7 +86,7 @@ internal sealed class DxgiDesktopCapture : IDisposable
                     context.CopyResource(staging,texture);
                     var mapped=context.Map(staging,0,MapMode.Read,Vortice.Direct3D11.MapFlags.None);
                     try{
-                        CopyPixels(mapped.DataPointer,checked((int)mapped.RowPitch),source,canvas,target,destination);
+                        CopyPixels(mapped.DataPointer,checked((int)mapped.RowPitch),source,canvas,target,destination,fastScale);
                     }finally{
                         context.Unmap(staging,0);
                     }
@@ -104,7 +104,7 @@ internal sealed class DxgiDesktopCapture : IDisposable
         }
     }
 
-    internal static unsafe void CopyPixels(nint input,int pitch,Size source,Size canvas,Rectangle target,Span<byte> destination)
+    internal static unsafe void CopyPixels(nint input,int pitch,Size source,Size canvas,Rectangle target,Span<byte> destination,bool fastScale=false)
     {
         if(source==target.Size){
             for(int y=0;y<source.Height;y++){
@@ -124,11 +124,18 @@ internal sealed class DxgiDesktopCapture : IDisposable
             using var edges=new ImageAttributes();
             edges.SetWrapMode(WrapMode.TileFlipXY);
             graphics.CompositingMode=CompositingMode.SourceCopy;
-            graphics.InterpolationMode=source.Width>target.Width||source.Height>target.Height
+            graphics.InterpolationMode=!fastScale&&(source.Width>target.Width||source.Height>target.Height)
                 ?InterpolationMode.HighQualityBicubic:InterpolationMode.Bilinear;
             graphics.PixelOffsetMode=PixelOffsetMode.Half;
             graphics.DrawImage(sourceBitmap,target,0,0,source.Width,source.Height,GraphicsUnit.Pixel,edges);
         }
+    }
+
+    internal void ResetOutput()
+    {
+        Dispose();
+        selected=Rectangle.Empty;
+        nextAttempt=0;
     }
 
     public void Dispose()

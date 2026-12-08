@@ -1,7 +1,7 @@
 name: Build FlameSupport Windows installer
 on:
   push:
-    branches: [main, codex/rebuild-session-core]
+    branches: [main, codex/rebuild-session-core, codex/flamesupport-rewrite]
     paths:
       - 'app/**'
       - 'installer/**'

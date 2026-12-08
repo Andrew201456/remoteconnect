@@ -1,0 +1,115 @@
+using System.Runtime.InteropServices;
+
+internal sealed partial class RemoteForm
+{
+    bool TryDesktopInputEpoch(out int epoch)
+    {
+        epoch=0;
+        if(!CanControl)return false;
+        if(session?.DesktopStatus!=true)return true;
+        if(latestDesktop?.Desktop is not {Available:true} desktop||desktop.Epoch!=presentedDesktopEpoch)return false;
+        epoch=desktop.Epoch;
+        return true;
+    }
+
+    void QueueKeyboard(string type,int key,bool flushClipboard)
+    {
+        var active=session;
+        if(active==null||!TryDesktopInputEpoch(out int desktopEpoch))return;
+        int epoch=requestedMonitorEpoch;
+        if(type!="release"&&active.MultiMonitor&&presentedMonitorEpoch!=epoch)return;
+        var previous=keyboardSend;
+        keyboardSend=SendAfterAsync();
+        async Task SendAfterAsync(){
+            try{
+                await previous;
+                if(session!=active||!TryDesktopInputEpoch(out int currentEpoch)||currentEpoch!=desktopEpoch)return;
+                if(flushClipboard && clipboardBridge is { } bridge)await bridge.FlushAsync();
+                if(session==active&&TryDesktopInputEpoch(out currentEpoch)&&currentEpoch==desktopEpoch&&
+                    (type=="release"||!active.MultiMonitor||epoch==requestedMonitorEpoch))
+                    await SafeSend(new Packet(type,Key:key,MonitorEpoch:epoch,DesktopEpoch:desktopEpoch));
+            }catch(OperationCanceledException){}catch{if(session==active)End("Connection lost");}
+        }
+    }
+
+    async Task SafeSend(Packet p)
+    {
+        var s = session;
+        if (s == null) return;
+        try { await s.SendAsync(p); }
+        catch { if (session == s) End("Connection lost"); }
+    }
+
+    async Task Pointer(MouseEventArgs e,string type,int? capturedEpoch=null)
+    {
+        if(!TryDesktopInputEpoch(out int desktopEpoch)||(capturedEpoch.HasValue&&capturedEpoch!=desktopEpoch)||
+            screen.Image==null||(session?.MultiMonitor==true&&presentedMonitorEpoch!=requestedMonitorEpoch))return;
+        var imageRect=ViewerBox.ImageBounds(screen.ClientSize,screen.Image.Size,screen.ViewMode);
+        if(imageRect.IsEmpty)return;
+        var point=ViewerBox.RemotePoint(e.Location,imageRect);
+        int x=point.X,y=point.Y;
+        int button = PointerButton(e.Button);
+        if ((type == "down" || type == "up") && button == 0) return;
+        await SafeSend(new Packet(type, X: x, Y: y, Button: button, Delta: e.Delta,MonitorEpoch:presentedMonitorEpoch,DesktopEpoch:desktopEpoch));
+    }
+
+    void ApplyInput(Packet p,Rectangle? display=null)
+    {
+        if (p.Type == "release") { ReleaseInput(); return; }
+        if (p.Type is "keyDown" or "keyUp")
+        {
+            if (p.Key is < 1 or > 254) return;
+            bool down = p.Type == "keyDown";
+            if (down) heldKeys.Add(p.Key); else heldKeys.Remove(p.Key);
+            Key(p.Key, !down); return;
+        }
+        if (p.Type is not ("move" or "down" or "up" or "wheel")) throw new InvalidDataException();
+        if (p.X is < 0 or > 10000 || p.Y is < 0 or > 10000) return;
+        var target=display??bounds;
+        var point=VirtualDesktop.ToDesktopPoint(new Point(p.X,p.Y),target);
+        var virtualScreen=SystemInformation.VirtualScreen;
+        if(p.Type=="wheel"){
+            RemotePointer.Send(point,virtualScreen,0x0800,Math.Clamp(p.Delta,-1200,1200));
+        }else if((p.Type is "down" or "up")&&p.Button is >=1 and <=5){
+            bool down=p.Type=="down";
+            var action=MouseButtonEvent(p.Button,!down);
+            if(RemotePointer.Send(point,virtualScreen,action.Flag,action.Data)){
+                if(down)heldButtons.Add(p.Button);else heldButtons.Remove(p.Button);
+            }
+        }else if(p.Type=="move"){
+            RemotePointer.Send(point,virtualScreen);
+        }
+    }
+
+    internal static int PointerButton(MouseButtons button) => button switch {
+        MouseButtons.Left => 1, MouseButtons.Right => 2, MouseButtons.Middle => 3,
+        MouseButtons.XButton1 => 4, MouseButtons.XButton2 => 5, _ => 0
+    };
+    internal static (uint Flag,int Data) MouseButtonEvent(int button,bool up) => button switch {
+        1 => (up ? 4u : 2u,0), 2 => (up ? 16u : 8u,0), 3 => (up ? 64u : 32u,0),
+        4 => (up ? 0x0100u : 0x0080u,1), 5 => (up ? 0x0100u : 0x0080u,2),
+        _ => (0u,0)
+    };
+    static void MouseButton(int button, bool up)
+    {
+        var (flag,data)=MouseButtonEvent(button,up);
+        if (flag != 0) mouse_event(flag, 0, 0, data, UIntPtr.Zero);
+    }
+    static void Key(int key, bool up)
+    {
+        uint flags = up ? 2u : 0u;
+        if (key is 33 or 34 or 35 or 36 or 37 or 38 or 39 or 40 or 45 or 46 or 91 or 92 or 163 or 165) flags |= 1;
+        keybd_event((byte)key, 0, flags, UIntPtr.Zero);
+    }
+    void ReleaseInput()
+    {
+        if(heldKeys.Count==0&&heldButtons.Count==0)return;
+        // A later listener tick can finish cleanup if Windows switched desktops during disconnect.
+        if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return;
+        foreach (int k in heldKeys) Key(k, true);
+        foreach (int b in heldButtons) MouseButton(b, true);
+        heldKeys.Clear(); heldButtons.Clear();
+    }
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, int data, UIntPtr extra);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+}

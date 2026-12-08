@@ -17,7 +17,11 @@ internal sealed class LatestDesktopFrame : IDisposable
     internal volatile LiveViewerStats? ViewerStats;
     internal long HostStatsAt,IdleAt;
     internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
-    internal void SetCursor(int kind,int epoch)=>Volatile.Write(ref cursor,new CursorSnapshot(kind,epoch));
+    internal void SetCursor(int kind,int epoch)
+    {
+        Volatile.Write(ref cursor,new CursorSnapshot(kind,epoch));
+        FrameAvailable?.Invoke();
+    }
     internal void SetDesktop(DesktopControlState next)
     {
         lock (gate) {

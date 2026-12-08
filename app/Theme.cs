@@ -4,13 +4,13 @@ using System.Drawing.Drawing2D;
 
 internal static class Theme
 {
-    internal static readonly Color Night=Color.FromArgb(15,21,30), Card=Color.FromArgb(24,33,45),
-        Device=Color.FromArgb(32,45,59), Field=Color.FromArgb(15,23,34),
-        Line=Color.FromArgb(57,73,91), Muted=Color.FromArgb(175,189,205),
-        Text=Color.FromArgb(244,247,251), Accent=Color.FromArgb(255,169,112), OnAccent=Color.FromArgb(38,21,13),
-        Button=Color.FromArgb(32,40,52), Selected=Color.FromArgb(69,50,42), Danger=Color.FromArgb(109,46,49),
-        Hover=Color.FromArgb(52,65,84), Ready=Color.FromArgb(132,219,179), Error=Color.FromArgb(255,163,153),
-        Viewer=Color.FromArgb(10,12,16);
+    internal static readonly Color Night=Color.FromArgb(20,23,24), Card=Color.FromArgb(26,30,31),
+        Device=Color.FromArgb(31,39,36), Field=Color.FromArgb(15,19,19),
+        Line=Color.FromArgb(61,74,68), Muted=Color.FromArgb(168,185,176),
+        Text=Color.FromArgb(244,247,242), Accent=Color.FromArgb(192,225,157), OnAccent=Color.FromArgb(26,39,19),
+        Button=Color.FromArgb(32,39,37), Selected=Color.FromArgb(61,77,52), Danger=Color.FromArgb(102,45,49),
+        Hover=Color.FromArgb(53,66,59), Ready=Color.FromArgb(151,221,176), Error=Color.FromArgb(255,163,153),
+        Viewer=Color.FromArgb(11,13,13);
 
     internal static GraphicsPath Round(Rectangle r,int radius)
     {
@@ -221,7 +221,7 @@ internal sealed class ActionButton : Button
         var fillColor=Quiet?background:BackColor;
         if(!Enabled&&!Quiet)fillColor=Theme.Card;
         else if(Enabled){
-            var highlight=primary?Color.FromArgb(255,194,150):selected?Color.FromArgb(99,67,52):Theme.Hover;
+            var highlight=primary?Color.FromArgb(217,243,185):selected?Color.FromArgb(75,95,61):Theme.Hover;
             fillColor=Blend(fillColor,highlight,hover);
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
         }

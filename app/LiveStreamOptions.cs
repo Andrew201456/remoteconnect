@@ -12,13 +12,12 @@ internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0
     {
         var requested=(H264Backend)Encoder;
         if(H264Backends.Has(hardware,requested))return (requested,false);
-        if(!windows&&!ffmpeg){
-            foreach(var backend in H264Backends.Hardware)
-                if(H264Backends.Has(hardware,backend))return (backend,false);
-        }
-        bool use444=ffmpeg&&can444&&requested!=H264Backend.Windows&&Chroma!=420;
-        bool useFfmpeg=ffmpeg&&(use444||requested==H264Backend.X264||!windows);
-        return (useFfmpeg?H264Backend.X264:H264Backend.Windows,use444);
+        if(requested==H264Backend.Windows&&windows)return (H264Backend.Windows,false);
+        if(ffmpeg&&can444&&Chroma==444&&requested!=H264Backend.Windows)return (H264Backend.X264,true);
+        if(requested==H264Backend.X264&&ffmpeg)return (H264Backend.X264,false);
+        foreach(var backend in H264Backends.Hardware)
+            if(H264Backends.Has(hardware,backend))return (backend,false);
+        return (windows||!ffmpeg?H264Backend.Windows:H264Backend.X264,false);
     }
 
     internal VideoSpec SelectVideo(int mode,int adaptive,long delay,Size source,bool ffmpeg,bool limitedTo30)

@@ -201,6 +201,19 @@ Check(requestedOptions.SelectEncoder(true,true,true)==(H264Backend.X264,true)
     &&(requestedOptions with {Encoder=1}).SelectEncoder(true,true,true)==(H264Backend.Windows,false)
     &&requestedOptions.SelectEncoder(true,false,false)==(H264Backend.Windows,false),
     "live codec selection switches FFmpeg 444, FFmpeg 420 and Windows 420 within the negotiated capabilities");
+var automaticEncoder=new LiveStreamOptions();
+int nvenc=1<<(int)H264Backend.Nvenc,quickSync=1<<(int)H264Backend.QuickSync;
+Check(automaticEncoder.SelectEncoder(true,true,true,nvenc)==(H264Backend.Nvenc,false)&&
+    automaticEncoder.SelectEncoder(true,true,true)==(H264Backend.Windows,false)&&
+    automaticEncoder.SelectEncoder(false,true,true)==(H264Backend.X264,false),
+    "automatic H264 prefers verified GPU and falls back to Windows or x264 in 4:2:0");
+Check((automaticEncoder with {Chroma=444}).SelectEncoder(true,true,true,nvenc)==(H264Backend.X264,true),
+    "4:4:4 is an explicit H264 choice");
+var encoderPolicy=new SessionEncoders(true,true,true,nvenc|quickSync);
+Check(encoderPolicy.TryReject(H264Backend.Nvenc)&&encoderPolicy.Select(automaticEncoder)==(H264Backend.QuickSync,false)&&
+    encoderPolicy.TryReject(H264Backend.QuickSync)&&encoderPolicy.Select(automaticEncoder)==(H264Backend.Windows,false)&&
+    encoderPolicy.TryReject(H264Backend.Windows)&&encoderPolicy.Select(automaticEncoder)==(H264Backend.X264,false)&&
+    !encoderPolicy.TryReject(H264Backend.X264),"session stops retrying broken encoders and retains the last encoder");
 foreach(var backend in H264Backends.Hardware){
     var hardwareOptions=requestedOptions with {Encoder=(int)backend};
     Check(hardwareOptions.Normalize().Encoder==(int)backend&&
@@ -545,7 +558,7 @@ foreach(int width in new[]{780,460,740}){
     var connectCell=workspace.GetCellPosition(connectionForm);
     var deviceCell=workspace.GetCellPosition(devicePanel);
     Check(width>=700
-        ?connectCell.Column==0&&deviceCell.Column==1&&connectCell.Row==deviceCell.Row
+        ?deviceCell.Column==0&&connectCell.Column==1&&connectCell.Row==deviceCell.Row
         :connectCell.Column==deviceCell.Column&&deviceCell.Row==0&&connectCell.Row==1,
         "home workspace reflows between side-by-side panels and a compact stack");
     Check(controls.OfType<ActionButton>().Single(b=>b.Text=="Αντιγραφή").AccessibleName=="Αντιγραφή του ID μου",
@@ -556,13 +569,12 @@ foreach(int width in new[]{780,460,740}){
     Check(controls.OfType<Button>().Single(b=>b.Name=="ProfileButton").AccessibleName=="Ποιότητα εικόνας",
         "profile menu retains an accessible name");
     var sessionToolbar=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionToolbar");
-    var sessionHeading=(TableLayoutPanel)sessionToolbar.GetControlFromPosition(0,0)!;
-    var sessionActions=(FlowLayoutPanel)sessionToolbar.GetControlFromPosition(0,1)!;
-    Check(sessionHeading.GetControlFromPosition(2,0)?.Name=="SessionDisconnect",
-        "session disconnect stays at the end of the session heading");
-    Check(new[]{"MonitorDropdown","ViewDropdown","SessionQualityDropdown","LiveStreamOptionsButton"}.All(name=>
-        sessionActions.Controls.OfType<Button>().Any(b=>b.Name==name&&!string.IsNullOrEmpty(b.AccessibleName))),
-        "session actions expose named monitor, view, profile and stream dropdowns");
+    var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
+    var desktopOptions=(Button)sessionToolbar.GetControlFromPosition(2,0)!;
+    Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(4,0)?.Name=="SessionDisconnect",
+        "session uses one toolbar row with a fixed disconnect position");
+    Check(desktopOptions.Name=="DesktopOptions"&&desktopOptions.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Count()==4&&
+        sessionToolbar.GetControlFromPosition(3,0)?.Name=="LiveStreamOptionsButton","compact session keeps view and stream controls");
     var connect=controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση");
     var connectionStatus=controls.OfType<Label>().Single(label=>label.Name=="ConnectionStatus");
     var sessionLayout=(TableLayoutPanel)connectionStatus.Parent!;
@@ -635,5 +647,29 @@ foreach(int width in new[]{780,460,740}){
             Console.WriteLine((width==780?"UI_WIDE_PREVIEW_PNG ":"UI_COMPACT_PREVIEW_PNG ")+
                 encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
     }
+    if(width==780||width==460){
+        var homeRoot=content.Parent!;
+        homeRoot.Hide();
+        sessionRoot.Show();
+        sessionRoot.PerformLayout();
+        sessionToolbar.PerformLayout();
+        Application.DoEvents();
+        var viewport=sessionRoot.GetControlFromPosition(0,1)!;
+        Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(46)&&viewport.Top==sessionToolbar.Bottom&&
+            viewport.Height>form.ClientSize.Height*0.8&&
+            sessionToolbar.ClientRectangle.Contains(sessionToolbar.GetControlFromPosition(4,0)!.Bounds),
+            "connected layout gives the remaining space to the viewport at wide and compact widths");
+        if(width==780&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+            form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
+            using var buffer=new MemoryStream();
+            preview.Save(buffer,ImageFormat.Png);
+            string encoded=Convert.ToBase64String(buffer.ToArray());
+            for(int i=0;i<encoded.Length;i+=1_000)
+                Console.WriteLine("UI_SESSION_PREVIEW_PNG "+encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
+        }
+        sessionRoot.Hide();
+        homeRoot.Show();
+    }
+
 }
 }}

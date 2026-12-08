@@ -70,6 +70,7 @@ internal static class DesktopHostStream
         async Task Send()
         {
             using var video=new MfDesktopCapture();
+            var encoders=new SessionEncoders(s.WindowsEncoder,s.FfmpegEncoder,s.Avc444,s.HardwareEncoders);
             using var audio=s.LiveAudio?new RemoteAudioCapture():null;
             var userVideo=new LiveStreamOptions();
             var activeVideo=userVideo;
@@ -150,7 +151,7 @@ internal static class DesktopHostStream
                 }
                 var videoOnly=requested.Audio?requested with {Audio=false}:requested;
                 if(videoOnly!=userVideo){
-                    if(activeVideo.BitrateKbps!=videoOnly.BitrateKbps||activeVideo.Adaptive!=videoOnly.Adaptive)video.Reset();
+                    if(activeVideo.BitrateKbps!=videoOnly.BitrateKbps||activeVideo.Adaptive!=videoOnly.Adaptive)video.ResetCodec();
                     userVideo=activeVideo=videoOnly;
                     restored=false;videoAt60=true;
                 }
@@ -179,12 +180,12 @@ internal static class DesktopHostStream
                     if(restart==2){activeVideo=new LiveStreamOptions();restored=true;}
                     StreamTrace.Write(restart==2?"H264 viewer requested default settings":"H264 host retry at 30 FPS requested by viewer");
                     videoAt60=false;
-                    video.Reset();
+                    video.ResetCodec();
                 }
                 var current=Volatile.Read(ref selection);
                 Rectangle desktop=displays[current.Index];
                 var (backend,chroma444)=s.LiveTuning
-                    ?activeVideo.SelectEncoder(s.WindowsEncoder,s.FfmpegEncoder,s.Avc444,s.HardwareEncoders)
+                    ?encoders.Select(activeVideo)
                     :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
                 var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.Delay,desktop.Size,backend==H264Backend.X264,!videoAt60);
                 int fps=activeVideo.Adaptive?pacer.TargetFps(videoSpec.Fps,now,flow.Delay,cost):videoSpec.Fps;
@@ -210,13 +211,19 @@ internal static class DesktopHostStream
                 }catch(Exception ex) when(videoSpec.Fps>VideoWire.RetryFps){
                     StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
                     videoAt60=false;
-                    video.Reset();
+                    video.ResetCodec();
                     continue;
-                }catch(Exception ex) when(s.LiveTuning&&!restored&&activeVideo!=new LiveStreamOptions()){
+                }catch(Exception ex) when(s.LiveTuning&&encoders.TryReject(backend)){
+                    StreamTrace.Write($"H264 fallback from {backend}: {ex.GetType().Name} {ex.Message}");
+                    activeVideo=activeVideo with {Encoder=0,Chroma=420};
+                    restored=true;videoAt60=false;
+                    video.ResetCodec();
+                    continue;
+                }catch(Exception ex) when(s.LiveTuning&&activeVideo!=new LiveStreamOptions()){
                     StreamTrace.Write("H264 test settings failed: "+ex.GetType().Name+" "+ex.Message);
                     activeVideo=new LiveStreamOptions();
                     restored=true;videoAt60=false;
-                    video.Reset();
+                    video.ResetCodec();
                     continue;
                 }catch(Exception ex){
                     StreamTrace.Write("H264 capture failed: "+ex.GetType().Name+" "+ex.Message);

@@ -32,7 +32,7 @@ H.264 batches travel in authenticated parts when necessary. The viewer acknowled
 
 ### Live session tuning
 
-Open the **Stream settings** dropdown in the remote toolbar or press **F9**. Each selection applies immediately. You can compare the Windows and FFmpeg H.264 encoders, 4:2:0 and 4:4:4, resolution caps, frame rates and bitrate without reconnecting. Profiles still supply the defaults. NVIDIA NVENC, Intel Quick Sync and AMD AMF can be selected in H.264 4:2:0 after the host verifies real encoder output. H.264 4:4:4 uses FFmpeg/x264. The adaptive option can reduce pacing and bitrate under load. Keep both computers updated for live controls.
+Open **Ροή** in the session toolbar or press **F9**. The **Προβολή** menu contains the monitor, image size, quality profile and full-screen controls. Each selection applies immediately. You can compare the Windows and FFmpeg H.264 encoders, 4:2:0 and 4:4:4, resolution caps, frame rates and bitrate without reconnecting. Profiles still supply the defaults. NVIDIA NVENC, Intel Quick Sync and AMD AMF can be selected in H.264 4:2:0 after the host verifies real encoder output. Automatic encoding prefers a hardware encoder that passed the host probe, then Windows Media Foundation or x264 in H.264 4:2:0. H.264 4:4:4 is available manually through FFmpeg/x264. The adaptive option can reduce pacing and bitrate under load. Keep both computers updated for live controls.
 
 Diagnostics distinguish capture, encoding, socket send, frame acknowledgment turnaround, viewer decoding and drawing. The acknowledgment timing includes both network directions and viewer processing. Desktop changes determine actual frame rate, so an idle screen can send fewer frames than the target.
 
@@ -40,7 +40,7 @@ System audio is off at the start of each session. To enable it, first allow syst
 
 ### AVC 4:4:4 add-on
 
-At first launch FlameSupport automatically downloads (about 87 MiB), verifies and installs the FFmpeg add-on for the current Windows user. The app reuses it on later launches. If the download fails, use **Settings → Install H.264 encoder** to retry. With an add-on on only one PC the session can use H.264 4:2:0. With the add-on on both PCs the viewer shows `H.264 4:4:4` and the stream targets up to 30 FPS.
+At first launch FlameSupport automatically downloads (about 87 MiB), verifies and installs the FFmpeg add-on for the current Windows user. The app reuses it on later launches. If the download fails, use **Settings → Install H.264 encoder** to retry. With an add-on on only one PC the session can use H.264 4:2:0. With the add-on on both PCs you can choose `H.264 4:4:4`. Its default x264 frame rate is 30 FPS.
 
 [FFmpeg 8.0 x64 shared build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2025-12-31-14-28/ffmpeg-n8.0.1-34-gbfa334de42-win64-gpl-shared-8.0.zip)
 

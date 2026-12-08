@@ -1,0 +1,349 @@
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using Microsoft.Win32;
+
+internal sealed partial class RemoteForm
+{
+    void InitializeAppTray()
+    {
+        if(appTray!=null||closing)return;
+        var menu=new ContextMenuStrip();
+        Theme.StyleMenu(menu);
+        trayStatusItem=menu.Items.Add("FlameSupport");trayStatusItem.Enabled=false;
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Άνοιγμα FlameSupport",null,(_,_)=>RestoreApp());
+        activeNoticeItem=menu.Items.Add("Εμφάνιση ενεργής σύνδεσης",null,(_,_)=>RestoreAccessNotice());
+        trayDisconnectItem=menu.Items.Add("Αποσύνδεση τώρα",null,(_,_)=>{
+            if(session!=null&&!listening)End("Η σύνδεση τερματίστηκε.");
+        });
+        trayPauseItem=menu.Items.Add("Παύση εισερχόμενης πρόσβασης",null,(_,_)=>{
+            paused=true;if(session is {Host:true})End("Η πρόσβαση διακόπηκε.");UpdateButtons();
+        });
+        trayResumeItem=menu.Items.Add("Ενεργοποίηση πρόσβασης",null,(_,_)=>{
+            paused=false;UpdateButtons();_=ListenAsync();
+        });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Έξοδος FlameSupport",null,(_,_)=>{exitRequested=true;BeginInvoke((Action)Close);});
+        var tray=new NotifyIcon{Icon=FlameMark.AppIcon,Text="FlameSupport",ContextMenuStrip=menu,Visible=true};
+        tray.DoubleClick+=(_,_)=>RestoreApp();appTray=tray;appTrayMenu=menu;
+        menu.Opening+=(_,_)=>RefreshTray();
+        RefreshTray();
+    }
+    internal static string TrayState(bool incoming,bool outgoing,bool paused,bool configured,bool listening)=>
+        incoming?"Ενεργή εισερχόμενη σύνδεση":outgoing?"Ενεργή εξερχόμενη σύνδεση":
+        paused?"Πρόσβαση σε παύση":!configured?"Πρόσβαση απενεργοποιημένη":
+        listening?"Διαθέσιμο για σύνδεση":"Αναμονή σύνδεσης στον server";
+
+    void RefreshTray()
+    {
+        if(appTray==null||closing)return;
+        bool incoming=accepted&&session is {Host:true};
+        bool outgoing=CanControl;
+        string state=TrayState(incoming,outgoing,paused,Configured,listening&&session?.Socket.State==WebSocketState.Open);
+        if(trayStatusItem!=null)trayStatusItem.Text=state;
+        if(activeNoticeItem!=null)activeNoticeItem.Available=incoming;
+        if(trayDisconnectItem!=null)trayDisconnectItem.Available=session!=null&&!listening;
+        if(trayPauseItem!=null)trayPauseItem.Available=Configured&&!paused;
+        if(trayResumeItem!=null)trayResumeItem.Available=Configured&&paused;
+        var icon=incoming?SystemIcons.Shield:FlameMark.AppIcon;
+        if(!ReferenceEquals(appTray.Icon,icon))appTray.Icon=icon;
+        string tip="FlameSupport — "+state;
+        if(appTray.Text!=tip)appTray.Text=tip;
+    }
+    internal void RestoreFromTray()=>RestoreApp();
+    void RestoreApp(){if(closing||IsDisposed)return;Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
+    void RestoreAccessNotice(){if(accepted&&session is {Host:true}&&accessNotice is {IsDisposed:false} notice){notice.WindowState=FormWindowState.Normal;notice.Activate();}}
+
+    bool CanControl => session is { Host:false, Authenticated:true } && accepted;
+    bool Configured => localPassword.Length is >=12 and <=256;
+    void LoadSettings()
+    {
+        try{allowSystemAudio=Registry.GetValue(RegistryPath,"AllowSystemAudio",0) is 1;}catch{}
+        try {
+            var stored=Registry.GetValue(RegistryPath,"PrivateSettingsV3",null) as byte[];
+            if(stored==null||stored.Length==0)return;
+            var bytes=ProtectedData.Unprotect(stored,null,DataProtectionScope.CurrentUser);
+            try {
+                var value=System.Text.Json.JsonSerializer.Deserialize<AccessSettings>(bytes);
+                if(value==null||!AccessSettings.TryRead(value,out var peers))throw new InvalidDataException();
+                allowedPeers=peers;localPassword=value.Password;
+                if(peers.Count==1)targetId.Text=DeviceDirectory.Format(peers.Keys.First());
+            }finally{CryptographicOperations.ZeroMemory(bytes);}
+        }catch{allowedPeers.Clear();localPassword="";status.Text="Οι τοπικές ρυθμίσεις χρειάζονται επαναφορά.";}
+    }
+    void SaveSettings(Dictionary<string,string> peers,string password)
+    {
+        // Preserve the legacy first pinned peer so a downgrade stays restricted.
+        var first=peers.FirstOrDefault();
+        var value=new AccessSettings(first.Key??"",first.Value??"",password,peers);
+        var bytes=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value);
+        try{Registry.SetValue(RegistryPath,"PrivateSettingsV3",ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser),RegistryValueKind.Binary);}
+        finally{CryptographicOperations.ZeroMemory(bytes);}
+        allowedPeers=new Dictionary<string,string>(peers,StringComparer.Ordinal);localPassword=password;
+    }
+    string OnlineStatus()=>allowedPeers.Count==0?"Online":allowedPeers.Count==1
+        ?"Online • Μόνο "+DeviceDirectory.Format(allowedPeers.Keys.First()):$"Online • {allowedPeers.Count} επιτρεπόμενα ID";
+    void UpdateButtons()
+    {
+        bool idle=!busy&&(session==null||listening);
+        bool registered=directory.Id!=null;
+        retry.Visible=!registered&&!busy; retry.Enabled=idle;
+        copy.Enabled=registered;
+        settings.Enabled=idle&&startupCodecCancel==null;
+        updates.Visible=!accepted;
+        update.Enabled=idle&&startupCodecCancel==null;
+        join.Enabled=registered&&idle&&startupCodecCancel==null;
+        targetId.Enabled=remotePassword.Enabled=idle;
+        profileButton.Enabled=idle;
+        stop.Visible=session!=null&&!listening;
+        sessionProfile.Enabled=CanControl&&session?.StreamV2==true;
+        streamOptionsButton.Enabled=CanControl;
+        resume.Visible=paused&&Configured&&session==null&&!busy;
+        RefreshTray();
+    }
+    async Task RegisterAsync()
+    {
+        if(busy||closing||directory.Id!=null)return;
+        busy=true; UpdateButtons();
+        try {
+            status.Text="Σύνδεση στον server…";
+            bool registered=await directory.RegisterAsync();
+            if(closing||IsDisposed)return;
+            if(!registered) { status.Text="Αποτυχία εγγραφής. Πάτα Επανάληψη."; return; }
+            ownId.Text=DeviceDirectory.Format(directory.Id!);
+            status.Text=Configured?"Online":"Online • Όρισε πρόσβαση στις Ρυθμίσεις.";
+        } catch(Exception ex) { if(!closing&&!IsDisposed)status.Text="Αδυναμία σύνδεσης: "+ex.Message; }
+        finally { busy=false; if(!closing&&!IsDisposed)UpdateButtons(); }
+        _=ListenAsync();
+    }
+    internal void SetUpdateProgress(string? text)
+    {
+        updateProgress.Text=text??string.Empty;
+        updateProgress.Visible=text!=null;
+    }
+
+    internal async Task PrepareCodecOnStartupAsync()
+    {
+        bool alreadyInstalled=AvcAddon.IsInstalled;
+        using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        startupCodecCancel=cancel;
+        UpdateButtons();
+        SetUpdateProgress("Προετοιμασία H.264…");
+        var progress=new Progress<int>(value=>{
+            if(ReferenceEquals(startupCodecCancel,cancel)&&!closing&&!IsDisposed)
+                SetUpdateProgress(value<100?$"Λήψη H.264 · {value}%":"Εγκατάσταση H.264…");
+        });
+        bool completed=false;
+        try{
+            if(!alreadyInstalled){
+                await AvcAddon.InstallAsync(((IProgress<int>)progress).Report,cancel.Token);
+                StreamTrace.Write("H264 add-on installed at startup");
+            }
+            completed=AvcAddon.IsInstalled;
+            await Avc444.PrepareAsync(cancel.Token);
+        }catch(Exception ex){
+            StreamTrace.Write("H264 startup preparation failed: "+ex.GetType().Name+" "+ex.Message);
+        }finally{
+            startupCodecCancel=null;
+            if(!closing&&!IsDisposed){
+                if(closeAfterCancel){exitRequested=true;Close();}
+                else{
+                    SetUpdateProgress(completed?null:"Η λήψη H.264 απέτυχε. Δοκίμασε από τις Ρυθμίσεις.");
+                    UpdateButtons();
+                    _=ListenAsync();
+                }
+            }
+        }
+    }
+
+    async Task CheckUpdatesAsync()
+    {
+        if(busy||closing||startupCodecCancel!=null||(session!=null&&!listening))return;
+        using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
+        updateCancel=cancel;
+        busy=true;
+        if(listening)End("Προσωρινή παύση πρόσβασης");
+        UpdateButtons();
+        bool restart=false;
+        try{
+            SetUpdateProgress("Έλεγχος για νέα έκδοση…");
+            // Fail open on an unavailable release service rather than block normal startup.
+            using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
+            check.CancelAfter(TimeSpan.FromSeconds(10));
+            var release=await Updater.CheckAsync(check.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            if(release==null){
+                if(!closeAfterCancel)MessageBox.Show(this,"Έχεις την τελευταία έκδοση.","FlameSupport",
+                    MessageBoxButtons.OK,MessageBoxIcon.Information);
+            }else if(!closeAfterCancel && MessageBox.Show(this,Updater.ConfirmationText(release.Version),
+                "FlameSupport — Ενημέρωση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2)==DialogResult.Yes){
+                cancel.Token.ThrowIfCancellationRequested();
+                restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token);
+            }
+        }catch(Exception ex){
+            StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);
+            if(!closeAfterCancel)MessageBox.Show(this,"Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,
+                "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }finally{
+            updateCancel=null;busy=false;SetUpdateProgress(null);UpdateButtons();
+        }
+        if(restart||closeAfterCancel){exitRequested=true;Close();return;}
+        if(!Configured||paused)status.Text=directory.Id==null?"Εκτός σύνδεσης":"Online • Εισερχόμενη πρόσβαση κλειστή";
+        _=ListenAsync();
+    }
+
+    void OpenSettings()
+    {
+        if(busy||startupCodecCancel!=null||(session!=null&&!listening))return;
+        busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
+        try{
+            using var form=new Form{Text="FlameSupport — Ρυθμίσεις",ClientSize=new Size(490,590),
+                StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
+                MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Theme.Text};
+            form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
+            var box=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(22),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
+            var pass=new TextBox{Width=420,Text=localPassword,UseSystemPasswordChar=true,MaxLength=256,PlaceholderText="Κωδικός (12+ χαρακτήρες)"};
+            var show=new CheckBox{Text="Εμφάνιση κωδικού",AutoSize=true};
+            show.CheckedChanged+=(_,_)=>pass.UseSystemPasswordChar=!show.Checked;
+            var any=new CheckBox{Text="Να επιτρέπεται οποιοδήποτε ID με τον σωστό κωδικό",AutoSize=true,Checked=allowedPeers.Count==0};
+            var ids=new TextBox{Multiline=true,ScrollBars=ScrollBars.Vertical,Width=420,Height=110,MaxLength=1024,BackColor=Theme.Field,ForeColor=Color.White,
+                Text=string.Join(Environment.NewLine,allowedPeers.Keys.Select(DeviceDirectory.Format)),Enabled=!any.Checked};
+            any.CheckedChanged+=(_,_)=>ids.Enabled=!any.Checked;
+            var hint=new Label{Text="Ένα ID ανά γραμμή. Έως 16 υπολογιστές.",AutoSize=true,ForeColor=Theme.Muted};
+            var save=new ActionButton{Text="Αποθήκευση",AutoSize=true,BackColor=Theme.Accent};
+            var remove=new ActionButton{Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Theme.Danger};
+            box.Controls.Add(Theme.Caption("Πρόσβαση σε αυτό το PC",17,true));
+            box.Controls.Add(Theme.Caption("Κωδικός πρόσβασης",10,true));
+            var field=Theme.Input(pass,"Κωδικός πρόσβασης");field.Dock=DockStyle.None;field.AutoSize=false;field.Size=new Size(420,49);
+            box.Controls.Add(field);box.Controls.Add(show);
+            box.Controls.Add(Theme.Caption("Επιτρεπόμενα ID",12,true));box.Controls.Add(any);
+            var idField=Theme.Input(ids,"Επιτρεπόμενα ID");idField.Dock=DockStyle.None;idField.AutoSize=false;idField.Size=new Size(420,122);
+            box.Controls.Add(idField);box.Controls.Add(hint);
+            var codec=new ActionButton{Text=AvcAddon.IsInstalled?"Κωδικοποιητής H.264 εγκατεστημένος":"Εγκατάσταση κωδικοποιητή H.264",
+                AutoSize=true,Enabled=!AvcAddon.IsInstalled};
+            var audioAllowed=new CheckBox{Text="Να επιτρέπεται η μετάδοση ήχου συστήματος",AutoSize=true,Checked=allowSystemAudio};
+            audioAllowed.CheckedChanged+=(_,_)=>{
+                if(audioAllowed.Checked==allowSystemAudio)return;
+                try{
+                    Registry.SetValue(RegistryPath,"AllowSystemAudio",audioAllowed.Checked?1:0,RegistryValueKind.DWord);
+                    allowSystemAudio=audioAllowed.Checked;
+                }catch(Exception ex){
+                    audioAllowed.Checked=allowSystemAudio;
+                    MessageBox.Show(form,"Η ρύθμιση ήχου δεν αποθηκεύτηκε. "+ex.Message);
+                }
+            };
+            box.Controls.Add(save);box.Controls.Add(remove);box.Controls.Add(audioAllowed);box.Controls.Add(codec);
+            form.Controls.Add(box);form.AcceptButton=save;
+            bool saving=false;
+            CancellationTokenSource? codecDownload=null;
+            form.FormClosing+=(_,e)=>{
+                if(saving)e.Cancel=true;
+                codecDownload?.Cancel();
+            };
+            codec.Click+=async (_,_)=>{
+                if(saving)return;
+                if(MessageBox.Show(form,"Λήψη του πρόσθετου FFmpeg για H.264 (περίπου 87 MB) από το GitHub;","Κωδικοποιητής H.264",
+                    MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(4));
+                codecDownload=cancel;saving=true;box.Enabled=false;
+                var progress=new Progress<int>(value=>{
+                    if(!form.IsDisposed&&ReferenceEquals(codecDownload,cancel))
+                        codec.Text=value<100?$"Λήψη κωδικοποιητή H.264 · {value}%":"Εγκατάσταση κωδικοποιητή H.264…";
+                });
+                try{
+                    await AvcAddon.InstallAsync(((IProgress<int>)progress).Report,cancel.Token);
+                    SetUpdateProgress(null);
+                    if(!Avc444.NeedsRestart)Avc444.WarmUp();
+                    MessageBox.Show(form,Avc444.NeedsRestart
+                        ?"Το πρόσθετο εγκαταστάθηκε. Βγες από το FlameSupport από το εικονίδιο δίπλα στο ρολόι και άνοιξέ το ξανά."
+                        :"Ο κωδικοποιητής εγκαταστάθηκε. Κλείσε τις Ρυθμίσεις και δοκίμασε ξανά τη σύνδεση.",
+                        "Κωδικοποιητής H.264",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                }catch(OperationCanceledException)when(cancel.IsCancellationRequested){
+                    codec.Text="Εγκατάσταση κωδικοποιητή H.264";
+                }catch(Exception ex){
+                    StreamTrace.Write("H264 add-on install failed: "+ex.GetType().Name+" "+ex.Message);
+                    MessageBox.Show(form,"Η εγκατάσταση του H.264 δεν ολοκληρώθηκε. "+ex.Message,
+                        "Κωδικοποιητής H.264",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                }finally{
+                    codecDownload=null;saving=false;box.Enabled=true;
+                    codec.Enabled=!AvcAddon.IsInstalled;
+                    codec.Text=codec.Enabled?"Εγκατάσταση κωδικοποιητή H.264":"Κωδικοποιητής H.264 εγκατεστημένος";
+                }
+            };
+            save.Click+=async (_,_)=>{
+                if(saving)return;
+                string password=pass.Text;
+                if(password.Trim().Length<12){MessageBox.Show(form,"Χρειάζονται τουλάχιστον 12 χαρακτήρες.");return;}
+                string[] selected;
+                try{selected=any.Checked?[]:AccessSettings.ParseIds(ids.Text,directory.Id);}
+                catch(ArgumentException ex){MessageBox.Show(form,ex.Message);return;}
+                if(MessageBox.Show(form,any.Checked
+                    ?"Οποιοδήποτε ID με τον σωστό κωδικό θα έχει πρόσβαση χωρίς νέα αποδοχή. Συνέχεια;"
+                    :$"Μόνο τα {selected.Length} επιλεγμένα ID με τον σωστό κωδικό θα έχουν πρόσβαση. Συνέχεια;",
+                    "Πρόσβαση με κωδικό",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                saving=true;box.Enabled=false;save.Text="Έλεγχος ID…";
+                try{
+                    var peers=new Dictionary<string,string>(StringComparer.Ordinal);
+                    // Resolve and pin every new peer. Existing trusted keys are not silently changed.
+                    foreach(var id in selected){
+                        if(allowedPeers.TryGetValue(id,out var key))peers.Add(id,key);
+                        else peers.Add(id,await directory.LookupAsync(id));
+                    }
+                    SaveSettings(peers,password);paused=false;saving=false;form.Close();
+                }catch(Exception ex){MessageBox.Show(form,"Δεν αποθηκεύτηκαν οι αλλαγές. "+ex.Message);}
+                finally{saving=false;if(!form.IsDisposed){box.Enabled=true;save.Text="Αποθήκευση";}}
+            };
+            remove.Click+=(_,_)=>{
+                try{
+                    Registry.SetValue(RegistryPath,"PrivateSettingsV3",Array.Empty<byte>(),RegistryValueKind.Binary);
+                    allowedPeers.Clear();localPassword="";paused=true;form.Close();
+                }catch(Exception ex){MessageBox.Show(form,ex.Message);}
+            };
+            form.ShowDialog(this);
+        }finally{busy=false;UpdateButtons();}
+        status.Text=Configured?(paused?"Πρόσβαση σε παύση":OnlineStatus()):"Εισερχόμενη πρόσβαση κλειστή";
+        _=ListenAsync();
+    }
+    void ShowAccessNotice()
+    {
+        if(!accepted||session is not {Host:true} active)return;
+        HideAccessNotice();
+        var notice = new AccessNoticeForm {
+            Text = "FlameSupport • Ενεργή πρόσβαση", FormBorderStyle = FormBorderStyle.FixedSingle,
+            ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
+            Icon=SystemIcons.Shield,
+            BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,100),
+            Font = new Font("Segoe UI",10,FontStyle.Bold)
+        };
+        var label = new Label { Text = "Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: " + DeviceDirectory.Format(active.PeerId!),
+            Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
+        var disconnect = new Button { Text = "Διακοπή πρόσβασης", Dock = DockStyle.Bottom, Height = 38,
+            BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };
+        disconnect.Click += (_,_) => { if(session==active&&accessNotice==notice){paused=true;End("Η πρόσβαση διακόπηκε.");} };
+        notice.FormClosing += (_,e) => { if (accessNotice == notice && !closing) { e.Cancel = true; notice.WindowState=FormWindowState.Minimized; } };
+        accessNoticeText=label;
+        notice.Controls.Add(label); notice.Controls.Add(disconnect);
+        var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromControl(this).WorkingArea;
+        notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
+        accessNotice = notice;
+        // A live window and tray status are tied to the session. Windows toast
+        // notifications may persist in notification history after disconnect.
+        // Do not generate one for transient session state.
+        notice.Show();notice.WindowState=FormWindowState.Minimized;
+        RefreshTray();
+    }
+    Task SetAudioNoticeAsync(Session active,bool on)=>InvokeAsync(()=>{
+        if(session!=active||!accepted||accessNotice is not {IsDisposed:false} notice||accessNoticeText==null)return;
+        accessNoticeText.Text="Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: "+DeviceDirectory.Format(active.PeerId!) +
+            (on?" · Μετάδοση ήχου":"");
+        if(on)notice.WindowState=FormWindowState.Normal;
+    },active.Token);
+
+    void HideAccessNotice()
+    {
+        var notice=accessNotice;accessNotice=null;accessNoticeText=null;
+        if(notice!=null&&!notice.IsDisposed){notice.Close();notice.Dispose();}
+        RefreshTray();
+    }
+}
