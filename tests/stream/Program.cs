@@ -143,13 +143,14 @@ unsafe{
 }
 var speed=VideoSpec.Select(1,1,0);
 var balanced=VideoSpec.Select(2,1,0,fullHd);
-Check(speed==new VideoSpec(1280,720,60,2_800_000,EncoderTuning.Speed),"H264 Speed profile and 60 FPS cap");
-Check(balanced==new VideoSpec(1600,900,60,4_800_000,EncoderTuning.Balanced),
+Check(speed==new VideoSpec(1280,720,60,2_000_000,EncoderTuning.Speed),"H264 Speed profile and 60 FPS cap");
+Check(balanced==new VideoSpec(1600,900,60,3_200_000,EncoderTuning.Balanced),
     "H264 Balanced uses fast encoder tuning and a moderate bitrate");
-Check(videoDetail==new VideoSpec(1920,1080,30,8_000_000),"H264 Detail keeps the Full HD bitrate");
-Check(VideoSpec.Select(1,1,450).Bitrate==1_500_000
-    &&VideoSpec.Select(2,1,250).Bitrate==3_600_000&&VideoSpec.Select(2,1,450).Bitrate==2_400_000
-    &&VideoSpec.Select(3,1,450).Bitrate==4_000_000,"H264 bitrate tiers");
+Check(videoDetail==new VideoSpec(1920,1080,30,5_200_000),"H264 Detail keeps Full HD with a lower bitrate");
+Check(VideoSpec.Select(1,1,450).Bitrate==1_000_000
+    &&VideoSpec.Select(2,1,139).Bitrate==3_200_000&&VideoSpec.Select(2,1,140).Bitrate==2_720_000
+    &&VideoSpec.Select(2,1,250).Bitrate==2_080_000&&VideoSpec.Select(2,1,450).Bitrate==1_600_000
+    &&VideoSpec.Select(3,1,450).Bitrate==2_600_000,"H264 bitrate steps down early as acknowledgments slow");
 var autoLow=VideoSpec.Select(0,0,0);
 var autoHigh=VideoSpec.Select(0,2,0);
 Check(autoLow.Bitrate<autoHigh.Bitrate&&(autoLow with {Bitrate=autoHigh.Bitrate})==autoHigh,

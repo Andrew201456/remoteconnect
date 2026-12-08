@@ -17,9 +17,9 @@ The main build workflow tests and publishes version 1.0.RUN_NUMBER. Keep the wor
 ## Picture quality
 Update both PCs for live quality control. Choose before connecting or during a session. F8 opens the same menu in fullscreen. The viewer remembers the selection locally.
 
-- **Speed** uses a 1280×720 canvas.
-- **Balanced** uses up to 1600×900, with fast H.264 encoding and a bitrate target of 4.8 Mbps that drops when frame acknowledgments slow down.
-- **Detail** uses up to 1920×1080 with a higher bitrate target.
+- **Speed** uses a 1280×720 canvas and targets 2 Mbps.
+- **Balanced** uses up to 1600×900, with fast H.264 encoding and a bitrate target of 3.2 Mbps that drops when frame acknowledgments slow down.
+- **Detail** uses up to 1920×1080 and targets 5.2 Mbps at Full HD.
 - **Automatic** uses the Balanced resolution limit and adjusts compression according to acknowledgment delay and capture cost.
 
 Speed, Balanced and Automatic target up to 60 FPS on modern streams and fall back to 30 FPS when capture takes longer or frame acknowledgments slow down. Detail targets up to 30 FPS. All profiles preserve the source aspect ratio. Balanced, Detail and Automatic use a smaller canvas for smaller displays. Screen sharing requires a working H.264 encoder on the host and a working H.264 decoder on the viewer.

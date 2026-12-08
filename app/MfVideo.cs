@@ -14,12 +14,17 @@ internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitra
     {
         int level=mode==0?adaptive+1:mode;
         var canvas=VirtualDesktop.ForMode(mode,source);
-        int target=mode==3&&canvas.Height>VirtualDesktop.Height?8_000_000:
-            level switch {1=>2_800_000,2=>4_800_000,_=>6_000_000};
-        int bitrate=delay>=400?target/2:delay>=220?target*3/4:target;
+        int target=mode==3&&canvas.Height>VirtualDesktop.Height?5_200_000:
+            level switch {1=>2_000_000,2=>3_200_000,_=>4_200_000};
+        int bitrate=delay switch {
+            >=400=>target/2,
+            >=220=>target*65/100,
+            >=140=>target*85/100,
+            _=>target
+        };
         // Auto adjusts bitrate without changing encoder tuning on every tier change.
         var tuning=mode switch {1=>EncoderTuning.Speed,3=>EncoderTuning.Default,_=>EncoderTuning.Balanced};
-        return new VideoSpec(canvas.Width,canvas.Height,CapturePacer.MaxFps(mode),Math.Max(1_500_000,bitrate),tuning);
+        return new VideoSpec(canvas.Width,canvas.Height,CapturePacer.MaxFps(mode),bitrate,tuning);
     }
 }
 
