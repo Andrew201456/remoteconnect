@@ -177,14 +177,15 @@ internal static class MfVideo
         }
     }
 
-    internal static bool Probe(VideoSpec spec,bool roundtrip=true)
+    internal static bool Probe(VideoSpec spec,bool roundtrip=true,bool ffmpegDecoder=false)
     {
         var size=new Size(spec.Width,spec.Height);
         int width=Align(size.Width),height=Align(size.Height);
         try{
             using var encoder=new RealtimeMfEncoder((uint)width,(uint)height,(uint)spec.Fps,(uint)spec.Bitrate,spec.Tuning);
             encoder.Start();
-            using var decoder=roundtrip?new MfVideoDecoder():null;
+            using var decoder=roundtrip&&!ffmpegDecoder?new MfVideoDecoder():null;
+            using var avc=roundtrip&&ffmpegDecoder?new Avc444Decoder(chroma444:false):null;
             byte[] raw=new byte[width*height*3/2],output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
             Array.Fill(raw,(byte)128);
             raw.AsSpan(0,width*height).Fill(192);
@@ -195,11 +196,12 @@ internal static class MfVideo
                 }
                 for(int n=0;n<4&&encoder.ProcessOutput(ref output,out uint count);n++){
                     if(count<5)continue;
-                    if(decoder==null){
+                    if(decoder==null&&avc==null){
                         StreamTrace.Write($"H264 encoder ready {size.Width}x{size.Height}");
                         return true;
                     }
-                    using var image=decoder.Decode(VideoWire.Pack(output.AsSpan(0,(int)count).ToArray(),size,1));
+                    var packet=VideoWire.Pack(output.AsSpan(0,(int)count).ToArray(),size,1);
+                    using var image=avc!=null?avc.Decode(packet):decoder!.Decode(packet);
                     if(image!=null&&image.Size==size&&image.GetPixel(size.Width/2,size.Height/2).R>160){
                         StreamTrace.Write($"H264 local codec roundtrip OK {size.Width}x{size.Height} at {spec.Fps} FPS");
                         return true;

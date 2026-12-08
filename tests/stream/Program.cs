@@ -215,6 +215,8 @@ if(Environment.GetEnvironmentVariable("FLAMESUPPORT_TEST_AVC444")=="1"){
         windowsDecoded|=windowsImage?.Size==balancedSize;
     }
     Check(ffmpegDecoded&&windowsDecoded,"host-only add-on produces H264 4:2:0 for a Windows viewer");
+    Check(Task.Run(()=>MfVideo.Probe(spec,ffmpegDecoder:true)).GetAwaiter().GetResult(),
+        "viewer-only add-on decodes a padded Windows H264 frame");
     for(int i=0;i<8;i++){
         var coded=encoder.Encode(pixels);
         using var image=decoder.Decode(VideoWire.Pack(coded,balancedSize,1));

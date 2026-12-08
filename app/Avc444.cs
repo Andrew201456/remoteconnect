@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Drawing.Imaging;
 using FFmpeg.AutoGen;
 
@@ -63,7 +64,7 @@ internal static unsafe class Avc444
 
 internal sealed unsafe class Avc444Encoder : IDisposable
 {
-    readonly Size size;
+    readonly Size size,codedSize;
     AVCodecContext* codec;
     AVFrame* rgb;
     AVFrame* yuv;
@@ -74,6 +75,8 @@ internal sealed unsafe class Avc444Encoder : IDisposable
     internal Avc444Encoder(VideoSpec spec,bool chroma444=true)
     {
         size=new Size(spec.Width,spec.Height);
+        // Keep the full macroblock surface for the Windows NV12 decoder.
+        codedSize=chroma444?size:new Size(MfVideo.Align(size.Width),MfVideo.Align(size.Height));
         Avc444.RequireLibrary();
         var encoder=ffmpeg.avcodec_find_encoder_by_name("libx264");
         if(encoder==null)throw new IOException("libx264 is unavailable.");
@@ -83,7 +86,7 @@ internal sealed unsafe class Avc444Encoder : IDisposable
             conversion=ffmpeg.sws_alloc_context();
             if(codec==null||rgb==null||yuv==null||packet==null||conversion==null)
                 throw new OutOfMemoryException();
-            codec->width=size.Width;codec->height=size.Height;
+            codec->width=codedSize.Width;codec->height=codedSize.Height;
             codec->pix_fmt=chroma444?AVPixelFormat.AV_PIX_FMT_YUV444P:AVPixelFormat.AV_PIX_FMT_YUV420P;
             codec->time_base=new AVRational{num=1,den=spec.Fps};
             codec->framerate=new AVRational{num=spec.Fps,den=1};
@@ -94,8 +97,8 @@ internal sealed unsafe class Avc444Encoder : IDisposable
             Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"profile",chroma444?"high444":"baseline",0),"profile");
             Avc444.Check(ffmpeg.av_opt_set(codec->priv_data,"x264-params","repeat-headers=1:scenecut=0",0),"access-unit settings");
             Avc444.Check(ffmpeg.avcodec_open2(codec,encoder,null),"encoder initialization");
-            Avc444.Allocate(rgb,size,AVPixelFormat.AV_PIX_FMT_BGRA);
-            Avc444.Allocate(yuv,size,codec->pix_fmt);
+            Avc444.Allocate(rgb,codedSize,AVPixelFormat.AV_PIX_FMT_BGRA);
+            Avc444.Allocate(yuv,codedSize,codec->pix_fmt);
         }catch{Dispose();throw;}
     }
 
@@ -113,8 +116,12 @@ internal sealed unsafe class Avc444Encoder : IDisposable
         if(pixels.Length!=rowBytes*size.Height)throw new InvalidDataException("Invalid capture size.");
         Avc444.Check(ffmpeg.av_frame_make_writable(rgb),"RGB input");
         Avc444.Check(ffmpeg.av_frame_make_writable(yuv),"YUV input");
-        for(int y=0;y<size.Height;y++)
-            pixels.Slice(y*rowBytes,rowBytes).CopyTo(new Span<byte>(rgb->data[0]+y*rgb->linesize[0],rowBytes));
+        for(int y=0;y<codedSize.Height;y++){
+            var source=pixels.Slice(Math.Min(y,size.Height-1)*rowBytes,rowBytes);
+            var dest=new Span<uint>(rgb->data[0]+y*rgb->linesize[0],codedSize.Width);
+            MemoryMarshal.Cast<byte,uint>(source).CopyTo(dest);
+            dest[size.Width..].Fill(dest[size.Width-1]);
+        }
         Avc444.Check(ffmpeg.sws_scale_frame(conversion,yuv,rgb),"RGB to 4:4:4 conversion");
         yuv->pts=timestamp++;
         Avc444.Check(ffmpeg.avcodec_send_frame(codec,yuv),"encoder input");
@@ -172,7 +179,6 @@ internal sealed unsafe class Avc444Decoder : IDisposable
             generation=header.Generation;size=header.Size;
             ffmpeg.avcodec_flush_buffers(codec);
             ffmpeg.av_frame_unref(rgb);
-            Avc444.Allocate(rgb,size,AVPixelFormat.AV_PIX_FMT_BGRA);
         }else if(size!=header.Size)throw new InvalidDataException("Unexpected AVC dimensions.");
         int length=payload.Length-VideoWire.Header;
         Avc444.Check(ffmpeg.av_new_packet(packet,length),"packet allocation");
@@ -186,8 +192,14 @@ internal sealed unsafe class Avc444Decoder : IDisposable
         try{
             bool matchingChroma=chroma444?decoded->format==(int)AVPixelFormat.AV_PIX_FMT_YUV444P:
                 (AVPixelFormat)decoded->format is AVPixelFormat.AV_PIX_FMT_YUV420P or AVPixelFormat.AV_PIX_FMT_YUVJ420P;
-            if(decoded->width!=size.Width||decoded->height!=size.Height||!matchingChroma)
+            var coded=new Size(decoded->width,decoded->height);
+            var padded=new Size(MfVideo.Align(size.Width),MfVideo.Align(size.Height));
+            if(!matchingChroma||(coded!=size&&(chroma444||coded!=padded)))
                 throw new InvalidDataException("The peer did not send H.264 in the negotiated format.");
+            if(rgb->width!=coded.Width||rgb->height!=coded.Height){
+                ffmpeg.av_frame_unref(rgb);
+                Avc444.Allocate(rgb,coded,AVPixelFormat.AV_PIX_FMT_BGRA);
+            }
             Avc444.Check(ffmpeg.av_frame_make_writable(rgb),"RGB output");
             Avc444.Check(ffmpeg.sws_scale_frame(conversion,rgb,decoded),"4:4:4 to RGB conversion");
             var bitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppRgb);
