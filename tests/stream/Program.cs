@@ -70,6 +70,30 @@ Check(DeviceDirectory.RelayStatus(new Exception("The server returned status code
 Check(DeviceDirectory.RelayStatus(new HttpRequestException("rate limited",null,System.Net.HttpStatusCode.TooManyRequests),0)==System.Net.HttpStatusCode.TooManyRequests,"structured rate limit status");
 Check(!DeviceDirectory.RetryableStatus(System.Net.HttpStatusCode.TooManyRequests)&&DeviceDirectory.RetryableStatus(System.Net.HttpStatusCode.Conflict),"retry conflict but respect rate limits");
 Check(DeviceDirectory.RetryDelay(0)==500&&DeviceDirectory.RetryDelay(10)==3000,"bounded reconnect backoff");
+// LAN route selection and framed encrypted records do not require a live relay.
+var lanA=System.Net.IPAddress.Parse("192.168.1.12");
+var lanB=System.Net.IPAddress.Parse("192.168.1.25");
+var lanMask=System.Net.IPAddress.Parse("255.255.255.0");
+Check(DirectLanTransport.IsPrivate(lanA)&&DirectLanTransport.SameSubnet(lanA,lanB,lanMask)&&
+    !DirectLanTransport.SameSubnet(lanA,System.Net.IPAddress.Parse("192.168.2.25"),lanMask)&&
+    !DirectLanTransport.IsPrivate(System.Net.IPAddress.Parse("8.8.8.8"))&&
+    !DirectLanTransport.IsPrivate(System.Net.IPAddress.Loopback),"LAN only probes matching private IPv4 subnets");
+var lanKey=new byte[32];var lanChallenge=new byte[32];lanChallenge[0]=1;
+Check(!DirectLanTransport.Proof(lanKey,lanChallenge,true).SequenceEqual(DirectLanTransport.Proof(lanKey,lanChallenge,false)),
+    "LAN proof separates host and viewer roles");
+Task.Run(async ()=>{
+    using var wire=new MemoryStream();
+    byte[] first=new byte[37],second=new byte[500036];second[^1]=77;
+    await DirectLanTransport.WriteRecordAsync(wire,first,CancellationToken.None);
+    await DirectLanTransport.WriteRecordAsync(wire,second,CancellationToken.None);
+    wire.Position=0;
+    Check((await DirectLanTransport.ReadRecordAsync(wire,CancellationToken.None))!.SequenceEqual(first)&&
+        (await DirectLanTransport.ReadRecordAsync(wire,CancellationToken.None))!.SequenceEqual(second)&&
+        await DirectLanTransport.ReadRecordAsync(wire,CancellationToken.None)==null,"LAN records preserve packet boundaries and EOF");
+    using var invalid=new MemoryStream(new byte[4]);
+    try{await DirectLanTransport.ReadRecordAsync(invalid,CancellationToken.None);throw new Exception("Invalid length accepted");}
+    catch(InvalidDataException){}
+}).GetAwaiter().GetResult();
 // Verify native memory layout, GDI+ sharing, and repeated use without a live peer.
 using(var buffer=new NativeDesktopBuffer(64,48)){
     buffer.Image.SetPixel(0,0,Color.Red);

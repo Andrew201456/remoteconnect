@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Net.WebSockets;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,7 +10,8 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     int Button = 0, int Key = 0, int Delta = 0, bool BinaryFrames = false, bool DeltaFrames = false, bool StreamV2 = false, int Quality = 0, bool StreamV3 = false, bool StreamV4 = false, bool ClipboardText = false, bool MultiMonitor = false, int Monitor = 0, int MonitorEpoch = 0, MonitorInfo[]? Monitors = null, bool CursorSync = false, int CursorKind = 0, bool VideoH264 = false, bool Avc444 = false, bool LiveTuning = false, bool LiveAudio = false,
     bool WindowsEncoder = false,bool FfmpegEncoder = false,LiveStreamOptions? StreamOptions = null,
     LiveVideoConfig? VideoConfig = null,LiveHostStats? StreamStats = null,int HardwareEncoders = 0,
-    bool DesktopStatus = false, DesktopControlState? DesktopState = null, int DesktopEpoch = 0);
+    bool DesktopStatus = false, DesktopControlState? DesktopState = null, int DesktopEpoch = 0,
+    bool LanTransport = false, string[]? LanAddresses = null, int LanPort = 0);
 
 internal sealed class Identity : IDisposable
 {
@@ -39,10 +41,13 @@ internal sealed class Identity : IDisposable
     public void Dispose() => key.Dispose();
 }
 
-internal sealed class Session : IDisposable
+internal sealed partial class Session : IDisposable
 {
     public readonly ClientWebSocket Socket = new();
     readonly CancellationTokenSource cancel = new();
+    TcpClient? directClient;
+    internal bool IsDirect => directClient != null;
+    internal bool LanCapable;
     readonly SemaphoreSlim sending = new(1, 1);
     byte[]? sendKey, receiveKey;
     readonly ECDiffieHellman ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
@@ -139,12 +144,18 @@ internal sealed class Session : IDisposable
             RandomNumberGenerator.Fill(b.AsSpan(8, 12));
             using var aes = new AesGcm(sendKey ?? throw new CryptographicException(), 16);
             aes.Encrypt(b.AsSpan(8, 12), plain, b.AsSpan(36), b.AsSpan(20, 16), b.AsSpan(0, 8));
-            await Socket.SendAsync(new ArraySegment<byte>(b), WebSocketMessageType.Binary, true, Token).ConfigureAwait(false);
+            if(directClient is { } direct)
+                await DirectLanTransport.WriteRecordAsync(direct.GetStream(),b,Token).ConfigureAwait(false);
+            else await Socket.SendAsync(new ArraySegment<byte>(b), WebSocketMessageType.Binary, true, Token).ConfigureAwait(false);
         }
         finally { sending.Release(); }
     }
     public async Task<(WebSocketMessageType Type, byte[] Data)?> ReceiveAsync()
     {
+        if(directClient is { } direct){
+            var bytes=await DirectLanTransport.ReadRecordAsync(direct.GetStream(),Token).ConfigureAwait(false);
+            return bytes==null?null:(WebSocketMessageType.Binary,bytes);
+        }
         var buffer = readBuffer;
         var result=await Socket.ReceiveAsync(new ArraySegment<byte>(buffer),Token).ConfigureAwait(false);
         if(result.MessageType==WebSocketMessageType.Close)return null;
@@ -187,6 +198,7 @@ internal sealed class Session : IDisposable
     {
         if(Interlocked.Exchange(ref disposed,1)!=0)return;
         cancel.Cancel();
+        directClient?.Dispose();
         Socket.Abort();
         Socket.Dispose();
         ephemeral.Dispose();
