@@ -478,6 +478,7 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         Application.DoEvents();
         Check(qualityMenu.Visible&&!qualityMenu.IsDisposed,"quality menu opens on profile click");
         var items=qualityMenu.Items.OfType<ToolStripMenuItem>().ToArray();
+        Check(items.Select(item=>item.Text).SequenceEqual(new[]{LiveSessionMenu.DetailLabel,LiveSessionMenu.BalancedLabel,LiveSessionMenu.FastLabel}),"quality menu exposes three descriptive profiles");
         int current=Array.FindIndex(items,item=>item.Checked);
         Check(current>=0,"current profile is checked when the menu opens");
         var nextProfile=items[(current+1)%items.Length];
@@ -507,13 +508,15 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
         Choice(group,label).PerformClick();
         Application.DoEvents();
     }
-    Pick("Ανάλυση","540p");
-    Check(optionEvents.Count==1&&optionEvents[0].Height==540&&Choice("Ανάλυση","540p").Checked,
+    Check(Group("Ανάλυση").DropDownItems.OfType<ToolStripMenuItem>().Select(item=>item.Text).SequenceEqual(new[]{LiveSessionMenu.DetailLabel,LiveSessionMenu.BalancedLabel,LiveSessionMenu.FastLabel})&&Choice("Ανάλυση",LiveSessionMenu.BalancedLabel).Checked,
+        "resolution menu uses descriptive choices and reflects the starting profile");
+    Pick("Ανάλυση",LiveSessionMenu.DetailLabel);
+    Check(optionEvents.Count==1&&optionEvents[0].Height==1080&&Choice("Ανάλυση",LiveSessionMenu.DetailLabel).Checked,
         "selecting resolution applies immediately and stays checked");
     Pick("Bitrate","1,2 Mbps");
     Pick("Χρώμα","4:4:4");
     Pick("Κωδικοποιητής H.264","Windows Media Foundation");
-    Check(optionEvents.Count==4&&optionEvents[3] is {Height:540,BitrateKbps:1200,Encoder:1,Chroma:0}
+    Check(optionEvents.Count==4&&optionEvents[3] is {Height:1080,BitrateKbps:1200,Encoder:1,Chroma:0}
         &&!Choice("Χρώμα","4:4:4").Enabled,"successive picks retain earlier options and resolve incompatible chroma");
     Pick("Ήχος","Ήχος συστήματος");
     Check(optionEvents.Count==5&&optionEvents[4].Audio,"audio toggle applies without a separate button");
@@ -534,11 +537,15 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     Pick("Κωδικοποιητής H.264","NVIDIA NVENC");
     Check(optionEvents.Count==7&&optionEvents[^1].Encoder==(int)H264Backend.Nvenc&&optionEvents[^1].Chroma==0
         &&!Choice("Χρώμα","4:4:4").Enabled,"hardware selection applies immediately and switches to compatible chroma");
-    Group("Γρήγορη σύνδεση (720p)").PerformClick();
+    Pick("Προφίλ ροής",LiveSessionMenu.FastLabel);
     Check(optionEvents.Count==8&&optionEvents[^1]==LiveSessionMenu.FastProfile&&
         optionEvents[^1] is {Encoder:0,Chroma:420,Height:720,Fps:30,BitrateKbps:1600,Adaptive:true,Audio:false}&&
-        Choice("Ανάλυση","720p").Checked&&Choice("Χρώμα","4:2:0").Checked,
+        Choice("Ανάλυση",LiveSessionMenu.FastLabel).Checked&&Choice("Χρώμα","4:2:0").Checked&&Choice("Προφίλ ροής",LiveSessionMenu.FastLabel).Checked,
         "fast profile applies all low-latency settings together");
+    Pick("Προφίλ ροής",LiveSessionMenu.BalancedLabel);
+    Check(optionEvents[^1]==LiveSessionMenu.BalancedProfile&&Choice("Ανάλυση",LiveSessionMenu.BalancedLabel).Checked,"balanced profile applies in one click");
+    Pick("Προφίλ ροής",LiveSessionMenu.DetailLabel);
+    Check(optionEvents[^1]==LiveSessionMenu.DetailProfile&&Choice("Ανάλυση",LiveSessionMenu.DetailLabel).Checked,"resolution priority applies in one click");
     streamMenu.Close();
 }
 Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rectangle(0,0,1920,1040))==new Point(1620,840)&&

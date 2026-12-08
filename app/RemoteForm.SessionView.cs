@@ -101,7 +101,7 @@ internal sealed partial class RemoteForm
             return;
         }
         if(streamMenu.Visible){streamMenu.Close();return;}
-        streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio,active.HardwareEncoders);
+        streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio,active.HardwareEncoders,qualityMode);
         if(streamOptionsButton.Visible)streamMenu.Show(streamOptionsButton,new Point(0,streamOptionsButton.Height));
         else if(screen.Visible)streamMenu.Show(screen,new Point(16,16));
     }
@@ -253,9 +253,8 @@ internal sealed partial class RemoteForm
             item.Click+=(_,_)=>{viewerMode=mode;ConfigureViewport();};
             sessionView.DropDownItems.Add(item);
         }
-        for(int i=0;i<Modes.Length;i++){
-            int mode=i;
-            var item=new ToolStripMenuItem(Modes[i]);
+        foreach(int mode in ProfileModes){
+            var item=new ToolStripMenuItem(Modes[mode]);
             item.Click+=async (_,_)=>await SetQualityAsync(mode);
             sessionProfile.DropDownItems.Add(item);
         }
@@ -266,7 +265,7 @@ internal sealed partial class RemoteForm
         Theme.StyleMenu(sessionProfile.DropDown);
         desktopMenu.Opening+=(_,_)=>{
             CheckMenuSelection(sessionView.DropDownItems,viewerMode);
-            CheckMenuSelection(sessionProfile.DropDownItems,qualityMode);
+            CheckQualitySelection(sessionProfile.DropDownItems,EffectiveProfileMode);
         };
         desktopMenu.Closed+=(_,_)=>RestoreViewerFocus();
         desktopOptions.ContextMenuStrip=desktopMenu;

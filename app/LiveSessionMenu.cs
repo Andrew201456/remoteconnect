@@ -16,7 +16,12 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     bool canWindows,canFfmpeg,can444,canAudio,synchronizingVolume;
     int hardware;
     Rectangle menuArea;
+    internal const string DetailLabel="Προτεραιότητα στην ανάλυση",BalancedLabel="Ισορροπημένο",FastLabel="Βελτιστοποίηση απόκρισης";
     internal static readonly LiveStreamOptions FastProfile=new(Chroma:420,Height:720,Fps:30,BitrateKbps:1600,Adaptive:true,Audio:false);
+    internal static readonly LiveStreamOptions BalancedProfile=new(Chroma:420,Height:900,Fps:30,BitrateKbps:2500);
+    internal static readonly LiveStreamOptions DetailProfile=new(Chroma:420,Height:1080,Fps:30,BitrateKbps:4000);
+    readonly List<(ToolStripMenuItem Item,LiveStreamOptions Profile)> profiles=[];
+    int profileHeight=900;
 
     internal LiveSessionMenu(Action<LiveStreamOptions> optionChanged,Action<int> volumeChanged)
     {
@@ -29,11 +34,16 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
                 Screen.FromControl((Control?)source.FindForm()??source).WorkingArea;
         };
         Opened+=(_,_)=>KeepOnSessionScreen(this);
-        var fast=new ToolStripMenuItem("Γρήγορη σύνδεση (720p)"){
-            ToolTipText="720p · 30 FPS · 1,6 Mbps · αυτόματος encoder · χωρίς ήχο"
-        };
-        fast.Click+=(_,_)=>SelectOptions(FastProfile);
-        Items.Add(fast);
+        var profileMenu=AddSubmenu("Προφίλ ροής");
+        foreach(var (label,profile,description) in new[]{
+            (DetailLabel,DetailProfile,"Πιο καθαρή εικόνα, υψηλότερες απαιτήσεις σύνδεσης"),
+            (BalancedLabel,BalancedProfile,"Ισορροπία ποιότητας και ταχύτητας"),
+            (FastLabel,FastProfile,"Χαμηλότερη καθυστέρηση και λιγότερη χρήση πόρων")}){
+            var item=new ToolStripMenuItem(label){ToolTipText=description};
+            item.Click+=(_,_)=>SelectOptions(profile);
+            profileMenu.DropDownItems.Add(item);
+            profiles.Add((item,profile));
+        }
         Items.Add(new ToolStripSeparator());
         if(!SystemInformation.HighContrast){
             volume.BackColor=Theme.Card;
@@ -49,8 +59,8 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             });
         AddChoices("Χρώμα",()=>options.Chroma,value=>options with {Chroma=value},
             [(0,"Αυτόματα"),(420,"4:2:0"),(444,"4:4:4")],value=>value!=444||Supports444((H264Backend)options.Encoder));
-        AddChoices("Ανάλυση",()=>options.Height,value=>options with {Height=value},
-            [(0,"Τιμή προφίλ"),(540,"540p"),(720,"720p"),(900,"900p"),(1080,"1080p")]);
+        AddChoices("Ανάλυση",()=>options.Height==0?profileHeight:options.Height,value=>options with {Height=value},
+            [(1080,DetailLabel),(900,BalancedLabel),(720,FastLabel)]);
         AddChoices("Ρυθμός καρέ",()=>options.Fps,value=>options with {Fps=value},
             [(0,"Αυτόματα"),(15,"15 FPS"),(24,"24 FPS"),(30,"30 FPS"),(45,"45 FPS"),(60,"60 FPS")]);
         AddChoices("Bitrate",()=>options.BitrateKbps,value=>options with {BitrateKbps=value},
@@ -85,9 +95,10 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         SetDiagnostics(null);
     }
 
-    internal void Configure(LiveStreamOptions current,int currentVolume,bool windows,bool ffmpeg,bool chroma444,bool audioAllowed,int hardwareEncoders=0)
+    internal void Configure(LiveStreamOptions current,int currentVolume,bool windows,bool ffmpeg,bool chroma444,bool audioAllowed,int hardwareEncoders=0,int qualityMode=0)
     {
         options=current;
+        profileHeight=qualityMode==1?720:qualityMode==3?1080:900;
         hardware=hardwareEncoders;
         canWindows=windows;canFfmpeg=ffmpeg;can444=chroma444;canAudio=audioAllowed;
         synchronizingVolume=true;
@@ -164,6 +175,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             item.Enabled=available();
             item.Checked=value==selected();
         }
+        foreach(var (item,profile) in profiles)item.Checked=profile==options;
         adaptive.Checked=options.Adaptive;
         audio.Checked=canAudio&&options.Audio;
         audio.Enabled=volume.Enabled=canAudio;

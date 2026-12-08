@@ -91,7 +91,9 @@ internal sealed partial class RemoteForm : Form
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];
     int requestedMonitor,requestedMonitorEpoch,presentedMonitorEpoch=-1;
-    static readonly string[] Modes=["Αυτόματη","Ταχύτητα 720p","Ισορροπημένη 900p","Ευκρίνεια έως 1080p"];
+    // Keep the existing wire values; mode 0 is adaptive balanced and mode 2 is legacy balanced.
+    static readonly string[] Modes=[LiveSessionMenu.BalancedLabel,LiveSessionMenu.FastLabel,LiveSessionMenu.BalancedLabel,LiveSessionMenu.DetailLabel];
+    static readonly int[] ProfileModes=[3,0,1];
     Form? accessNotice;
     NotifyIcon? appTray;
     ContextMenuStrip? appTrayMenu;
@@ -217,6 +219,9 @@ internal sealed partial class RemoteForm : Form
 
     static string ProfileLabel(int mode)=>Modes[mode]+"  ▾";
 
+    int EffectiveProfileMode=>CanControl?streamOptions.Height switch {720=>1,1080=>3,900=>0,_=>qualityMode}:qualityMode;
+    void CheckQualitySelection(ToolStripItemCollection items,int mode)=>CheckMenuSelection(items,Array.IndexOf(ProfileModes,mode==2?0:mode));
+
     async Task SetQualityAsync(int mode)
     {
         if(qualityMode!=mode){
@@ -225,19 +230,20 @@ internal sealed partial class RemoteForm : Form
             try{Registry.SetValue(RegistryPath,"Quality",mode,RegistryValueKind.DWord);}catch{}
             if(CanControl&&session?.StreamV2==true)await SafeSend(new Packet("quality",Quality:mode));
         }
+        if(CanControl&&session?.LiveTuning==true)
+            ApplyStreamOptions(streamOptions with {Height=0,Fps=0,BitrateKbps=0});
         if(CanControl)screen.Focus();
     }
 
     void InitializeQualityMenu()
     {
         Theme.StyleMenu(qualityMenu);
-        for(int i=0;i<Modes.Length;i++){
-            int mode=i;
-            var item=new ToolStripMenuItem(Modes[i]);
+        foreach(int mode in ProfileModes){
+            var item=new ToolStripMenuItem(Modes[mode]);
             item.Click+=async (_,_)=>await SetQualityAsync(mode);
             qualityMenu.Items.Add(item);
         }
-        qualityMenu.Opening+=(_,_)=>CheckMenuSelection(qualityMenu.Items,qualityMode);
+        qualityMenu.Opening+=(_,_)=>CheckQualitySelection(qualityMenu.Items,qualityMode);
         qualityMenu.Closed+=(_,_)=>RestoreViewerFocus();
         profileButton.ContextMenuStrip=qualityMenu;
     }

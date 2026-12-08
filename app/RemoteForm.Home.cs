@@ -137,7 +137,7 @@ internal sealed partial class RemoteForm
         var profile=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,RowCount=1,Margin=new Padding(0,0,0,10)};
         profile.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         profile.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        try{if(Registry.GetValue(RegistryPath,"Quality",0) is int q && q is >=0 and <=3)qualityMode=q;}catch{}
+        try{if(Registry.GetValue(RegistryPath,"Quality",0) is int q && q is >=0 and <=3)qualityMode=q==2?0:q;}catch{}
         var qualityLabel=Theme.Caption("Ποιότητα εικόνας",9);
         qualityLabel.Anchor=AnchorStyles.Left;
         qualityLabel.Margin=Padding.Empty;
