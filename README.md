@@ -28,7 +28,7 @@ H.264 batches travel in authenticated parts when necessary. The viewer acknowled
 
 ### AVC 4:4:4 add-on
 
-Open Settings and select Install H.264 encoder. FlameSupport verifies and installs the FFmpeg add-on for the current Windows user. Install it on the computer sharing its screen if the Windows encoder is unavailable. With an add-on on only one PC the session can use H.264 4:2:0. With the add-on on both PCs the viewer shows `H.264 4:4:4` and the stream targets up to 30 FPS. Keep the app updated on both PCs.
+At first launch FlameSupport automatically downloads (about 87 MiB), verifies and installs the FFmpeg add-on for the current Windows user. The app reuses it on later launches. If the download fails, use **Settings → Install H.264 encoder** to retry. With an add-on on only one PC the session can use H.264 4:2:0. With the add-on on both PCs the viewer shows `H.264 4:4:4` and the stream targets up to 30 FPS.
 
 [FFmpeg 8.0 x64 shared build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2025-12-31-14-28/ffmpeg-n8.0.1-34-gbfa334de42-win64-gpl-shared-8.0.zip)
 

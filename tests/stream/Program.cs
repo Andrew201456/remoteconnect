@@ -193,9 +193,19 @@ if(h264Available||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
 if(Environment.GetEnvironmentVariable("FLAMESUPPORT_TEST_AVC444")=="1"){
     Check(!Avc444.CanEncodeAsync(CancellationToken.None).GetAwaiter().GetResult(),
         "missing optional codec leaves the process ready for a later installation");
-    using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(4));
-    Task.Run(()=>AvcAddon.InstallAsync(_=>{},timeout.Token)).GetAwaiter().GetResult();
-    Check(AvcAddon.IsInstalled,"verified H.264 add-on installation");
+    using(var startup=new RemoteForm(startServices:false)){
+        startup.Show();
+        var prepared=startup.PrepareCodecOnStartupAsync();
+        Check(!prepared.IsCompleted,"first launch starts downloading the codec automatically");
+        while(!prepared.IsCompleted){
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+        prepared.GetAwaiter().GetResult();
+        Check(AvcAddon.IsInstalled,"first launch installs the verified H.264 add-on");
+        Check(startup.PrepareCodecOnStartupAsync().IsCompletedSuccessfully,
+            "an installed add-on is reused on subsequent launches");
+    }
     Check(Avc444.CanEncodeAsync(CancellationToken.None).GetAwaiter().GetResult()
         &&Avc444.CanDecodeAsync(CancellationToken.None).GetAwaiter().GetResult(),"AVC 4:4:4 add-on initializes");
     var spec=balanced with {Fps=30};

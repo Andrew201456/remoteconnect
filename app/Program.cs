@@ -96,7 +96,7 @@ internal sealed class RemoteForm : Form
         ForeColor=Theme.Text,Margin=new Padding(9,0,0,6),UseMnemonic=false
     };
     static readonly Padding HomeInsets=new(24,18,24,0);
-    CancellationTokenSource? updateCancel;
+    CancellationTokenSource? updateCancel,startupCodecCancel;
     bool closeAfterCancel;
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
     readonly ActionButton join=new() { Text = "Σύνδεση", AutoSize = false };
@@ -262,7 +262,11 @@ internal sealed class RemoteForm : Form
         VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();};
         LoadSettings();
         UpdateButtons();
-        if(startServices)Shown += async (_,_) => { InitializeAppTray(); MfVideo.WarmUp(); Avc444.WarmUp(); await RegisterAsync(); };
+        if(startServices)Shown+=async (_,_)=>{
+            InitializeAppTray();
+            MfVideo.WarmUp();
+            await Task.WhenAll(PrepareCodecOnStartupAsync(),RegisterAsync());
+        };
         retry.Click += async (_,_) => await RegisterAsync();
         settings.Click += (_,_) => OpenSettings();
         join.Click += async (_,_) => await JoinAsync();
@@ -310,6 +314,10 @@ internal sealed class RemoteForm : Form
         screen.LostFocus += (_,_) => { if(CanControl) QueueKeyboard("release",0,false); };
         FormClosing += (_,e) => {
             if(updateCancel!=null){closeAfterCancel=true;e.Cancel=true;updateCancel.Cancel();return;}
+            if(startupCodecCancel!=null&&(exitRequested||e.CloseReason!=CloseReason.UserClosing)){
+                startupCodecCancel.Cancel();
+                if(e.CloseReason==CloseReason.UserClosing){closeAfterCancel=true;e.Cancel=true;return;}
+            }
             if(e.CloseReason==CloseReason.UserClosing&&!exitRequested){
                 e.Cancel=true;
                 // X ends an active or connecting session, not an idle listener.
@@ -657,10 +665,10 @@ internal sealed class RemoteForm : Form
         bool registered=directory.Id!=null;
         retry.Visible=!registered&&!busy; retry.Enabled=idle;
         copy.Enabled=registered;
-        settings.Enabled=idle;
+        settings.Enabled=idle&&startupCodecCancel==null;
         updates.Visible=!accepted;
-        update.Enabled=idle;
-        join.Enabled=registered&&idle;
+        update.Enabled=idle&&startupCodecCancel==null;
+        join.Enabled=registered&&idle&&startupCodecCancel==null;
         targetId.Enabled=remotePassword.Enabled=idle;
         profileButton.Enabled=idle;
         stop.Visible=session!=null&&!listening;
@@ -675,11 +683,13 @@ internal sealed class RemoteForm : Form
         busy=true; UpdateButtons();
         try {
             status.Text="Σύνδεση στον server…";
-            if(!await directory.RegisterAsync()) { status.Text="Αποτυχία εγγραφής. Πάτα Επανάληψη."; return; }
+            bool registered=await directory.RegisterAsync();
+            if(closing||IsDisposed)return;
+            if(!registered) { status.Text="Αποτυχία εγγραφής. Πάτα Επανάληψη."; return; }
             ownId.Text=DeviceDirectory.Format(directory.Id!);
             status.Text=Configured?"Online":"Online • Όρισε πρόσβαση στις Ρυθμίσεις.";
-        } catch(Exception ex) { status.Text="Αδυναμία σύνδεσης: "+ex.Message; }
-        finally { busy=false; UpdateButtons(); }
+        } catch(Exception ex) { if(!closing&&!IsDisposed)status.Text="Αδυναμία σύνδεσης: "+ex.Message; }
+        finally { busy=false; if(!closing&&!IsDisposed)UpdateButtons(); }
         _=ListenAsync();
     }
     internal void SetUpdateProgress(string? text)
@@ -688,9 +698,41 @@ internal sealed class RemoteForm : Form
         updateProgress.Visible=text!=null;
     }
 
+    internal async Task PrepareCodecOnStartupAsync()
+    {
+        if(AvcAddon.IsInstalled){Avc444.WarmUp();return;}
+        using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        startupCodecCancel=cancel;
+        UpdateButtons();
+        SetUpdateProgress("Προετοιμασία H.264…");
+        var progress=new Progress<int>(value=>{
+            if(ReferenceEquals(startupCodecCancel,cancel)&&!closing&&!IsDisposed)
+                SetUpdateProgress(value<100?$"Λήψη H.264 · {value}%":"Εγκατάσταση H.264…");
+        });
+        bool completed=false;
+        try{
+            await AvcAddon.InstallAsync(((IProgress<int>)progress).Report,cancel.Token);
+            completed=AvcAddon.IsInstalled;
+            if(completed)StreamTrace.Write("H264 add-on installed at startup");
+        }catch(Exception ex){
+            StreamTrace.Write("H264 startup preparation failed: "+ex.GetType().Name+" "+ex.Message);
+        }finally{
+            startupCodecCancel=null;
+            if(!closing&&!IsDisposed){
+                if(closeAfterCancel){exitRequested=true;Close();}
+                else{
+                    Avc444.WarmUp();
+                    SetUpdateProgress(completed?null:"Η λήψη H.264 απέτυχε. Δοκίμασε από τις Ρυθμίσεις.");
+                    UpdateButtons();
+                    _=ListenAsync();
+                }
+            }
+        }
+    }
+
     async Task CheckUpdatesAsync()
     {
-        if(busy||closing||(session!=null&&!listening))return;
+        if(busy||closing||startupCodecCancel!=null||(session!=null&&!listening))return;
         using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
         updateCancel=cancel;
         busy=true;
@@ -727,7 +769,7 @@ internal sealed class RemoteForm : Form
 
     void OpenSettings()
     {
-        if(busy||(session!=null&&!listening))return;
+        if(busy||startupCodecCancel!=null||(session!=null&&!listening))return;
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try{
             using var form=new Form{Text="FlameSupport — Ρυθμίσεις",ClientSize=new Size(490,563),
@@ -774,6 +816,7 @@ internal sealed class RemoteForm : Form
                 });
                 try{
                     await AvcAddon.InstallAsync(((IProgress<int>)progress).Report,cancel.Token);
+                    SetUpdateProgress(null);
                     if(!Avc444.NeedsRestart)Avc444.WarmUp();
                     MessageBox.Show(form,Avc444.NeedsRestart
                         ?"Το πρόσθετο εγκαταστάθηκε. Βγες από το FlameSupport από το εικονίδιο δίπλα στο ρολόι και άνοιξέ το ξανά."
@@ -827,7 +870,7 @@ internal sealed class RemoteForm : Form
     }
     async Task JoinAsync()
     {
-        if(busy||(session!=null&&!listening)||directory.Id==null)return;
+        if(busy||startupCodecCancel!=null||(session!=null&&!listening)||directory.Id==null)return;
         if(Environment.TickCount64<nextJoinAt){status.Text=$"Προσωρινός περιορισμός · {Math.Ceiling((nextJoinAt-Environment.TickCount64)/1000.0):F0}s";return;}
         var id=Normalize(targetId.Text);
         if(!DeviceDirectory.ValidId(id)||id==directory.Id){status.Text="Γράψε ένα έγκυρο ID άλλου PC.";return;}
@@ -839,7 +882,7 @@ internal sealed class RemoteForm : Form
     }
     async Task ListenAsync()
     {
-        if(closing||paused||busy||session!=null||directory.Id==null||!Configured||!disconnecting.IsCompleted||Environment.TickCount64<nextListenAt)return;
+        if(closing||paused||busy||startupCodecCancel!=null||session!=null||directory.Id==null||!Configured||!disconnecting.IsCompleted||Environment.TickCount64<nextListenAt)return;
         await StartAsync(true,localPassword,directory.Id);
     }
     async Task StartAsync(bool asHost,string password,string hostId)
