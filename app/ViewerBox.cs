@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 
 internal sealed class ViewerBox : Control
 {
@@ -41,7 +43,8 @@ internal sealed class ViewerBox : Control
         // Clear only when letterboxing is needed, not under every full-screen frame.
         if(rect!=ClientRectangle)e.Graphics.Clear(BackColor);
         e.Graphics.CompositingMode=CompositingMode.SourceCopy;
-        if (w == image.Width && h == image.Height) e.Graphics.DrawImageUnscaled(image, x, y);
+        if(image is Bitmap bitmap&&TryDrawDib(e.Graphics,bitmap,rect)){}
+        else if (w == image.Width && h == image.Height) e.Graphics.DrawImageUnscaled(image, x, y);
         else {
             e.Graphics.InterpolationMode = InterpolationMode.Bilinear;
             e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
@@ -53,5 +56,44 @@ internal sealed class ViewerBox : Control
             FrameReadyAt=0;
         }
     }
+    // Draw the decoder's existing 32-bit pixel buffer into the WinForms double
+    // buffer, avoiding GDI+ image processing. Preserve high-quality downscaling.
+    internal static bool TryDrawDib(Graphics graphics,Bitmap bitmap,Rectangle target){
+        if(bitmap.PixelFormat!=PixelFormat.Format32bppRgb||target.Width<=0||target.Height<=0)return false;
+        BitmapData? data=null;
+        nint dc=0;
+        int saved=0;
+        try{
+            data=bitmap.LockBits(new Rectangle(Point.Empty,bitmap.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
+            if(data.Stride!=bitmap.Width*4)return false;
+            var header=new DibHeader{Size=40,Width=bitmap.Width,Height=-bitmap.Height,Planes=1,BitCount=32};
+            dc=graphics.GetHdc();
+            saved=SaveDC(dc);
+            if(saved==0)return false;
+            if(target.Size!=bitmap.Size){
+                if(SetStretchBltMode(dc,4)==0)return false; // HALFTONE
+                if(!SetBrushOrgEx(dc,0,0,0))return false;
+            }
+            int result=StretchDIBits(dc,target.X,target.Y,target.Width,target.Height,0,0,bitmap.Width,bitmap.Height,
+                data.Scan0,ref header,0,0x00CC0020);
+            return result!=0&&result!=-1;
+        }catch(ExternalException){return false;}
+        catch(ArgumentException){return false;}
+        finally{
+            try{if(dc!=0){if(saved!=0)RestoreDC(dc,saved);graphics.ReleaseHdc(dc);}}
+            finally{if(data!=null)bitmap.UnlockBits(data);}
+        }
+    }
+    [StructLayout(LayoutKind.Sequential)] struct DibHeader{
+        public uint Size;public int Width,Height;public ushort Planes,BitCount;
+        public uint Compression,SizeImage;public int XPelsPerMeter,YPelsPerMeter;
+        public uint ColorsUsed,ColorsImportant;
+    }
+    [DllImport("gdi32.dll")] static extern int SaveDC(nint dc);
+    [DllImport("gdi32.dll")] [return:MarshalAs(UnmanagedType.Bool)] static extern bool RestoreDC(nint dc,int saved);
+    [DllImport("gdi32.dll")] static extern int SetStretchBltMode(nint dc,int mode);
+    [DllImport("gdi32.dll")] [return:MarshalAs(UnmanagedType.Bool)] static extern bool SetBrushOrgEx(nint dc,int x,int y,nint previous);
+    [DllImport("gdi32.dll")] static extern int StretchDIBits(nint dc,int x,int y,int width,int height,int sx,int sy,
+        int sw,int sh,nint bits,ref DibHeader header,uint usage,uint rop);
     protected override bool IsInputKey(Keys keyData) => true;
 }

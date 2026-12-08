@@ -139,6 +139,23 @@ using(var buffer=new NativeDesktopBuffer(64,48)){
 }
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),0)==new Rectangle(0,119,1000,562),"fit geometry");
 Check(typeof(ViewerBox).BaseType==typeof(Control),"viewer paints directly without PictureBox frame layout");
+using(var source=new Bitmap(32,32,PixelFormat.Format32bppRgb))
+using(var target=new Bitmap(40,40,PixelFormat.Format32bppRgb)){
+    using(var g=Graphics.FromImage(source)){
+        g.Clear(Color.Navy);
+        g.FillRectangle(Brushes.Gold,0,0,32,16);
+    }
+    using(var g=Graphics.FromImage(target)){
+        g.Clear(Color.Black);
+        Check(ViewerBox.TryDrawDib(g,source,new Rectangle(4,4,32,32)),"native DIB path draws the decoder bitmap");
+    }
+    Check(target.GetPixel(10,10).R>200&&target.GetPixel(10,30).B>100&&target.GetPixel(10,30).R<30,
+        "native DIB draw preserves top-down orientation and RGB channels");
+    using(var g=Graphics.FromImage(target))
+        Check(ViewerBox.TryDrawDib(g,source,new Rectangle(4,4,16,16)),"native DIB supports high-quality scaled presentation");
+    Check(target.GetPixel(8,6).R>200&&target.GetPixel(8,16).B>100,"scaled DIB preserves image orientation");
+}
+
 var rtcAssembler=new RtcRecordAssembler();
 var rtcRecord=System.Security.Cryptography.RandomNumberGenerator.GetBytes(34000);
 byte[]? rtcReassembled=null;
