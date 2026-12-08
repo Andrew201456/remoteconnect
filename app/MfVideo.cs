@@ -243,6 +243,7 @@ internal sealed class MfDesktopCapture:IDisposable
     H264Backend encoderBackend;
     byte[]? current,previous,nv12,output;
     long timestamp,lastEncode,nextBitrateUpdate;
+    readonly EncoderRateStabilizer rateStabilizer=new();
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
     internal bool WaitingForDesktopFrame {get;private set;}
@@ -261,7 +262,7 @@ internal sealed class MfDesktopCapture:IDisposable
         bool changed=(encoder==null&&avc==null)||size!=frameSize||spec.Tuning!=requested.Tuning||
             spec.Fps!=requested.Fps||epoch!=monitorEpoch||encoderBackend!=backend||use444!=chroma444;
         // Vendor rate changes can require a new encoder. Limit adaptive restarts to avoid churn.
-        if(hardware&&BitrateRestartNeeded(spec.Bitrate,requested.Bitrate)&&now>=nextBitrateUpdate)changed=true;
+        if(hardware&&encoderBackend==backend&&rateStabilizer.ShouldRestart(spec.Bitrate,requested.Bitrate,now,nextBitrateUpdate))changed=true;
         if(changed){
             ResetCodec();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
             encoderBackend=backend;use444=chroma444;
@@ -273,7 +274,7 @@ internal sealed class MfDesktopCapture:IDisposable
                 nv12=new byte[w*h*3/2];output=new byte[Math.Max(2*1024*1024,(int)encoder.OutputSize)];
             }
             canUpdateBitrate=!hardware;
-            if(hardware)nextBitrateUpdate=now+6_000;
+            if(hardware)nextBitrateUpdate=now+12_000;
             current=new byte[size.Width*size.Height*4];previous=new byte[current.Length];
         }
         dxgi.SelectOutput(desktop,now);
@@ -355,6 +356,7 @@ internal sealed class MfDesktopCapture:IDisposable
         current=previous=nv12=output=null;
         produced=canUpdateBitrate=false;
         timestamp=lastEncode=nextBitrateUpdate=0;
+        rateStabilizer.Reset();
         missing=0;
     }
     public void Dispose()=>Reset();

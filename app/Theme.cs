@@ -4,9 +4,9 @@ using System.Drawing.Drawing2D;
 
 internal static class Theme
 {
-    internal static readonly Color Night=Color.FromArgb(17,19,23), Card=Color.FromArgb(24,28,34),
-        Device=Color.FromArgb(29,38,38), Field=Color.FromArgb(12,15,19),
-        Line=Color.FromArgb(50,62,68), Muted=Color.FromArgb(162,178,181),
+    internal static readonly Color Night=Color.FromArgb(15,17,21), Card=Color.FromArgb(25,29,36),
+        Device=Color.FromArgb(33,40,47), Field=Color.FromArgb(17,21,27),
+        Line=Color.FromArgb(55,64,76), Muted=Color.FromArgb(166,177,190),
         Text=Color.FromArgb(244,247,242), Accent=Color.FromArgb(196,238,167), OnAccent=Color.FromArgb(22,34,19),
         Button=Color.FromArgb(35,42,48), Selected=Color.FromArgb(57,79,51), Danger=Color.FromArgb(102,45,49),
         Hover=Color.FromArgb(49,62,67), Ready=Color.FromArgb(151,221,176), Error=Color.FromArgb(255,163,153),

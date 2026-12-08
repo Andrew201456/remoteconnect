@@ -44,12 +44,12 @@ internal sealed partial class RemoteForm
 
     TableLayoutPanel CreateHomeHeading()
     {
-        var heading=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=3,Margin=new Padding(0,0,0,14)};
+        var heading=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=3,Margin=new Padding(0,0,0,12)};
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.Controls.Add(new FlameMark(),0,0);
-        var name=Theme.Caption("FlameSupport",23,true);
+        var name=Theme.Caption("FlameSupport",17,true);
         name.Margin=Padding.Empty;
         name.Anchor=AnchorStyles.Left;
         heading.Controls.Add(name,1,0);
@@ -62,71 +62,50 @@ internal sealed partial class RemoteForm
 
     TableLayoutPanel CreateHomeWorkspace()
     {
-        var workspace=new TableLayoutPanel{
-            Name="HomeWorkspace",ColumnCount=1,RowCount=2,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-            Dock=DockStyle.Top,Margin=Padding.Empty,BackColor=Theme.Night
-        };
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        // One centered, compact panel rather than two uneven cards.
+        var centered=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+            ColumnCount=3,RowCount=1,Margin=Padding.Empty,BackColor=Theme.Night};
+        centered.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        var width=new ColumnStyle(SizeType.Absolute,400);
+        centered.ColumnStyles.Add(width);
+        centered.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        centered.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var workspace=new Surface(1){Name="HomeWorkspace",RowCount=2,CornerRadius=20,Padding=new Padding(16,12,16,15),
+            Margin=Padding.Empty,BackColor=Theme.Card};
+        workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var device=CreateDevicePanel();
         var connection=CreateConnectionPanel();
-        var deviceTitle=device.Controls.OfType<Label>().Single(label=>label.Name=="DeviceHeading");
-        var connectionTitle=connection.Controls.OfType<Label>().Single(label=>label.Name=="ConnectionHeading");
-        var deviceRule=device.GetControlFromPosition(0,2)!;
-        var connectAction=connection.GetControlFromPosition(0,5)!;
+        device.Padding=new Padding(10,6,10,8);
+        device.Margin=new Padding(0,0,0,5);
+        connection.Padding=new Padding(10,6,10,3);
+        connection.Margin=Padding.Empty;
+        foreach(var field in connection.Controls.OfType<Surface>()){
+            field.Margin=new Padding(0,0,0,7);
+            field.Padding=new Padding(12,7,12,7);
+        }
         workspace.Controls.Add(device,0,0);
         workspace.Controls.Add(connection,0,1);
-        device.TabIndex=0;
-        connection.TabIndex=1;
-
-        void ApplySpacing(bool wide)
-        {
-            deviceTitle.Visible=wide;
-            device.Padding=wide?new Padding(20,21,20,20):new Padding(12,5,12,5);
-            deviceRule.Margin=wide?new Padding(0,12,0,7):new Padding(0,4,0,2);
-            connection.Padding=wide?new Padding(22,20,22,20):new Padding(12,5,12,5);
-            connectionTitle.Margin=new Padding(0,0,0,wide?12:5);
-            connectAction.Margin=new Padding(0,0,0,wide?3:0);
-            foreach(var field in connection.Controls.OfType<Surface>()){
-                field.Margin=new Padding(0,0,0,wide?11:5);
-                field.Padding=new Padding(12,wide?9:6,12,wide?9:6);
-            }
-            device.Margin=wide?new Padding(0,0,12,0):new Padding(0,0,0,8);
+        device.TabIndex=0;connection.TabIndex=1;
+        centered.Controls.Add(workspace,1,0);
+        void Fit(){
+            int next=Math.Min(LogicalToDeviceUnits(450),Math.Max(1,centered.ClientSize.Width));
+            if((int)width.Width!=next)width.Width=next;
         }
-
-        ApplySpacing(false);
-        workspace.SizeChanged+=(_,_)=>{
-            bool wide=workspace.ClientSize.Width>=LogicalToDeviceUnits(620);
-            if(wide==(workspace.ColumnCount==2))return;
-            workspace.SuspendLayout();
-            workspace.ColumnStyles.Clear();
-            if(wide){
-                workspace.ColumnCount=2;
-                workspace.SetCellPosition(connection,new TableLayoutPanelCellPosition(1,0));
-                workspace.RowCount=1;
-                workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,42));
-                workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,58));
-            }else{
-                workspace.RowCount=2;
-                workspace.SetCellPosition(connection,new TableLayoutPanelCellPosition(0,1));
-                workspace.ColumnCount=1;
-                workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            }
-            ApplySpacing(wide);
-            workspace.ResumeLayout(true);
-        };
-        return workspace;
+        centered.SizeChanged+=(_,_)=>Fit();
+        return centered;
     }
 
     Surface CreateConnectionPanel()
     {
         var connect=new Surface(1){
-            Name="ConnectionForm",RowCount=6,Padding=new Padding(19,15,19,16),Margin=Padding.Empty,Frameless=false,BackColor=Theme.Card,CornerRadius=18
+            Name="ConnectionForm",RowCount=6,Padding=new Padding(19,15,19,16),Margin=Padding.Empty,Frameless=true,BackColor=Theme.Card,CornerRadius=18
         };
         for(int i=0;i<5;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.RowStyles.Add(new RowStyle(SizeType.Absolute,47));
-        var title=Theme.Caption("Σύνδεση σε άλλο PC",19,true);
+        var title=Theme.Caption("Σύνδεση σε άλλο PC",14,true);
         title.Name="ConnectionHeading";
-        title.Margin=new Padding(0,0,0,13);
+        title.Margin=new Padding(0,0,0,7);
         connect.Controls.Add(title,0,0);
         connect.Controls.Add(Theme.Caption("ID υπολογιστή",9,true),0,1);
         targetId.PlaceholderText="123 456 789";
@@ -151,12 +130,12 @@ internal sealed partial class RemoteForm
     {
         var local=new Surface(1){
             Name="DevicePanel",RowCount=4,Padding=new Padding(18,15,18,16),Margin=Padding.Empty,
-            BackColor=Theme.Device,CornerRadius=18
+            BackColor=Theme.Device,CornerRadius=13
         };
         for(int i=0;i<4;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var title=Theme.Caption("Αυτός ο υπολογιστής",14,true);
+        var title=Theme.Caption("Αυτός ο υπολογιστής",10,true);
         title.Name="DeviceHeading";
-        title.Margin=new Padding(0,0,0,11);
+        title.Margin=new Padding(0,0,0,3);
         local.Controls.Add(title,0,0);
 
         var idRow=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,RowCount=2,Margin=Padding.Empty};
@@ -165,7 +144,7 @@ internal sealed partial class RemoteForm
         var idLabel=Theme.Caption("Το ID μου",9);
         idLabel.Margin=new Padding(0,0,0,1);
         idRow.Controls.Add(idLabel,0,0);
-        ownId.Font=new Font("Consolas",23,FontStyle.Bold);
+        ownId.Font=new Font("Consolas",22,FontStyle.Bold);
         ownId.BackColor=Theme.Device;
         ownId.ForeColor=Theme.Accent;
         ownId.BorderStyle=BorderStyle.None;
@@ -179,7 +158,7 @@ internal sealed partial class RemoteForm
         idRow.Controls.Add(copy,1,0);
         idRow.SetRowSpan(copy,2);
         local.Controls.Add(idRow,0,1);
-        local.Controls.Add(new Panel{Dock=DockStyle.Top,Height=1,BackColor=Theme.Line,Margin=new Padding(0,11,0,6)},0,2);
+        local.Controls.Add(new Panel{Dock=DockStyle.Top,Height=1,BackColor=Theme.Line,Margin=new Padding(0,5,0,3)},0,2);
 
         var actions=new FlowLayoutPanel{
             Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty

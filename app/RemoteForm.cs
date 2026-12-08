@@ -17,7 +17,7 @@ internal sealed partial class RemoteForm : Form
         Name="UpdateProgress",AutoSize=true,Visible=false,Anchor=AnchorStyles.Left|AnchorStyles.Right,
         ForeColor=Theme.Text,Margin=new Padding(9,0,0,6),UseMnemonic=false
     };
-    static readonly Padding HomeInsets=new(24,18,24,0);
+    static readonly Padding HomeInsets=new(16,10,16,4);
     CancellationTokenSource? updateCancel,startupCodecCancel;
     bool closeAfterCancel;
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
@@ -113,7 +113,7 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        ClientSize=new Size(820,504);MinimumSize=new Size(450,550);
+        ClientSize=new Size(510,462);MinimumSize=new Size(420,490);
         homeRoot=BuildHomeView();
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
         sessionRoot=BuildSessionView();
