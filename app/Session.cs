@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Net.WebSockets;
 using System.Net.Sockets;
@@ -141,15 +142,20 @@ internal sealed partial class Session : IDisposable
         {
             if(Volatile.Read(ref closing)!=0)throw new OperationCanceledException();
             if (plain.Length > 500_000) throw new InvalidDataException("Packet too large.");
-            var b = new byte[36 + plain.Length];
-            BinaryPrimitives.WriteInt64BigEndian(b, ++sent);
-            RandomNumberGenerator.Fill(b.AsSpan(8, 12));
-            using var aes = new AesGcm(sendKey ?? throw new CryptographicException(), 16);
-            aes.Encrypt(b.AsSpan(8, 12), plain, b.AsSpan(36), b.AsSpan(20, 16), b.AsSpan(0, 8));
-            if(!Host&&!Authenticated&&sent==1)viewerAuthDigest=SHA256.HashData(b);
-            if(directClient is { } direct)
-                await DirectLanTransport.WriteRecordAsync(direct.GetStream(),b,Token).ConfigureAwait(false);
-            else await Socket.SendAsync(new ArraySegment<byte>(b), WebSocketMessageType.Binary, true, Token).ConfigureAwait(false);
+            int length=36+plain.Length;
+            // Only one sender owns this buffer. Return it after the asynchronous write
+            // completes and transmit exactly the authenticated record, never the pool capacity.
+            var b=ArrayPool<byte>.Shared.Rent(length);
+            try{
+                BinaryPrimitives.WriteInt64BigEndian(b, ++sent);
+                RandomNumberGenerator.Fill(b.AsSpan(8,12));
+                using var aes=new AesGcm(sendKey??throw new CryptographicException(),16);
+                aes.Encrypt(b.AsSpan(8,12),plain,b.AsSpan(36,plain.Length),b.AsSpan(20,16),b.AsSpan(0,8));
+                if(!Host&&!Authenticated&&sent==1)viewerAuthDigest=SHA256.HashData(b.AsSpan(0,length));
+                if(directClient is { } direct)
+                    await DirectLanTransport.WriteRecordAsync(direct.GetStream(),b.AsMemory(0,length),Token).ConfigureAwait(false);
+                else await Socket.SendAsync(new ArraySegment<byte>(b,0,length),WebSocketMessageType.Binary,true,Token).ConfigureAwait(false);
+            }finally{ArrayPool<byte>.Shared.Return(b);}
         }
         finally { sending.Release(); }
     }

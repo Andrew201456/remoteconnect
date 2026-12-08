@@ -144,7 +144,7 @@ internal static class DesktopHostStream
                     await Task.Delay(TimeSpan.FromMilliseconds(120),token).ConfigureAwait(false);
                     continue;
                 }
-                if(statsOutgoing==null&&flow.Pending<=1&&outgoing==null&&
+                if(statsOutgoing==null&&
                     Interlocked.Exchange(ref latestStats,null) is { } stats){
                     statsOutgoing=s.SendAsync(new Packet("streamStats",StreamStats:stats))
                         .WaitAsync(TimeSpan.FromSeconds(10),token);
@@ -319,7 +319,8 @@ internal static class DesktopHostStream
                         lastStats=now;
                         int kbps=(int)Math.Min(int.MaxValue,sentBytes*8/Math.Max(1,now-reportAt));
                         var stats=new LiveHostStats(timing.Backend,spec.Width,spec.Height,fps,spec.Bitrate/1000,kbps,
-                            flow.Delay,flow.Pending,copy.Mean,prepare.Mean,encode.Mean,queue.Mean,send.Mean,audioOn,reverted,flow.BaseDelay,flow.ExcessDelay);
+                            flow.Delay,flow.Pending,copy.Mean,prepare.Mean,encode.Mean,queue.Mean,send.Mean,audioOn,reverted,flow.BaseDelay,flow.ExcessDelay,
+                            setup.Max,copy.Max,encode.Max,send.Max);
                         Interlocked.Exchange(ref latestStats,stats);
                     }
                     Report(now);

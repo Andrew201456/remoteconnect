@@ -46,7 +46,7 @@ internal static class DirectLanTransport
         finally{CryptographicOperations.ZeroMemory(proofKey);}
     }
 
-    internal static async Task WriteRecordAsync(Stream stream,byte[] record,CancellationToken token)
+    internal static async Task WriteRecordAsync(Stream stream,ReadOnlyMemory<byte> record,CancellationToken token)
     {
         if(record.Length<37||record.Length>MaxRecord)throw new InvalidDataException("Invalid direct record.");
         byte[] header=new byte[4];BinaryPrimitives.WriteInt32BigEndian(header,record.Length);
