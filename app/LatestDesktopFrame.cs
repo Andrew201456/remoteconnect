@@ -43,9 +43,14 @@ internal sealed class LatestDesktopFrame : IDisposable
         // Never invoke a presentation callback while holding the frame lock.
         FrameAvailable?.Invoke();
     }
-    internal (Bitmap Image,int Bytes,int Epoch,long ReadyAt,int DesktopEpoch)? Take()
+    internal (Bitmap Image,int Bytes,int Epoch,long ReadyAt,int DesktopEpoch)? Take(out DesktopControlState state)
     {
-        lock(gate){var result=frame;frame=null;return result;}
+        lock(gate){
+            state=desktop;
+            var result=frame;
+            frame=null;
+            return result;
+        }
     }
     public void Dispose()
     {

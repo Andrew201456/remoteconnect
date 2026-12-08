@@ -27,11 +27,11 @@ using(var desktopFrames=new LatestDesktopFrame()){
     desktopFrames.SetDesktop(firstDesktop!);
     desktopFrames.Publish(new Bitmap(2,2),5);
     desktopFrames.SetDesktop(pausedDesktop!);
-    Check(desktopFrames.Take()==null,"desktop pause discards queued frame");
+    Check(desktopFrames.Take(out var pausedSnapshot)==null&&pausedSnapshot==pausedDesktop,"desktop pause discards queued frame");
     desktopFrames.SetDesktop(restoredDesktop!);
     desktopFrames.Publish(new Bitmap(2,2),5);
-    var resumedFrame=desktopFrames.Take()!.Value;
-    using(resumedFrame.Image)Check(resumedFrame.DesktopEpoch==3,"resumed frame is stamped with the current desktop epoch");
+    var resumedFrame=desktopFrames.Take(out var resumedSnapshot)!.Value;
+    using(resumedFrame.Image)Check(resumedFrame.DesktopEpoch==3&&resumedSnapshot==restoredDesktop,"resumed frame is stamped with the current desktop epoch");
 }
 using(var started=new ManualResetEventSlim())
 using(var completed=new ManualResetEventSlim()){
@@ -324,7 +324,7 @@ using(var ready=new LatestDesktopFrame()){
     int signals=0;ready.FrameAvailable=()=>signals++;
     ready.Publish(new Bitmap(2,2),1);
     ready.Publish(new Bitmap(3,3),2);
-    var newestReady=ready.Take()!.Value;using(newestReady.Image)Check(signals==2&&newestReady.Image.Width==3,"immediate presentation signal keeps latest frame");
+    var newestReady=ready.Take(out _)!.Value;using(newestReady.Image)Check(signals==2&&newestReady.Image.Width==3,"immediate presentation signal keeps latest frame");
 }
 var largeVideoPayload=new byte[600_000];
 new Random(42).NextBytes(largeVideoPayload);
@@ -347,14 +347,14 @@ Check(flow.Expired(12000),"oldest frame watchdog");
 using(var slot=new LatestDesktopFrame()){
     slot.Publish(new Bitmap(2,2),10);
     slot.Publish(new Bitmap(3,3),20);
-    var newest=slot.Take()!.Value;
+    var newest=slot.Take(out _)!.Value;
     using(newest.Image)Check(newest.Image.Width==3&&newest.Bytes==20,"latest frame replaces obsolete image");
-    Check(slot.Take()==null,"frame slot drained");
+    Check(slot.Take(out _)==null,"frame slot drained");
     Check(newest.ReadyAt>0&&slot.TakeReplacedCount()==1&&slot.TakeReplacedCount()==0,"pipeline tracks replaced decoded frames");
     slot.SetCursor(1,7);Check(slot.CursorState is {Kind:1,Epoch:7},"cursor state independent of frames");
     Check(RemoteCursor.Valid(1)&&!RemoteCursor.Valid(99)&&RemoteCursor.Resolve(1)==Cursors.Hand,"cursor mapping");
     slot.Publish(new Bitmap(4,4),30,7);
-    var switched=slot.Take()!.Value;using(switched.Image)Check(switched.Epoch==7,"monitor frame epoch preserved");
+    var switched=slot.Take(out _)!.Value;using(switched.Image)Check(switched.Epoch==7,"monitor frame epoch preserved");
 }
 Check(MonitorInfo.Valid([new(0,1920,1080),new(1,2560,1440)]),"monitor list validation");
 Check(!MonitorInfo.Valid([new(1,1920,1080)])&&!MonitorInfo.Valid([]),"invalid monitor list rejected");

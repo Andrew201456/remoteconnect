@@ -196,6 +196,10 @@ internal static class DesktopHostStream
                 if(!pacer.TryStart(captureStarted,period)){
                     await captureWait.WaitAsync(pacer.Remaining(captureStarted)).ConfigureAwait(false);continue;
                 }
+                if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
+                    nextDesktopProbe=0;
+                    continue;
+                }
                 bool switched=current.Epoch!=sentEpoch;
                 List<VideoFrame>? frames;
                 try{
@@ -232,7 +236,23 @@ internal static class DesktopHostStream
                 // All batches are sent in capture order, so patch dependencies stay intact.
                 if(outgoing!=null)await outgoing.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                while(!flow.CanCapture){if(flow.Expired(Environment.TickCount64))throw new IOException("Frame acknowledgment timeout.");await captureWait.WaitAsync().ConfigureAwait(false);}
+                bool desktopInterrupted=false;
+                while(!flow.CanCapture){
+                    long blockedAt=Environment.TickCount64;
+                    if(flow.Expired(blockedAt))throw new IOException("Frame acknowledgment timeout.");
+                    if(blockedAt>=nextDesktopProbe){
+                        desktopInterrupted=DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive;
+                        if(desktopInterrupted)break;
+                        nextDesktopProbe=blockedAt+120;
+                    }
+                    await captureWait.WaitAsync().ConfigureAwait(false);
+                }
+                if(desktopInterrupted||DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
+                    // The discarded batch can be a reference for later H.264 frames.
+                    video.Reset();
+                    nextDesktopProbe=0;
+                    continue;
+                }
                 int size=frames.Sum(f=>f.Bytes.Length);
                 long sendStarted=Stopwatch.GetTimestamp();
                 lastVideo=Environment.TickCount64;

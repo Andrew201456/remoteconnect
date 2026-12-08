@@ -112,7 +112,7 @@ internal sealed class RemoteForm : Form
     const string DesktopPausedMessage="Η απομακρυσμένη επιφάνεια εργασίας δεν είναι διαθέσιμη.\r\nΑν εμφανίζεται προτροπή των Windows, απάντησε τοπικά στο άλλο PC.";
     readonly Label desktopPaused=new(){Dock=DockStyle.Fill,Visible=false,TextAlign=ContentAlignment.MiddleCenter,
         ForeColor=Theme.Text,BackColor=Theme.Viewer,Text=DesktopPausedMessage};
-    int presentedDesktopEpoch=-1;
+    int presentedDesktopEpoch=-1,shownDesktopStateEpoch;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
     readonly System.Windows.Forms.Timer listener = new() { Interval = 1600 };
     readonly System.Windows.Forms.Timer clipboardTimer = new() { Interval = 80 };
@@ -305,7 +305,10 @@ internal sealed class RemoteForm : Form
         };
         stop.Click += (_,_) => { if(session?.Host==true)paused=true; End("Η πρόσβαση διακόπηκε."); };
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
-        listener.Tick += async (_,_) => await ListenAsync();
+        listener.Tick += async (_,_) =>{
+            lock(inputGate){if(inputSession==null)ReleaseInput();}
+            await ListenAsync();
+        };
         if(startServices)listener.Start();
         timer.Tick += (_,_) => { if(CanControl && Visible && WindowState!=FormWindowState.Minimized) { PresentLatestDesktop(); PresentRemoteCursor(); UpdateStreamStats(); } };
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
@@ -1199,18 +1202,23 @@ internal sealed class RemoteForm : Form
     {
         if(!CanControl||!Visible||WindowState==FormWindowState.Minimized||latestDesktop is not { } slot)return;
         bool tracksDesktop=session?.DesktopStatus==true;
-        var desktop=slot.Desktop;
-        if(tracksDesktop&&desktop.Epoch>0&&desktop.Epoch!=presentedDesktopEpoch&&
-            (!desktop.Available||presentedDesktopEpoch>0||desktopPaused.Visible)){
-            presentedDesktopEpoch=-1;
-            latestMove=null;
-            var oldImage=screen.Image;
-            screen.Image=null;oldImage?.Dispose();
-            displayedCursor=-1;screen.Cursor=Cursors.Default;
-            desktopPaused.Text=desktop.Available?"Αναμονή νέας εικόνας…":DesktopPausedMessage;
-            if(!desktopPaused.Visible){desktopPaused.BringToFront();desktopPaused.Show();}
+        var pending=slot.Take(out var desktop);
+        if(tracksDesktop&&desktop.Epoch>0&&desktop.Epoch!=shownDesktopStateEpoch){
+            shownDesktopStateEpoch=desktop.Epoch;
+            lastReceivedAt=lastStatsAt=Environment.TickCount64;
+            receivedFrames=lastImageBytes=0;
+            status.Text=desktop.Available?"Αναμονή νέας εικόνας…":"Αναμονή τοπικής ενέργειας στο άλλο PC";
+            if(!desktop.Available||desktop.Epoch>1){
+                presentedDesktopEpoch=-1;
+                latestMove=null;
+                var oldImage=screen.Image;
+                screen.Image=null;oldImage?.Dispose();
+                displayedCursor=-1;screen.Cursor=Cursors.Default;
+                desktopPaused.Text=desktop.Available?"Αναμονή νέας εικόνας…":DesktopPausedMessage;
+                if(!desktopPaused.Visible){desktopPaused.BringToFront();desktopPaused.Show();}
+            }
         }
-        if(slot.Take() is not { } next)return;
+        if(pending is not { } next)return;
         if((tracksDesktop&&(!desktop.Available||next.DesktopEpoch!=desktop.Epoch||slot.Desktop!=desktop))||
             (session?.MultiMonitor==true&&next.Epoch!=requestedMonitorEpoch)){next.Image.Dispose();return;}
         presentedDesktopEpoch=next.DesktopEpoch;
@@ -1544,10 +1552,11 @@ internal sealed class RemoteForm : Form
     }
     void ReleaseInput()
     {
-        if((heldKeys.Count>0||heldButtons.Count>0)&&DesktopAvailabilityCheck.Read()==DesktopAvailability.Interactive){
-            foreach (int k in heldKeys) Key(k, true);
-            foreach (int b in heldButtons) MouseButton(b, true);
-        }
+        if(heldKeys.Count==0&&heldButtons.Count==0)return;
+        // A later listener tick can finish cleanup if Windows switched desktops during disconnect.
+        if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return;
+        foreach (int k in heldKeys) Key(k, true);
+        foreach (int b in heldButtons) MouseButton(b, true);
         heldKeys.Clear(); heldButtons.Clear();
     }
     void End(string message)
@@ -1566,7 +1575,7 @@ internal sealed class RemoteForm : Form
         if (s is {Host:false} && WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
         Text = "FlameSupport"; TopMost = false; listening = false;
         latestMove=null;if(s is {Host:false}&&!homeSize.IsEmpty){Size=homeSize;homeSize=Size.Empty;}
-        presentedDesktopEpoch=-1;desktopPaused.Hide();
+        presentedDesktopEpoch=-1;shownDesktopStateEpoch=0;desktopPaused.Hide();
         screen.Visible = false; UpdateButtons(); ApplyViewerLayout();
         screen.FrameReadyAt=0;screen.RenderWait=screen.RenderDraw=default;
         var im = screen.Image; screen.Image = null; im?.Dispose();
