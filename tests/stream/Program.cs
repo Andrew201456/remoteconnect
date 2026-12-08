@@ -694,8 +694,8 @@ Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rec
     LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
     "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
-const int compactWidth=650,homeHeight=440;
-foreach(int width in new[]{780,compactWidth,740}){
+const int compactWidth=650,homeHeight=478,wideWidth=950;
+foreach(int width in new[]{wideWidth,compactWidth,780}){
     form.ClientSize=new Size(width,homeHeight);
     // Reproduce layout invalidations from minimize/restore and a large window.
     int originalHeight=Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση").Height;
@@ -717,8 +717,12 @@ foreach(int width in new[]{780,compactWidth,740}){
     var workspace=(TableLayoutPanel)connectionForm.Parent!;
     var connectCell=workspace.GetCellPosition(connectionForm);
     var deviceCell=workspace.GetCellPosition(devicePanel);
-    Check(connectCell.Column==0&&deviceCell.Column==1&&deviceCell.Row==connectCell.Row&&workspace.ColumnCount==2,
-        "home shows separate outgoing and incoming cards, with connection first");
+    Check(deviceCell.Column==0&&connectCell.Column==1&&deviceCell.Row==connectCell.Row&&workspace.ColumnCount==2,
+        "home shows the local device to the left of the connection form");
+    var navigation=controls.OfType<HomeNavigation>().Single();
+    Check(navigation.Visible&&navigation.Right<=workspace.Parent!.Left&&
+        navigation.Controls.OfType<Button>().Select(b=>b.Text).ToHashSet().SetEquals(["Αρχική","Ιστορικό","Σχετικά"]),
+        "home navigation is visible in its own rail");
     Check(controls.OfType<ActionButton>().Single(b=>b.Text=="Αντιγραφή").AccessibleName=="Αντιγραφή του ID μου",
         "copy icon has an accessible name");
     Check(connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="ID υπολογιστή")
@@ -752,9 +756,9 @@ foreach(int width in new[]{780,compactWidth,740}){
     connectionStatus.Text="Το άλλο PC δεν ολοκλήρωσε τη σύνδεση. Έλεγξε ότι είναι Online.";
     statusStrip.PerformLayout();
     form.PerformLayout();
-    Check(statusStrip.Name=="HomeStatus"&&statusStrip.Top>=workspace.Bottom&&
+    Check(statusStrip.Name=="HomeStatus"&&statusStrip.Parent==devicePanel&&
         statusStrip.ClientRectangle.Contains(connectionStatus.Bounds)&&
-        statusStrip.Parent!.ClientRectangle.Contains(statusStrip.Bounds),"connection feedback fits beneath both cards");
+        statusStrip.Parent!.ClientRectangle.Contains(statusStrip.Bounds),"connection feedback fits inside the local-device card");
     Check(connect.Width>150,"full width connect button");
     Check(connect.Height==connect.MinimumSize.Height&&connect.Height==connect.MaximumSize.Height,"fixed connect button height");
     var updateButton=controls.OfType<Button>().Single(b=>b.Text=="Έλεγχος για ενημερώσεις");
@@ -788,7 +792,7 @@ foreach(int width in new[]{780,compactWidth,740}){
     if(width==compactWidth){
         var connectionBounds=new Rectangle(content.PointToClient(connectionForm.PointToScreen(Point.Empty)),connectionForm.Size);
         Check(content.ClientRectangle.Contains(connectionBounds),"compact connection card remains fully visible during an update");
-        Check(content.ClientRectangle.Contains(statusStrip.Bounds)&&statusStrip.ClientRectangle.Contains(connectionStatus.Bounds),
+        Check(devicePanel.ClientRectangle.Contains(statusStrip.Bounds)&&statusStrip.ClientRectangle.Contains(connectionStatus.Bounds),
             "connection feedback stays visible while download progress is shown");
         if(captureUi){
             form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
@@ -802,7 +806,7 @@ foreach(int width in new[]{780,compactWidth,740}){
     form.SetUpdateProgress(null);
     updateButton.Enabled=true;
     Check(!progress.Visible,"updater footer releases its progress row after the download");
-    if((width==780||width==compactWidth)&&captureUi){
+    if((width==wideWidth||width==compactWidth)&&captureUi){
         foreach(var input in inputs.Where(b=>!b.ReadOnly))input.Enabled=true;
         connect.Enabled=true;
         controls.OfType<Button>().Single(b=>b.Text=="Αντιγραφή").Enabled=true;
@@ -816,15 +820,15 @@ foreach(int width in new[]{780,compactWidth,740}){
         var sourcePoint=new Point(buttonSamplePoint.X-form.Left,buttonSamplePoint.Y-form.Top);
         Check(form.ClientRectangle.Contains(buttonOrigin)&&connect.Visible&&
             new Rectangle(Point.Empty,preview.Size).Contains(sourcePoint)&&
-            preview.GetPixel(sourcePoint.X,sourcePoint.Y).R>150,"WinForms preview paints the primary action");
+            preview.GetPixel(sourcePoint.X,sourcePoint.Y).B>120,"WinForms preview paints the violet primary action");
         using var buffer=new MemoryStream();
         preview.Save(buffer,ImageFormat.Png);
         string encoded=Convert.ToBase64String(buffer.ToArray());
         for(int i=0;i<encoded.Length;i+=1_000)
-            Console.WriteLine((width==780?"UI_WIDE_PREVIEW_PNG ":"UI_COMPACT_PREVIEW_PNG ")+
+            Console.WriteLine((width==wideWidth?"UI_WIDE_PREVIEW_PNG ":"UI_COMPACT_PREVIEW_PNG ")+
                 encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
     }
-    if(width==780||width==compactWidth){
+    if(width==wideWidth||width==compactWidth){
         var homeRoot=content.Parent!;
         homeRoot.Hide();
         sessionRoot.Show();
@@ -864,6 +868,42 @@ foreach(int width in new[]{780,compactWidth,740}){
         homeRoot.Show();
     }
 
+}
+// Exercise the real key handler, fullscreen layout and monitor records over loopback.
+using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+using(var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0))
+using(var viewer=new Session("fullscreen-shortcut-test",false){Authenticated=true,MultiMonitor=true})
+using(var host=new Session("fullscreen-shortcut-test",true)){
+    const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+    listener.Start();
+    var pending=listener.AcceptTcpClientAsync(timeout.Token);
+    using var client=new System.Net.Sockets.TcpClient();
+    client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint,timeout.Token).GetAwaiter().GetResult();
+    using var receiver=pending.GetAwaiter().GetResult();
+    typeof(Session).GetField("directClient",ports)!.SetValue(viewer,client);
+    var key=System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+    typeof(Session).GetField("sendKey",ports)!.SetValue(viewer,key);
+    typeof(Session).GetField("receiveKey",ports)!.SetValue(host,(byte[])key.Clone());
+    var formType=typeof(RemoteForm);
+    formType.GetField("session",ports)!.SetValue(form,viewer);
+    formType.GetField("accepted",ports)!.SetValue(form,true);
+    formType.GetMethod("SetMonitors",ports)!.Invoke(form,[new MonitorInfo[]{new(0,1920,1080),new(1,2560,1440)}]);
+    var cmd=formType.GetMethod("ProcessCmdKey",ports)!;
+    bool Press(Keys keyCode,int flags=0)=>cmd.Invoke(form,[Message.Create(form.Handle,0x100,(nint)keyCode,flags),keyCode]) is true;
+    Packet ReadMonitor(){
+        var record=DirectLanTransport.ReadRecordAsync(receiver.GetStream(),timeout.Token).GetAwaiter().GetResult();
+        return host.Open(record!);
+    }
+    try{
+        Check(Press(Keys.F11)&&form.FormBorderStyle==FormBorderStyle.None,"F11 enters the full-screen viewer");
+        Check(Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:1,MonitorEpoch:1},
+            "F10 selects the second monitor through the fullscreen viewer");
+        Check(Press(Keys.F10,0x40000000)&&Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:0,MonitorEpoch:2},
+            "holding F10 does not advance again, and the next press wraps to the first monitor");
+        Check(form.FormBorderStyle==FormBorderStyle.None,"F10 leaves fullscreen active");
+    }finally{
+        formType.GetMethod("End",ports)!.Invoke(form,["Offline"]);
+    }
 }
 // Close through the new explicit Exit action rather than hiding to the tray.
 using(var exitForm=new RemoteForm(startServices:false)){

@@ -2,6 +2,8 @@ using System.Diagnostics;
 
 internal sealed partial class RemoteForm
 {
+    bool monitorShortcutDown;
+
     void SetMonitors(MonitorInfo[] monitors)
     {
         remoteMonitors=monitors;
@@ -27,6 +29,10 @@ internal sealed partial class RemoteForm
         await SafeSend(new Packet("monitorSelect",Monitor:index,MonitorEpoch:epoch));
         if(session==active&&CanControl)screen.Focus();
     }
+
+    Task SelectNextMonitorAsync() => remoteMonitors.Length > 1
+        ? SelectMonitorAsync((requestedMonitor + 1) % remoteMonitors.Length)
+        : Task.CompletedTask;
 
     void PresentRemoteCursor()
     {
@@ -182,7 +188,15 @@ internal sealed partial class RemoteForm
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         if(CanControl&&keyData==Keys.F9){OpenStreamSettings();return true;}
-        if(CanControl&&keyData==Keys.F10){OpenMonitorMenu();return true;}
+        if(CanControl&&keyData==Keys.F10){
+            monitorShortcutDown=true;
+            // Bit 30 indicates key repeat. Advance one display per physical press.
+            if((msg.LParam.ToInt64() & 0x40000000) == 0){
+                if(fullscreen)_=SelectNextMonitorAsync();
+                else OpenMonitorMenu();
+            }
+            return true;
+        }
         if (CanControl && keyData == Keys.F11) { ToggleFullscreen(); return true; }
         if(CanControl&&keyData==Keys.F8){OpenStreamSettings();return true;}
         if (CanControl && (fullscreen || WindowState == FormWindowState.Maximized) && keyData == (Keys.Control | Keys.Alt | Keys.Escape))
@@ -249,11 +263,8 @@ internal sealed partial class RemoteForm
             using var rule=new Pen(Theme.Line);
             e.Graphics.DrawLine(rule,0,sessionBar.Height-1,sessionBar.Width,sessionBar.Height-1);
         };
-        nextMonitorButton.Click+=async (_,_)=>{
-            int count=remoteMonitors.Length;
-            if(count>1)await SelectMonitorAsync((requestedMonitor+1)%count);
-        };
-        monitorTips.SetToolTip(nextMonitorButton,"Επόμενη απομακρυσμένη οθόνη");
+        nextMonitorButton.Click+=async (_,_)=>await SelectNextMonitorAsync();
+        monitorTips.SetToolTip(nextMonitorButton,"Επόμενη οθόνη (F10 σε πλήρη οθόνη)");
         fullScreenButton.Click+=(_,_)=>ToggleFullscreen();
         monitorTips.SetToolTip(fullScreenButton,"Πλήρης οθόνη (F11)");
         ConfigureSystemActions();

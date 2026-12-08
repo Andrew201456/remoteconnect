@@ -17,7 +17,7 @@ internal sealed partial class RemoteForm : Form
         Name="UpdateProgress",AutoSize=true,Visible=false,Anchor=AnchorStyles.Left|AnchorStyles.Right,
         ForeColor=Theme.Text,Margin=new Padding(9,0,0,6),UseMnemonic=false
     };
-    static readonly Padding HomeInsets=new(20,14,20,8);
+    static readonly Padding HomeInsets=new(14,14,14,12);
     CancellationTokenSource? updateCancel,startupCodecCancel;
     bool closeAfterCancel;
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
@@ -128,7 +128,7 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        ClientSize=new Size(740,440);MinimumSize=SizeFromClientSize(new Size(650,440));
+        ClientSize=new Size(950,520);MinimumSize=SizeFromClientSize(new Size(650,478));
         homeRoot=BuildHomeView();
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
         sessionRoot=BuildSessionView();
@@ -205,7 +205,14 @@ internal sealed partial class RemoteForm : Form
             if(!CanControl)return;
             e.Handled=true; QueueKeyboard("keyDown",e.KeyValue,e.Control&&e.KeyCode==Keys.V);
         };
-        screen.KeyUp += (_,e) => { if(CanControl) { e.Handled=true; QueueKeyboard("keyUp",e.KeyValue,false); } };
+        screen.KeyUp += (_,e) => {
+            if(e.KeyCode==Keys.F10&&monitorShortcutDown){
+                monitorShortcutDown=false;
+                e.Handled=true;
+                return;
+            }
+            if(CanControl){e.Handled=true;QueueKeyboard("keyUp",e.KeyValue,false);}
+        };
         screen.LostFocus += (_,_) => { if(CanControl) QueueKeyboard("release",0,false); };
         FormClosing += (_,e) => {
             if(updateCancel!=null){closeAfterCancel=true;e.Cancel=true;updateCancel.Cancel();return;}

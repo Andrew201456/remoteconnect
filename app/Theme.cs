@@ -73,6 +73,8 @@ internal static class Theme
 internal sealed class Surface : TableLayoutPanel
 {
     internal int CornerRadius=13;
+    internal Color GradientEnd;
+    internal Color BorderTint;
 
     internal Surface(int columns)
     {
@@ -95,8 +97,11 @@ internal sealed class Surface : TableLayoutPanel
         g.Clear(Parent?.BackColor??Theme.Night);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using var shape=Theme.Round(new Rectangle(0,0,Width-1,Height-1),BackColor==Theme.Field?7:CornerRadius);
-        using var fill=new SolidBrush(BackColor);
-        using var border=new Pen(ContainsFocus&&BackColor==Theme.Field?Theme.Accent:Theme.Line);
+        bool themed=!SystemInformation.HighContrast;
+        using Brush fill=GradientEnd.IsEmpty||!themed?new SolidBrush(BackColor):
+            new LinearGradientBrush(ClientRectangle,BackColor,GradientEnd,55f);
+        using var border=new Pen(ContainsFocus&&BackColor==Theme.Field?Theme.Accent:
+            themed&&!BorderTint.IsEmpty?BorderTint:Theme.Line);
         g.FillPath(fill,shape);
         g.DrawPath(border,shape);
     }
@@ -107,6 +112,7 @@ internal enum ButtonGlyph { None, Copy, Check, Fullscreen }
 internal sealed class ActionButton : Button
 {
     internal bool Quiet;
+    internal bool VioletAccent;
     ButtonGlyph glyph;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal ButtonGlyph Glyph
@@ -226,7 +232,11 @@ internal sealed class ActionButton : Button
 
         using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),10);
         if(!Quiet||hover>0){
-            using var fill=new SolidBrush(fillColor);
+            using Brush fill=VioletAccent&&Enabled
+                ? new LinearGradientBrush(ClientRectangle,
+                    Blend(Color.FromArgb(147,75,231),Color.FromArgb(169,107,247),hover),
+                    Color.FromArgb(78,36,173),18f)
+                : new SolidBrush(fillColor);
             g.FillPath(fill,shape);
         }
         if(Focused&&ShowFocusCues||!Quiet&&!primary){
@@ -234,7 +244,7 @@ internal sealed class ActionButton : Button
             using var border=new Pen(line);
             g.DrawPath(border,shape);
         }
-        Color ink=Enabled?(primary?Theme.OnAccent:ForeColor):Theme.Muted;
+        Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):Theme.Muted;
         if(glyph==ButtonGlyph.None)
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);

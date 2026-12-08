@@ -276,6 +276,7 @@ internal sealed partial class RemoteForm
             s.HostUser=RemoteSystemActions.SafeIdentityText(p.HostUser);
             s.HostWindowsSession=p.HostWindowsSession;
             accepted = true; status.Text = "Αναμονή εικόνας…";
+            RememberConnection(s.PeerId??hostId);
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
             homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
             peerLabel.Text="PC "+DeviceDirectory.Format(s.PeerId??hostId);
@@ -333,7 +334,7 @@ internal sealed partial class RemoteForm
         viewerAudio?.SetEnabled(false);viewerAudio=null;
         keyboardSend=Task.CompletedTask;
         lastInputProbe=0;
-        SetMonitors([]);displayedCursor=-1;screen.Cursor=Cursors.Default;
+        SetMonitors([]);monitorShortcutDown=false;displayedCursor=-1;screen.Cursor=Cursors.Default;
         lock(inputGate){inputSession=null;ReleaseInput();}
         if(s!=null)disconnecting=Task.WhenAll(disconnecting,s.CloseGracefullyAsync());
         latestDesktop?.Dispose(); latestDesktop=null;
