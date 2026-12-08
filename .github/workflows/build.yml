@@ -34,6 +34,12 @@ jobs:
           FLAMESUPPORT_UI_PREVIEW: '1'
           FLAMESUPPORT_TEST_AVC444: '1'
         run: dotnet run --project tests/stream/StreamTests.csproj -c Release
+      - name: Show codec diagnostics on test failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $trace = Join-Path $env:LOCALAPPDATA 'FlameSupport/stream.log'
+          if (Test-Path $trace) { Select-String -Path $trace -Pattern 'H264' | Select-Object -Last 25 }
       - name: Publish FlameSupport and legacy updater bridge
         shell: pwsh
         run: |

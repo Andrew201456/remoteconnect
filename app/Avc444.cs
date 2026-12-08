@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Drawing.Imaging;
 using FFmpeg.AutoGen;
 
-internal static unsafe class Avc444
+internal static class Avc444
 {
     internal static readonly string DirectoryPath=Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FlameSupport","avc444");
@@ -10,18 +10,29 @@ internal static unsafe class Avc444
     static readonly Lazy<bool> loaded=new(Load);
     internal static bool NeedsRestart=>attemptedDirectory!=null&&attemptedDirectory!=LibraryDirectory;
     static volatile string? attemptedDirectory;
-    static readonly Lazy<Task<bool>> encoderReady=new(()=>Task.Run(ProbeEncoder));
-    static readonly Lazy<Task<bool>> decoderReady=new(()=>Task.Run(ProbeDecoder));
+    // Resolve the native bindings serially the first time they are loaded.
+    static readonly Lazy<Task<(bool Encoder,bool Decoder)>> readiness=new(
+        ()=>Task.Run(()=>(ProbeEncoder(),ProbeDecoder())));
+
     internal static void WarmUp()
     {
-        if(LibraryDirectory==null)return;
-        _=encoderReady.Value;
-        _=decoderReady.Value;
+        if(LibraryDirectory!=null)_=readiness.Value;
     }
-    internal static Task<bool> CanEncodeAsync(CancellationToken token)=>LibraryDirectory==null
-        ?Task.FromResult(false):MfVideo.WaitForProbeAsync(encoderReady.Value,TimeSpan.FromMilliseconds(750),token);
-    internal static Task<bool> CanDecodeAsync(CancellationToken token)=>LibraryDirectory==null
-        ?Task.FromResult(false):MfVideo.WaitForProbeAsync(decoderReady.Value,TimeSpan.FromMilliseconds(750),token);
+    internal static async Task PrepareAsync(CancellationToken token)
+    {
+        await GetReadinessAsync(TimeSpan.FromSeconds(6),token).ConfigureAwait(false);
+    }
+    internal static async Task<bool> CanEncodeAsync(CancellationToken token)=>
+        (await GetReadinessAsync(TimeSpan.FromMilliseconds(750),token).ConfigureAwait(false)).Encoder;
+    internal static async Task<bool> CanDecodeAsync(CancellationToken token)=>
+        (await GetReadinessAsync(TimeSpan.FromMilliseconds(750),token).ConfigureAwait(false)).Decoder;
+
+    static async Task<(bool Encoder,bool Decoder)> GetReadinessAsync(TimeSpan timeout,CancellationToken token)
+    {
+        if(LibraryDirectory==null)return default;
+        try{return await readiness.Value.WaitAsync(timeout,token).ConfigureAwait(false);}
+        catch(TimeoutException){return default;}
+    }
     static bool Load()
     {
         attemptedDirectory=LibraryDirectory;
@@ -53,7 +64,7 @@ internal static unsafe class Avc444
     {
         if(result<0)throw new IOException($"AVC 4:4:4 {operation} failed ({result}).");
     }
-    internal static void Allocate(AVFrame* frame,Size size,AVPixelFormat format)
+    internal static unsafe void Allocate(AVFrame* frame,Size size,AVPixelFormat format)
     {
         frame->width=size.Width;
         frame->height=size.Height;

@@ -207,8 +207,8 @@ if(Environment.GetEnvironmentVariable("FLAMESUPPORT_TEST_AVC444")=="1"){
         Check(startup.PrepareCodecOnStartupAsync().IsCompletedSuccessfully,
             "an installed add-on is reused on subsequent launches");
     }
-    Check(Avc444.CanEncodeAsync(CancellationToken.None).GetAwaiter().GetResult()
-        &&Avc444.CanDecodeAsync(CancellationToken.None).GetAwaiter().GetResult(),"AVC 4:4:4 add-on initializes");
+    Check(Avc444.CanEncodeAsync(CancellationToken.None).GetAwaiter().GetResult(),"automatic startup prepares the AVC 4:4:4 encoder");
+    Check(Avc444.CanDecodeAsync(CancellationToken.None).GetAwaiter().GetResult(),"automatic startup prepares the AVC 4:4:4 decoder");
     var spec=balanced with {Fps=30};
     var pixels=new byte[spec.Width*spec.Height*4];
     for(int i=0;i<pixels.Length;i+=4)pixels[i+2]=240;

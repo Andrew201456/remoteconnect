@@ -700,7 +700,7 @@ internal sealed class RemoteForm : Form
 
     internal async Task PrepareCodecOnStartupAsync()
     {
-        if(AvcAddon.IsInstalled){Avc444.WarmUp();return;}
+        bool alreadyInstalled=AvcAddon.IsInstalled;
         using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(2));
         startupCodecCancel=cancel;
         UpdateButtons();
@@ -711,9 +711,12 @@ internal sealed class RemoteForm : Form
         });
         bool completed=false;
         try{
-            await AvcAddon.InstallAsync(((IProgress<int>)progress).Report,cancel.Token);
+            if(!alreadyInstalled){
+                await AvcAddon.InstallAsync(((IProgress<int>)progress).Report,cancel.Token);
+                StreamTrace.Write("H264 add-on installed at startup");
+            }
             completed=AvcAddon.IsInstalled;
-            if(completed)StreamTrace.Write("H264 add-on installed at startup");
+            await Avc444.PrepareAsync(cancel.Token);
         }catch(Exception ex){
             StreamTrace.Write("H264 startup preparation failed: "+ex.GetType().Name+" "+ex.Message);
         }finally{
@@ -721,7 +724,6 @@ internal sealed class RemoteForm : Form
             if(!closing&&!IsDisposed){
                 if(closeAfterCancel){exitRequested=true;Close();}
                 else{
-                    Avc444.WarmUp();
                     SetUpdateProgress(completed?null:"Η λήψη H.264 απέτυχε. Δοκίμασε από τις Ρυθμίσεις.");
                     UpdateButtons();
                     _=ListenAsync();
