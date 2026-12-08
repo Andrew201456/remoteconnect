@@ -30,6 +30,10 @@ internal sealed class StreamCpuMeter:IDisposable
     readonly Process process=Process.GetCurrentProcess();
     TimeSpan previousCpu;
     long previousAt;
+    int previousGen2=GC.CollectionCount(2);
+    internal double LastTotalCpuPercent {get;private set;}=-1;
+    internal long WorkingSetMiB {get;private set;}
+    internal int LastGen2Collections {get;private set;}
 
     // 100% is one logical core's worth of CPU time.
     internal string Sample()
@@ -37,8 +41,12 @@ internal sealed class StreamCpuMeter:IDisposable
         try{
             long now=Stopwatch.GetTimestamp();
             var cpu=process.TotalProcessorTime;
-            string result=previousAt==0||previousAt==now?"-":(100*(cpu-previousCpu).TotalMilliseconds/
-                Stopwatch.GetElapsedTime(previousAt,now).TotalMilliseconds).ToString("F0",CultureInfo.InvariantCulture);
+            double corePercent=previousAt==0||previousAt==now?-1:100*(cpu-previousCpu).TotalMilliseconds/
+                Stopwatch.GetElapsedTime(previousAt,now).TotalMilliseconds;
+            LastTotalCpuPercent=corePercent<0?-1:corePercent/Math.Max(1,Environment.ProcessorCount);
+            process.Refresh();WorkingSetMiB=process.WorkingSet64/(1024*1024);
+            int gen2=GC.CollectionCount(2);LastGen2Collections=gen2-previousGen2;previousGen2=gen2;
+            string result=corePercent<0?"-":corePercent.ToString("F0",CultureInfo.InvariantCulture);
             previousAt=now;
             previousCpu=cpu;
             return result;

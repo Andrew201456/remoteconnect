@@ -11,6 +11,7 @@ internal static class DesktopHostStream
         var flow=new DesktopFrameWindow();
         var desktopGate=new DesktopSessionGate();
         int mode=initialMode,videoRestart=0;
+        long lastInputAt=0;
         var options=s.LiveTuning?LiveStreamOptions.ForProfile(initialMode):new LiveStreamOptions();
         var selection=new MonitorSelection(0,0);
         if(s.MultiMonitor)await s.SendAsync(new Packet("monitors",Monitors:displays.Select((r,i)=>new MonitorInfo(i,r.Width,r.Height)).ToArray())).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
@@ -76,6 +77,8 @@ internal static class DesktopHostStream
                     var current=Volatile.Read(ref selection);
                     if(desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)&&
                         (!s.MultiMonitor||packet.Type=="release"||packet.MonitorEpoch==current.Epoch)){
+                        if(packet.Type is "move" or "down" or "up" or "wheel" or "keyDown" or "keyUp")
+                            Interlocked.Exchange(ref lastInputAt,Environment.TickCount64);
                         await input(packet,displays[current.Index]).ConfigureAwait(false);
                         // Only new viewers request an echo, and at most one write is
                         // outstanding. It measures the complete input round trip.
@@ -107,7 +110,7 @@ internal static class DesktopHostStream
             long lastAdapt=Environment.TickCount64;
             long reportAt=lastAdapt;
             long sentBytes=0,lastSentAt=0,flowWaitTicks=0;
-            int idlePolls=0,emptyEncodes=0;
+            int idlePolls=0,emptyEncodes=0,gdiProbes=0;
             TimingSamples sendGap=default;
             TimingSamples setup=default,copy=default,prepare=default,encode=default,queue=default,send=default;
             using var cpu=new StreamCpuMeter();
@@ -215,6 +218,9 @@ internal static class DesktopHostStream
                     ?encoders.Select(activeVideo)
                     :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
                 var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
+                // Allow a higher quality ceiling only on a demonstrated low-delay path.
+                if(s.IsDirect&&activeVideo.IsAutomatic&&flow.BaseDelay>0&&flow.BaseDelay<30&&flow.ExcessDelay<20)
+                    videoSpec=videoSpec with {Bitrate=Math.Max(videoSpec.Bitrate,6_000_000)};
                 int fps=activeVideo.Adaptive||activeVideo.Profile==1?pacer.TargetFps(videoSpec.Fps,now,flow.CongestionDelay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 bool response=activeVideo.IsAutomatic||activeVideo.Profile==1;
@@ -233,9 +239,12 @@ internal static class DesktopHostStream
                     continue;
                 }
                 bool switched=current.Epoch!=sentEpoch;
+                long lastInput=Interlocked.Read(ref lastInputAt);
+                bool interacting=lastInput!=0&&now-lastInput<750;
                 List<VideoFrame>? frames;
                 try{
-                    frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444);
+                    frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444,interacting);
+                    if(video.UsedGdiProbe)Interlocked.Increment(ref gdiProbes);
                 }catch(Exception) when(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
                     nextDesktopProbe=0;
                     continue;
@@ -269,7 +278,7 @@ internal static class DesktopHostStream
                 if(frames==null){
                     if(video.WaitingForDesktopFrame){
                         Interlocked.Increment(ref idlePolls);
-                        pacer.RetryIdle(Stopwatch.GetTimestamp(),Math.Max(1,Stopwatch.Frequency/500));
+                        pacer.RetryIdle(Stopwatch.GetTimestamp(),Math.Max(1,Stopwatch.Frequency/(interacting?250:125)));
                         await captureWait.WaitAsync(pacer.Remaining(Stopwatch.GetTimestamp())).ConfigureAwait(false);
                     }else Interlocked.Increment(ref emptyEncodes);
                     continue;
@@ -325,7 +334,6 @@ internal static class DesktopHostStream
                 double sendMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                 string codec=$"{(config.Chroma444?"h264-444":"h264-420")}/{H264Backends.Name(config.Encoder)}";
                 string backend=$"{timing.Backend}/{codec}";
-                if(lastBackend!=null&&backend!=lastBackend)Report(Environment.TickCount64);
                 lastBackend=backend;
                 setup.Add(timing.SetupMs);
                 copy.Add(timing.CaptureMs);
@@ -339,6 +347,7 @@ internal static class DesktopHostStream
                 sentBytes+=size;
                 long now=Environment.TickCount64;
                 if(now-reportAt>=1000){
+                    string cpuSample=cpu.Sample();
                     if(s.LiveTuning&&now-lastStats>=1000){
                         lastStats=now;
                         int kbps=(int)Math.Min(int.MaxValue,sentBytes*8/Math.Max(1,now-reportAt));
@@ -346,19 +355,20 @@ internal static class DesktopHostStream
                             flow.Delay,flow.Pending,copy.Mean,prepare.Mean,encode.Mean,queue.Mean,send.Mean,audioOn,reverted,flow.BaseDelay,flow.ExcessDelay,
                             setup.Max,copy.Max,encode.Max,send.Max,send.Count*1000d/Math.Max(1,now-reportAt),sendGap.Max,
                             Interlocked.Exchange(ref idlePolls,0),Interlocked.Exchange(ref emptyEncodes,0),
-                            Stopwatch.GetElapsedTime(0,Interlocked.Exchange(ref flowWaitTicks,0)).TotalMilliseconds);
+                            Stopwatch.GetElapsedTime(0,Interlocked.Exchange(ref flowWaitTicks,0)).TotalMilliseconds,
+                            cpu.LastTotalCpuPercent,cpu.WorkingSetMiB,cpu.LastGen2Collections,Interlocked.Exchange(ref gdiProbes,0));
                         Interlocked.Exchange(ref latestStats,stats);
                     }
-                    Report(now);
+                    Report(now,cpuSample);
                 }
             }
 
-            void Report(long now)
+            void Report(long now,string? cpuSample=null)
             {
                 if(send.Count>0){
                     StreamTrace.Write($"pipeline host path={lastBackend} count={send.Count} window_ms={now-reportAt} bytes={sentBytes} "+
                         $"setup_ms={setup.Take()} capture_ms={copy.Take()} prep_ms={prepare.Take()} encode_ms={encode.Take()} "+
-                        $"send_queue_ms={queue.Take()} send_ms={send.Take()} pending={flow.Pending} process_cpu_pct={cpu.Sample()}");
+                        $"send_queue_ms={queue.Take()} send_ms={send.Take()} pending={flow.Pending} process_cpu_pct={cpuSample??cpu.Sample()}");
                     sentBytes=0;
                     sendGap=default;
                 }

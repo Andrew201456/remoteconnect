@@ -4,9 +4,9 @@ internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0
     internal static LiveStreamOptions ForAutomatic(bool audio=false)=>new(Height:1080,Audio:audio);
     internal bool IsAutomatic=>Adaptive&&Profile==-1&&Encoder==0&&Chroma==0&&Height==1080&&Fps==0&&BitrateKbps==0;
     internal static LiveStreamOptions ForProfile(int mode,bool audio=false)=>mode switch {
-        1=>new(Chroma:420,Height:1080,Fps:60,BitrateKbps:1600,Adaptive:false,Audio:audio,Profile:1),
-        3=>new(Chroma:420,Height:1080,Fps:30,BitrateKbps:5200,Adaptive:false,Audio:audio,Profile:3),
-        _=>new(Chroma:420,Height:1080,Fps:45,BitrateKbps:3200,Adaptive:false,Audio:audio,Profile:0)
+        1=>new(Chroma:420,Height:1080,Fps:60,BitrateKbps:3200,Adaptive:false,Audio:audio,Profile:1),
+        3=>new(Chroma:420,Height:1080,Fps:30,BitrateKbps:8000,Adaptive:false,Audio:audio,Profile:3),
+        _=>new(Chroma:420,Height:1080,Fps:45,BitrateKbps:5200,Adaptive:false,Audio:audio,Profile:0)
     };
     internal LiveStreamOptions Normalize()=>this with {
         Encoder=Encoder is >=0 and <=(int)H264Backend.Amf?Encoder:0,
@@ -38,7 +38,7 @@ internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0
         int fps=Fps==0?(ffmpeg?30:spec.Fps):Fps;
         int target=BitrateKbps==0?spec.Bitrate:VideoSpec.LimitBitrate(BitrateKbps*1000,Adaptive?delay:0);
         return spec with {Width=canvas.Width,Height=canvas.Height,Fps=limitedTo30?Math.Min(fps,30):fps,Bitrate=target,
-            Tuning=IsAutomatic?EncoderTuning.Speed:spec.Tuning};
+            Tuning=IsAutomatic?EncoderTuning.Balanced:spec.Tuning};
     }
 }
 
@@ -46,6 +46,6 @@ internal sealed record LiveVideoConfig(int Generation,bool Ffmpeg,bool Chroma444
 
 internal sealed record LiveHostStats(string Capture,int Width,int Height,int TargetFps,int TargetKbps,
     int ActualKbps,long AckMs,int Pending,double CaptureMs,double ConvertMs,double EncodeMs,double QueueMs,
-    double SendMs,bool Audio,bool Restored,long BaseAckMs=0,long ExcessAckMs=0,double SetupMaxMs=0,double CaptureMaxMs=0,double EncodeMaxMs=0,double SendMaxMs=0,double SentFps=-1,double SendGapMaxMs=0,int IdlePolls=0,int EmptyEncodes=0,double FlowWaitMs=0);
+    double SendMs,bool Audio,bool Restored,long BaseAckMs=0,long ExcessAckMs=0,double SetupMaxMs=0,double CaptureMaxMs=0,double EncodeMaxMs=0,double SendMaxMs=0,double SentFps=-1,double SendGapMaxMs=0,int IdlePolls=0,int EmptyEncodes=0,double FlowWaitMs=0,double CpuPercent=-1,long WorkingSetMiB=0,int Gen2Collections=0,int GdiProbes=0);
 
-internal sealed record LiveViewerStats(double ReceiveMs,double DecodeMs,int Dropped,double ArrivalMeanMs=0,double ArrivalMaxMs=0,double DecodeMaxMs=0,double ReceivedFps=-1,double DecodedFps=-1);
+internal sealed record LiveViewerStats(double ReceiveMs,double DecodeMs,int Dropped,double ArrivalMeanMs=0,double ArrivalMaxMs=0,double DecodeMaxMs=0,double ReceivedFps=-1,double DecodedFps=-1,double CpuPercent=-1,long WorkingSetMiB=0,int Gen2Collections=0);

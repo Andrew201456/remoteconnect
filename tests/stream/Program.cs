@@ -641,8 +641,13 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
 var autoMode=LiveStreamOptions.ForAutomatic();
 var autoVideo=autoMode.SelectVideo(3,2,0,fullHd,false,false);
 var congestedVideo=autoMode.SelectVideo(1,0,450,fullHd,false,false);
-Check(autoMode.IsAutomatic&&autoVideo.Width==1920&&autoVideo.Height==1080&&autoVideo.Fps==60&&autoVideo.Tuning==EncoderTuning.Speed&&congestedVideo.Width==1920&&congestedVideo.Bitrate<autoVideo.Bitrate,"automatic mode owns resolution, bitrate and encoder tuning independently of the previous preset");
+Check(autoMode.IsAutomatic&&autoVideo.Width==1920&&autoVideo.Height==1080&&autoVideo.Fps==60&&autoVideo.Tuning==EncoderTuning.Balanced&&congestedVideo.Width==1920&&congestedVideo.Bitrate<autoVideo.Bitrate,"automatic mode owns resolution, bitrate and encoder tuning independently of the previous preset");
 Check(!MfDesktopCapture.BitrateRestartNeeded(3200000,3000000)&&MfDesktopCapture.BitrateRestartNeeded(3200000,2000000),"hardware encoder ignores small bitrate fluctuations");
+Check(!MfDesktopCapture.ShouldProbeGdi(false,1000,0,0)&&!MfDesktopCapture.ShouldProbeGdi(true,1000,970,0)&&
+    !MfDesktopCapture.ShouldProbeGdi(true,1000,800,980)&&MfDesktopCapture.ShouldProbeGdi(true,1000,940,960),
+    "desktop verification probes are interaction-only and rate limited");
+Check(LiveStreamOptions.ForProfile(1).BitrateKbps==3200&&LiveStreamOptions.ForProfile(3).BitrateKbps==8000,
+    "stream presets preserve higher quality without reducing resolution");
 var rateGate=new EncoderRateStabilizer();
 Check(!rateGate.ShouldRestart(3200000,2000000,12000,12000)&&!rateGate.ShouldRestart(3200000,3200000,12500,12000)&&
     !rateGate.ShouldRestart(3200000,2000000,13000,12000)&&!rateGate.ShouldRestart(3200000,2000000,15499,12000)&&

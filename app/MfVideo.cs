@@ -242,17 +242,20 @@ internal sealed class MfDesktopCapture:IDisposable
     bool use444;
     H264Backend encoderBackend;
     byte[]? current,previous,nv12,output;
-    long timestamp,lastEncode,nextBitrateUpdate;
+    long timestamp,lastEncode,nextBitrateUpdate,lastDxgiFrame,lastGdiProbe;
     readonly EncoderRateStabilizer rateStabilizer=new();
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
     internal bool WaitingForDesktopFrame {get;private set;}
+    internal bool UsedGdiProbe {get;private set;}
 
     internal static bool BitrateRestartNeeded(int current,int next)=>current<=0||Math.Abs((long)next-current)*100>=current*25L;
 
-    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444)
+    internal static bool ShouldProbeGdi(bool active,long now,long lastDxgi,long lastProbe)=>active&&now-lastDxgi>=50&&now-lastProbe>=33;
+
+    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444,bool interactive=false)
     {
-        WaitingForDesktopFrame=false;
+        WaitingForDesktopFrame=UsedGdiProbe=false;
         long started=Stopwatch.GetTimestamp();
         long now=Environment.TickCount64;
         bool hardware=H264Backends.IsHardware(backend);
@@ -280,9 +283,15 @@ internal sealed class MfDesktopCapture:IDisposable
         dxgi.SelectOutput(desktop,now);
         long copyStarted=Stopwatch.GetTimestamp();
         bool usedDxgi=dxgi.TryCopy(size,target,current!,spec.Tuning==EncoderTuning.Speed);
+        if(usedDxgi)lastDxgiFrame=now;
         if(!usedDxgi){
-            // Help a codec that buffers its first sample, even if DXGI has gone idle.
-            if(dxgi.IsActive&&produced&&missing==0){WaitingForDesktopFrame=true;return null;}
+            // Verify the composited desktop during interaction if DXGI has not
+            // provided a fresh image. Keep the normal zero-copy-to-idle behavior otherwise.
+            if(dxgi.IsActive&&produced&&missing==0){
+                if(!ShouldProbeGdi(interactive,now,lastDxgiFrame,lastGdiProbe)){WaitingForDesktopFrame=true;return null;}
+                UsedGdiProbe=true;
+            }
+            lastGdiProbe=now;
             if(capture==null){
                 capture=new NativeDesktopBuffer(size.Width,size.Height);
                 capture.WritablePixels.Clear();
@@ -296,7 +305,9 @@ internal sealed class MfDesktopCapture:IDisposable
             canUpdateBitrate=avc!=null?avc.SetBitrate(requested.Bitrate):encoder!.TrySetBitrate(requested.Bitrate);
             if(canUpdateBitrate)spec=spec with {Bitrate=requested.Bitrate};
         }
-        if(produced&&missing==0&&now-lastEncode<1000&&current!.AsSpan().SequenceEqual(previous))return null;
+        if(produced&&missing==0&&now-lastEncode<1000&&current!.AsSpan().SequenceEqual(previous)){
+            WaitingForDesktopFrame=true;return null;
+        }
         if(avc!=null)return CaptureAvc(started,copyStarted,copied,now,usedDxgi);
         MfVideo.ToNv12(current!,size,nv12!,w,h);
         timestamp+=10_000_000L/spec.Fps;
@@ -355,7 +366,7 @@ internal sealed class MfDesktopCapture:IDisposable
         capture?.Dispose();capture=null;
         current=previous=nv12=output=null;
         produced=canUpdateBitrate=false;
-        timestamp=lastEncode=nextBitrateUpdate=0;
+        timestamp=lastEncode=nextBitrateUpdate=lastDxgiFrame=lastGdiProbe=0;
         rateStabilizer.Reset();
         missing=0;
     }

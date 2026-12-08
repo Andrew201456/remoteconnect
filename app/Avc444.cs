@@ -182,7 +182,10 @@ internal sealed unsafe class Avc444Encoder : IDisposable
                 Set("preset",tuning switch {EncoderTuning.Speed=>"veryfast",EncoderTuning.Balanced=>"faster",_=>"fast"});Set("async_depth","1");Set("look_ahead","0");Set("profile","baseline");
                 break;
             case H264Backend.Amf:
-                Set("usage","ultralowlatency");Set("quality",tuning switch {EncoderTuning.Speed=>"speed",EncoderTuning.Balanced=>"balanced",_=>"quality"});Set("rc","cbr");Set("profile","constrained_baseline");
+                Set("usage","ultralowlatency");Set("quality",tuning switch {EncoderTuning.Speed=>"speed",EncoderTuning.Balanced=>"balanced",_=>"quality"});Set("rc","cbr");Set("profile",tuning==EncoderTuning.Speed?"constrained_baseline":"high");
+                // Explicitly prevent rate-control frame drops; allow the established
+                // pacing policy to control frame rate instead of hidden encoder skips.
+                Set("frame_skipping","0");
                 break;
             default:
                 Set("preset",tuning switch {EncoderTuning.Speed=>"ultrafast",EncoderTuning.Balanced=>"superfast",_=>"veryfast"});Set("tune","zerolatency");Set("profile",chroma444?"high444":"baseline");

@@ -123,11 +123,13 @@ internal static class DesktopViewerStream
                 if(now-lastLog>=1000){
                     int dropped=slot.TakeReplacedCount();
                     double seconds=Math.Max(0.001,(now-lastLog)/1000d);
-                    slot.ViewerStats=new LiveViewerStats(receive.Mean,decode.Mean,dropped,arrivalGap.Mean,arrivalGap.Max,decode.Max,receive.Count/seconds,decodedCount/seconds);
+                    string cpuSample=cpu.Sample();
+                    slot.ViewerStats=new LiveViewerStats(receive.Mean,decode.Mean,dropped,arrivalGap.Mean,arrivalGap.Max,decode.Max,receive.Count/seconds,decodedCount/seconds,
+                        cpu.LastTotalCpuPercent,cpu.WorkingSetMiB,cpu.LastGen2Collections);
                     decodedCount=0;
                     StreamTrace.Write($"pipeline viewer codec=h264 count={receive.Count} window_ms={now-lastLog} "+
                         $"receive_ms={receive.Take()} decode_ms={decode.Take()} arrival_gap_ms={arrivalGap.Take()} "+
-                        $"replaced_frames={dropped} process_cpu_pct={cpu.Sample()}");
+                        $"replaced_frames={dropped} process_cpu_pct={cpuSample}");
                     lastLog=now;
                 }
             }
