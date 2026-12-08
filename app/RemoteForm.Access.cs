@@ -94,7 +94,6 @@ internal sealed partial class RemoteForm
         update.Enabled=idle&&startupCodecCancel==null;
         join.Enabled=registered&&idle&&startupCodecCancel==null;
         targetId.Enabled=remotePassword.Enabled=idle;
-        profileButton.Enabled=idle;
         stop.Visible=session!=null&&!listening;
         streamOptionsButton.Enabled=CanControl;
         systemActionsButton.Enabled=CanControl;
