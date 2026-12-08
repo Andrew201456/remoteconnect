@@ -28,25 +28,25 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         this.optionChanged=optionChanged;this.volumeChanged=volumeChanged;
         Theme.StyleMenu(this);
         ShowCheckMargin=false;ShowImageMargin=false;Padding=Padding.Empty;BackColor=Theme.Card;
-        panel=new TableLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(342,390),BackColor=Theme.Card,
+        panel=new TableLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(342,372),BackColor=Theme.Card,
             ColumnCount=1,RowCount=9,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        foreach(int h in new[]{26,24,44,27,24,42,42,42,32})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+        foreach(int h in new[]{26,24,84,27,24,42,42,42,32})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         var heading=Theme.Caption("Ρυθμίσεις σύνδεσης",14,true);
         panel.Controls.Add(heading,0,0);
         panel.Controls.Add(Theme.Caption("ΠΡΟΦΙΛ ΡΟΗΣ",9,true),0,1);
-        var profiles=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
-        for(int i=0;i<4;i++)profiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
+        var profiles=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Margin=Padding.Empty};
+        for(int i=0;i<2;i++){profiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));profiles.RowStyles.Add(new RowStyle(SizeType.Percent,50));}
         int column=0;
         foreach(var (mode,label) in new[]{(-1,AutoLabel),(1,FastLabel),(0,BalancedLabel),(3,DetailLabel)}){
             var button=Button(label);
             button.Name="StreamProfile"+mode;
-            button.Font=new Font("Segoe UI Semibold",8.5f);
+            button.Font=new Font("Segoe UI Semibold",10);
             button.Padding=Padding.Empty;
             int captured=mode;
             button.Click+=(_,_)=>SelectProfile(captured);
             profileButtons.Add(mode,button);
-            profiles.Controls.Add(button,column++,0);
+            profiles.Controls.Add(button,column%2,column/2);column++;
         }
         panel.Controls.Add(profiles,0,2);
         profileHint.AutoSize=false;profileHint.Dock=DockStyle.Fill;profileHint.Margin=new Padding(1,2,0,0);

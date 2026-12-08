@@ -579,19 +579,20 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
         "four profile buttons with selected state");
     streamMenu.Show(form,new Point(20,35));Application.DoEvents();
     Check(Screen.FromControl(form).WorkingArea.Contains(streamMenu.Bounds),"settings stay inside the session display");
+    void ClickPanel(ActionButton button){if(!streamMenu.Visible){streamMenu.Show(form,new Point(20,35));Application.DoEvents();}button.PerformClick();Application.DoEvents();}
     foreach(var (label,expected) in new[]{(LiveSessionMenu.DetailLabel,LiveSessionMenu.DetailProfile),(LiveSessionMenu.FastLabel,LiveSessionMenu.FastProfile),(LiveSessionMenu.BalancedLabel,LiveSessionMenu.BalancedProfile)}){
-        buttons.Single(x=>x.Text==label).PerformClick();Application.DoEvents();
+        ClickPanel(buttons.Single(x=>x.Text==label));
         Check(optionEvents[^1]==expected&&buttons.Single(x=>x.Text==label).BackColor==Theme.Selected,"one click applies complete preset "+label);
     }
-    buttons.Single(x=>x.Text==LiveSessionMenu.AutoLabel).PerformClick();
+    ClickPanel(buttons.Single(x=>x.Text==LiveSessionMenu.AutoLabel));
     Check(optionEvents[^1].IsAutomatic,"automatic profile clears explicit video settings");
-    buttons.Single(x=>x.Text=="Ήχος · Κλειστός").PerformClick();
+    ClickPanel(buttons.Single(x=>x.Text=="Ήχος · Κλειστός"));
     Check(optionEvents[^1].Audio&&optionEvents[^1].IsAutomatic,"audio toggle preserves profile");
-    buttons.Single(x=>x.Text=="−").PerformClick();
+    ClickPanel(buttons.Single(x=>x.Text=="−"));
     Check(volumeEvents.SequenceEqual(new[]{74}),"volume stays independent of stream profile");
     int chosenMonitor=-1;
     streamMenu.ConfigureDisplay(2,0,0,false,index=>chosenMonitor=index,_=>{},()=>{});
-    buttons.Single(x=>x.Text.StartsWith("Οθόνη 1/2")).PerformClick();
+    ClickPanel(buttons.Single(x=>x.Text.StartsWith("Οθόνη 1/2")));
     Check(chosenMonitor==1,"monitor switch is one click");
     streamMenu.SetDiagnostics("Κωδικοποίηση 5,0 ms");
     Check(buttons.Single(x=>x.Text=="Αντιγραφή μετρήσεων").Enabled,"diagnostics remain available");
