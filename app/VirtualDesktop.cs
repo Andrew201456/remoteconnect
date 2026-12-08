@@ -9,7 +9,12 @@ internal static class VirtualDesktop
     internal static Size ForMode(int mode,Size source=default)
     {
         if(mode==1)return Size;
-        var limit=mode==3?DetailSize:BalancedSize;
+        return ForHeight(mode==3?DetailSize.Height:BalancedSize.Height,source);
+    }
+
+    internal static Size ForHeight(int height,Size source)
+    {
+        var limit=new Size(height*16/9,height);
         if(source.Width<1||source.Height<1)return limit;
 
         // Keep an even 16:9 canvas for H.264 and normalized pointer coordinates.

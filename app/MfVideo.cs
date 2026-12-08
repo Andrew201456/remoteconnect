@@ -16,16 +16,18 @@ internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitra
         var canvas=VirtualDesktop.ForMode(mode,source);
         int target=mode==3&&canvas.Height>VirtualDesktop.Height?5_200_000:
             level switch {1=>2_000_000,2=>3_200_000,_=>4_200_000};
-        int bitrate=delay switch {
-            >=400=>target/2,
-            >=220=>target*65/100,
-            >=140=>target*85/100,
-            _=>target
-        };
+        int bitrate=LimitBitrate(target,delay);
         // Auto adjusts bitrate without changing encoder tuning on every tier change.
         var tuning=mode switch {1=>EncoderTuning.Speed,3=>EncoderTuning.Default,_=>EncoderTuning.Balanced};
         return new VideoSpec(canvas.Width,canvas.Height,CapturePacer.MaxFps(mode),bitrate,tuning);
     }
+
+    internal static int LimitBitrate(int target,long delay)=>delay switch {
+        >=400=>target/2,
+        >=220=>target*65/100,
+        >=140=>target*85/100,
+        _=>target
+    };
 }
 
 internal static class VideoWire
@@ -231,6 +233,7 @@ internal sealed class MfDesktopCapture:IDisposable
     Size size;
     VideoSpec spec;
     int epoch=-1,generation,w,h,missing;
+    bool useAddon,use444;
     byte[]? current,previous,nv12,output;
     long timestamp,lastEncode,nextBitrateUpdate;
     bool produced,canUpdateBitrate;
@@ -242,9 +245,11 @@ internal sealed class MfDesktopCapture:IDisposable
         var frameSize=new Size(requested.Width,requested.Height);
         var target=VirtualDesktop.Content(desktop.Size,frameSize);
         // Changes to the coded video or monitor start a new generation.
-        bool changed=(encoder==null&&avc==null)||size!=frameSize||spec.Tuning!=requested.Tuning||spec.Fps!=requested.Fps||epoch!=monitorEpoch;
+        bool changed=(encoder==null&&avc==null)||size!=frameSize||spec.Tuning!=requested.Tuning||
+            spec.Fps!=requested.Fps||epoch!=monitorEpoch||useAddon!=useFfmpeg||use444!=chroma444;
         if(changed){
             Reset();size=frameSize;spec=requested;epoch=monitorEpoch;generation++;
+            useAddon=useFfmpeg;use444=chroma444;
             w=MfVideo.Align(size.Width);h=MfVideo.Align(size.Height);
             if(useFfmpeg)avc=new Avc444Encoder(spec,chroma444);
             else{

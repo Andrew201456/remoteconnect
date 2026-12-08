@@ -127,6 +127,11 @@ internal sealed class RemoteForm : Form
     Task keyboardSend=Task.CompletedTask;
     Size homeSize;
     LatestDesktopFrame? latestDesktop;
+    LiveSessionSettingsForm? streamSettings;
+    LiveStreamOptions streamOptions=new();
+    RemoteAudioPlayback? viewerAudio;
+    Label? accessNoticeText;
+    bool allowSystemAudio;
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
     readonly ActionButton profileButton=new(){Name="ProfileButton",AutoSize=true,AccessibleName="Ποιότητα εικόνας"};
@@ -141,6 +146,7 @@ internal sealed class RemoteForm : Form
     readonly FlowLayoutPanel viewButtons=new(){AutoSize=true,WrapContents=false,Margin=new Padding(5,0,5,0)};
     readonly Label monitorLabel=new(){AutoSize=true,Margin=new Padding(4,10,5,0),ForeColor=Theme.Muted};
     int viewerMode;
+    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις ροής (F9)",AutoSize=true};
     readonly ActionButton remoteStop=new(){Text="Αποσύνδεση",AutoSize=true,BackColor=Theme.Danger};
 
     readonly ToolTip monitorTips=new();
@@ -220,7 +226,10 @@ internal sealed class RemoteForm : Form
         remoteBar.Controls.Add(ToolbarGroup(false,peerLabel,monitorBar,monitorLabel));
         remoteBar.Controls.Add(ToolbarGroup(true,viewButtons));
         remoteBar.Controls.Add(ToolbarGroup(true,qualityButtons));
+        remoteBar.Controls.Add(ToolbarGroup(false,streamOptionsButton));
         remoteBar.Controls.Add(ToolbarGroup(true,fullscreenButton,remoteStop));
+        streamOptionsButton.Click+=(_,_)=>OpenStreamSettings();
+        monitorTips.SetToolTip(streamOptionsButton,"Ζωντανές ρυθμίσεις εικόνας, ήχου και μετρήσεις");
         remoteBar.Controls.Add(ToolbarGroup(true,remoteStats));
         viewport.Controls.Add(screen);layout.Controls.Add(viewport,0,2);
         viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
@@ -635,6 +644,7 @@ internal sealed class RemoteForm : Form
     bool Configured => localPassword.Length is >=12 and <=256;
     void LoadSettings()
     {
+        try{allowSystemAudio=Registry.GetValue(RegistryPath,"AllowSystemAudio",0) is 1;}catch{}
         try {
             var stored=Registry.GetValue(RegistryPath,"PrivateSettingsV3",null) as byte[];
             if(stored==null||stored.Length==0)return;
@@ -674,6 +684,7 @@ internal sealed class RemoteForm : Form
         stop.Visible=session!=null&&!listening;
         fullscreenButton.Visible=CanControl;
         qualityButtons.Enabled=CanControl&&session?.StreamV2==true;
+        streamOptionsButton.Enabled=CanControl;
         resume.Visible=paused&&Configured&&session==null&&!busy;
         RefreshTray();
     }
@@ -774,7 +785,7 @@ internal sealed class RemoteForm : Form
         if(busy||startupCodecCancel!=null||(session!=null&&!listening))return;
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try{
-            using var form=new Form{Text="FlameSupport — Ρυθμίσεις",ClientSize=new Size(490,563),
+            using var form=new Form{Text="FlameSupport — Ρυθμίσεις",ClientSize=new Size(490,590),
                 StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
                 MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Theme.Text};
             form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
@@ -798,7 +809,18 @@ internal sealed class RemoteForm : Form
             box.Controls.Add(idField);box.Controls.Add(hint);
             var codec=new ActionButton{Text=AvcAddon.IsInstalled?"Κωδικοποιητής H.264 εγκατεστημένος":"Εγκατάσταση κωδικοποιητή H.264",
                 AutoSize=true,Enabled=!AvcAddon.IsInstalled};
-            box.Controls.Add(save);box.Controls.Add(remove);box.Controls.Add(codec);
+            var audioAllowed=new CheckBox{Text="Να επιτρέπεται η μετάδοση ήχου συστήματος",AutoSize=true,Checked=allowSystemAudio};
+            audioAllowed.CheckedChanged+=(_,_)=>{
+                if(audioAllowed.Checked==allowSystemAudio)return;
+                try{
+                    Registry.SetValue(RegistryPath,"AllowSystemAudio",audioAllowed.Checked?1:0,RegistryValueKind.DWord);
+                    allowSystemAudio=audioAllowed.Checked;
+                }catch(Exception ex){
+                    audioAllowed.Checked=allowSystemAudio;
+                    MessageBox.Show(form,"Η ρύθμιση ήχου δεν αποθηκεύτηκε. "+ex.Message);
+                }
+            };
+            box.Controls.Add(save);box.Controls.Add(remove);box.Controls.Add(audioAllowed);box.Controls.Add(codec);
             form.Controls.Add(box);form.AcceptButton=save;
             bool saving=false;
             CancellationTokenSource? codecDownload=null;
@@ -1023,7 +1045,7 @@ internal sealed class RemoteForm : Form
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -1049,6 +1071,10 @@ internal sealed class RemoteForm : Form
                     ?(p.VideoH264||p.Avc444)&&await Avc444.CanEncodeAsync(s.Token)
                     :viewerAvc444Available);
                 s.Avc444=s.UseFfmpeg&&p.Avc444;
+                s.LiveTuning=s.StreamV4&&p.LiveTuning;
+                s.LiveAudio=s.LiveTuning&&p.LiveAudio&&(!s.Host||allowSystemAudio);
+                s.FfmpegEncoder=s.LiveTuning&&(s.Host?s.UseFfmpeg:p.FfmpegEncoder);
+                s.WindowsEncoder=s.LiveTuning&&(s.Host?p.VideoH264&&await MfVideo.CanEncodeAsync(s.Token):p.WindowsEncoder);
                 s.VideoH264=s.Avc444||(s.StreamV4&&p.VideoH264&&(s.Host
                     ?s.UseFfmpeg||await MfVideo.CanEncodeAsync(s.Token)
                     :viewerVideoAvailable));
@@ -1056,7 +1082,8 @@ internal sealed class RemoteForm : Form
                     StreamTrace.Write($"H264 {role} not negotiated: stream_v4={s.StreamV4} peer_video={p.VideoH264}");
                 s.Authenticated = true;
                 if(s.Host)
-                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444));
+                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
@@ -1076,7 +1103,7 @@ internal sealed class RemoteForm : Form
                         await Task.Run(()=>DesktopStream.RunHostAsync(s,displays,mode,(packet,display)=>{
                             lock(inputGate){if(inputSession==s&&!s.Token.IsCancellationRequested)ApplyInput(packet,display);}
                             return Task.CompletedTask;
-                        },text=>ReceiveClipboardAsync(s,text)));
+                        },text=>ReceiveClipboardAsync(s,text),active=>SetAudioNoticeAsync(s,active)));
                         return;
                     }
                 }
@@ -1091,6 +1118,9 @@ internal sealed class RemoteForm : Form
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
             StartClipboard(s);
             var slot=new LatestDesktopFrame(); latestDesktop=slot;
+            using var audio=s.LiveAudio?new RemoteAudioPlayback():null;
+            viewerAudio=audio;
+            streamOptions=new LiveStreamOptions();
             int presentPosted=0;
             slot.FrameAvailable=()=>{
                 if(presentationSuspended||Interlocked.Exchange(ref presentPosted,1)!=0)return;
@@ -1102,8 +1132,8 @@ internal sealed class RemoteForm : Form
                     }));
                 }catch(InvalidOperationException){Interlocked.Exchange(ref presentPosted,0);}
             };
-            try { await Task.Run(()=>DesktopStream.RunViewerAsync(s,slot,text=>ReceiveClipboardAsync(s,text),monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitorButtons(monitors);},s.Token))); }
-            finally { slot.Dispose(); }
+            try { await Task.Run(()=>DesktopStream.RunViewerAsync(s,slot,text=>ReceiveClipboardAsync(s,text),monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitorButtons(monitors);},s.Token),audio)); }
+            finally { if(ReferenceEquals(viewerAudio,audio))viewerAudio=null;slot.Dispose(); }
             return;
         }
     }
@@ -1166,6 +1196,30 @@ internal sealed class RemoteForm : Form
         lastImageBytes=bytes;
     }
 
+    void OpenStreamSettings()
+    {
+        if(!CanControl||session is not { } active)return;
+        if(!active.LiveTuning){
+            MessageBox.Show(this,"Για ζωντανές ρυθμίσεις ροής ενημέρωσε το FlameSupport και στο άλλο PC.","Ρυθμίσεις ροής",
+                MessageBoxButtons.OK,MessageBoxIcon.Information);
+            return;
+        }
+        if(streamSettings is {IsDisposed:false} existing){existing.Activate();return;}
+        var dialog=new LiveSessionSettingsForm(streamOptions,active.Avc444,active.LiveAudio,options=>{
+            if(session!=active||!CanControl)return;
+            streamOptions=options.Normalize();
+            viewerAudio?.SetEnabled(streamOptions.Audio);
+            _=SafeSend(new Packet("streamOptions",StreamOptions:streamOptions));
+        },volume=>viewerAudio?.SetVolume(volume));
+        dialog.SetEncoderAvailability(active.WindowsEncoder,active.FfmpegEncoder);
+        dialog.FormClosed+=(_,_)=>{
+            if(ReferenceEquals(streamSettings,dialog))streamSettings=null;
+            if(CanControl&&Visible)screen.Focus();
+        };
+        streamSettings=dialog;
+        dialog.Show(this);
+    }
+
     void UpdateStreamStats()
     {
         long now=Environment.TickCount64, elapsed=now-lastStatsAt;
@@ -1173,13 +1227,41 @@ internal sealed class RemoteForm : Form
         long age=now-lastReceivedAt;
         double fps=receivedFrames*1000.0/elapsed;
         receivedFrames=0;lastStatsAt=now;
-        if(age>(session?.StreamV4==true?7500:3500)) { status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s"; StreamTrace.Write($"viewer no frame for {age}ms"); }
+        bool idle=latestDesktop is { } slot&&now-Interlocked.Read(ref slot.IdleAt)<3500;
+        if(age>(session?.StreamV4==true?7500:3500)&&!idle) {
+            status.Text=$"Δεν έρχεται εικόνα · {age/1000.0:F1}s";
+            StreamTrace.Write($"viewer no frame for {age}ms");
+        }
         else if(screen.Image is Image image) {
-            status.Text=$"{image.Width}×{image.Height} · {fps:F0} FPS · H.264 {(session?.Avc444==true?"4:4:4":"4:2:0")}";
+            bool chroma444=latestDesktop?.VideoConfig?.Chroma444??(session?.Avc444==true);
+            status.Text=idle&&fps==0?$"{image.Width}×{image.Height} · Αμετάβλητη εικόνα":
+                $"{image.Width}×{image.Height} · {fps:F0} FPS · H.264 {(chroma444?"4:4:4":"4:2:0")}";
+            UpdateLiveDiagnostics(fps,age,screen.RenderWait.Mean,screen.RenderDraw.Mean);
             StreamTrace.Write($"pipeline render {image.Width}x{image.Height} fps={fps:F1} age={age}ms bytes={lastImageBytes} "+
                 $"painted={screen.RenderDraw.Count} render_wait_ms={screen.RenderWait.Take()} render_ms={screen.RenderDraw.Take()}");
         }
         else status.Text="Αναμονή εικόνας…";
+        if(age>7500&&!idle)UpdateLiveDiagnostics(fps,age,0,0);
+    }
+
+    void UpdateLiveDiagnostics(double fps,long age,double renderWait,double render)
+    {
+        if(streamSettings is not {IsDisposed:false} dialog||latestDesktop is not { } slot)return;
+        string codec=slot.VideoConfig is { } config
+            ?$"{(config.Ffmpeg?"FFmpeg":"Windows")} H.264 {(config.Chroma444?"4:4:4":"4:2:0")}":"Αναμονή δεδομένων";
+        var host=slot.HostStats;
+        string source=host==null?"Αναμονή μετρήσεων από το άλλο PC…":
+            $"{codec} · {host.Width}×{host.Height} · στόχος {host.TargetFps} FPS\r\n"+
+            $"Bitrate στόχος {host.TargetKbps/1000d:F2} Mbps · μέτρηση {host.ActualKbps/1000d:F2} Mbps · ήχος {(host.Audio?"ενεργός":streamOptions.Audio?"αναμονή συσκευής":"κλειστός")}\r\n"+
+            $"Λήψη οθόνης ({host.Capture}) {host.CaptureMs:F1} ms · προετοιμασία {host.ConvertMs:F1} · encode {host.EncodeMs:F1}\r\n"+
+            $"Ουρά {host.QueueMs:F1} ms · αποστολή {host.SendMs:F1} ms · επιβεβαίωση καρέ {host.AckMs} ms · εκκρεμή {host.Pending}\r\n"+
+            $"Ηλικία μετρήσεων {(Environment.TickCount64-Interlocked.Read(ref slot.HostStatsAt))/1000d:F1}s"+
+            (host.Restored?" · επανήλθαν οι βασικές ρυθμίσεις μετά από σφάλμα":"");
+        var viewer=slot.ViewerStats;
+        string receive=viewer==null?"":"\r\n"+
+            $"Αποσυσκευασία {viewer.ReceiveMs:F1} ms · decode {viewer.DecodeMs:F1} ms · νεότερα καρέ αντικατέστησαν {viewer.Dropped}";
+        dialog.SetDiagnostics(source+receive+"\r\n"+
+            $"Εμφάνιση {fps:F1} FPS · αναμονή σχεδίασης {renderWait:F1} ms · σχεδίαση {render:F1} ms · τελευταία εικόνα {age/1000d:F1}s");
     }
 
     async Task ApproveAsync()
@@ -1232,6 +1314,7 @@ internal sealed class RemoteForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if(CanControl&&keyData==Keys.F9){OpenStreamSettings();return true;}
         if (CanControl && keyData == Keys.F11) { ToggleFullscreen(); return true; }
         if(CanControl&&session?.StreamV2==true&&keyData==Keys.F8){
             qualityMenu.Show(screen,new Point(16,16));
@@ -1315,6 +1398,7 @@ internal sealed class RemoteForm : Form
             BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };
         disconnect.Click += (_,_) => { if(session==active&&accessNotice==notice){paused=true;End("Η πρόσβαση διακόπηκε.");} };
         notice.FormClosing += (_,e) => { if (accessNotice == notice && !closing) { e.Cancel = true; notice.WindowState=FormWindowState.Minimized; } };
+        accessNoticeText=label;
         notice.Controls.Add(label); notice.Controls.Add(disconnect);
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromControl(this).WorkingArea;
         notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
@@ -1325,9 +1409,16 @@ internal sealed class RemoteForm : Form
         notice.Show();notice.WindowState=FormWindowState.Minimized;
         RefreshTray();
     }
+    Task SetAudioNoticeAsync(Session active,bool on)=>InvokeAsync(()=>{
+        if(session!=active||!accepted||accessNotice is not {IsDisposed:false} notice||accessNoticeText==null)return;
+        accessNoticeText.Text="Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: "+DeviceDirectory.Format(active.PeerId!) +
+            (on?" · Μετάδοση ήχου":"");
+        if(on)notice.WindowState=FormWindowState.Normal;
+    },active.Token);
+
     void HideAccessNotice()
     {
-        var notice=accessNotice;accessNotice=null;
+        var notice=accessNotice;accessNotice=null;accessNoticeText=null;
         if(notice!=null&&!notice.IsDisposed){notice.Close();notice.Dispose();}
         RefreshTray();
     }
@@ -1401,6 +1492,8 @@ internal sealed class RemoteForm : Form
     {
         var s = session; session = null; accepted = false; listening=false;
         timer.Stop(); clipboardTimer.Stop(); clipboardBridge?.Dispose(); clipboardBridge=null;
+        streamSettings?.Close();streamSettings=null;
+        viewerAudio?.SetEnabled(false);viewerAudio=null;
         keyboardSend=Task.CompletedTask;
         SetMonitorButtons([]);displayedCursor=-1;screen.Cursor=Cursors.Default;
         lock(inputGate){inputSession=null;ReleaseInput();}

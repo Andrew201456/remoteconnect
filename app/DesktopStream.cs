@@ -13,6 +13,10 @@ internal sealed class LatestDesktopFrame : IDisposable
     internal int TakeReplacedCount()=>Interlocked.Exchange(ref replaced,0);
     internal Action? FrameAvailable;
     CursorSnapshot? cursor;
+    internal volatile LiveVideoConfig? VideoConfig;
+    internal volatile LiveHostStats? HostStats;
+    internal volatile LiveViewerStats? ViewerStats;
+    internal long HostStatsAt,IdleAt;
     internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
     internal void SetCursor(int kind,int epoch)=>Volatile.Write(ref cursor,new CursorSnapshot(kind,epoch));
     internal void Publish(Bitmap image,int bytes,int epoch=0)
@@ -152,12 +156,13 @@ internal sealed class CaptureWait : WaitHandle
 internal static class DesktopStream
 {
     // All capture, encoding, socket I/O and ACK bookkeeping happen on background threads.
-    internal static async Task RunHostAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Task> input,Func<string,Task> clipboard)
+    internal static async Task RunHostAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Task> input,Func<string,Task> clipboard,Func<bool,Task> audioStatus)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
         var flow=new DesktopFrameWindow();
         int mode=initialMode,videoRestart=0;
+        var options=new LiveStreamOptions();
         var selection=new MonitorSelection(0,0);
         if(s.MultiMonitor)await s.SendAsync(new Packet("monitors",Monitors:displays.Select((r,i)=>new MonitorInfo(i,r.Width,r.Height)).ToArray())).ConfigureAwait(false);
         async Task Read()
@@ -185,12 +190,18 @@ internal static class DesktopStream
                         lastLog=now;
                         StreamTrace.Write($"pipeline host ack count={acknowledgments.Count} ack_rtt_ms={acknowledgments.Take()} pending={flow.Pending}");
                     }
+                }else if(packet.Type=="videoDefaults"&&s.LiveTuning){
+                    Interlocked.Exchange(ref videoRestart,2);
                 }else if(packet.Type=="videoFallback"){
                     if(packet.Quality!=VideoWire.RetryFps)throw new IOException("Το άλλο PC δεν μπόρεσε να αποκωδικοποιήσει το H.264.");
-                    if(!requestedVideoRestart){
+                    if(!requestedVideoRestart||s.LiveTuning){
                         requestedVideoRestart=true;
                         Interlocked.Exchange(ref videoRestart,1);
                     }
+                }
+                else if(packet.Type=="streamOptions"&&s.LiveTuning&&packet.StreamOptions is { } requested){
+                    var next=requested.Normalize();
+                    Volatile.Write(ref options,next with {Audio=s.LiveAudio&&next.Audio});
                 }
                 else if(packet.Type=="quality") Interlocked.Exchange(ref mode,Math.Clamp(packet.Quality,0,3));
                 else if(packet.Type=="monitorSelect" && s.MultiMonitor){
@@ -209,6 +220,13 @@ internal static class DesktopStream
         async Task Send()
         {
             using var video=new MfDesktopCapture();
+            using var audio=s.LiveAudio?new RemoteAudioCapture():null;
+            var userVideo=new LiveStreamOptions();
+            var activeVideo=userVideo;
+            bool audioWanted=false,audioActive=false,restored=false;
+            Task? audioOutgoing=null;
+            long nextAudio=0,lastStats=0,lastVideo=0,lastIdle=0;
+            int sentGeneration=0;
             var pacer=new CapturePacer();
             using var captureWait=new CaptureWait(token);
             bool videoAt60=true;
@@ -228,7 +246,25 @@ internal static class DesktopStream
             while(!token.IsCancellationRequested){
                 if(outgoing is {IsCompleted:true}){await outgoing.ConfigureAwait(false);outgoing=null;}
                 if(cursorOutgoing is {IsCompleted:true}){await cursorOutgoing.ConfigureAwait(false);cursorOutgoing=null;}
+                if(audioOutgoing is {IsCompleted:true}){await audioOutgoing.ConfigureAwait(false);audioOutgoing=null;}
                 long now=Environment.TickCount64;
+                var requested=Volatile.Read(ref options);
+                if(audio!=null){
+                    if(audioWanted!=requested.Audio){audioWanted=requested.Audio;audio.SetEnabled(audioWanted);}
+                    bool transmitting=audioWanted&&audio.IsActive;
+                    if(transmitting!=audioActive){audioActive=transmitting;await audioStatus(audioActive).ConfigureAwait(false);}
+                    long audioClock=Stopwatch.GetTimestamp();
+                    if(audioOutgoing==null&&audioClock>=nextAudio&&audio.Take() is { } packet){
+                        nextAudio=Math.Max(nextAudio+Stopwatch.Frequency/50,audioClock-Stopwatch.Frequency/100);
+                        audioOutgoing=s.SendAudioAsync(packet);
+                    }
+                }
+                var videoOnly=requested.Audio?requested with {Audio=false}:requested;
+                if(videoOnly!=userVideo){
+                    if(activeVideo.BitrateKbps!=videoOnly.BitrateKbps||activeVideo.Adaptive!=videoOnly.Adaptive)video.Reset();
+                    userVideo=activeVideo=videoOnly;
+                    restored=false;videoAt60=true;
+                }
                 if(flow.Expired(now))throw new IOException("Δεν επιβεβαιώνονται τα frames.");
                 if(s.CursorSync&&cursorOutgoing==null&&now-lastCursorPoll>=25){
                     lastCursorPoll=now;var cursorSelection=Volatile.Read(ref selection);
@@ -238,23 +274,32 @@ internal static class DesktopStream
                         cursorOutgoing=s.SendAsync(new Packet("cursor",CursorKind:kind,MonitorEpoch:cursorSelection.Epoch));
                     }
                 }
+                if(s.LiveTuning&&lastVideo!=0&&outgoing==null&&cursorOutgoing==null&&flow.Pending==0&&
+                    now-lastVideo>=1500&&now-lastIdle>=1500){
+                    lastIdle=now;
+                    cursorOutgoing=s.SendAsync(new Packet("streamIdle"));
+                }
                 int selected=Volatile.Read(ref mode);
                 if(selected!=previousMode){previousMode=selected;adaptive=1;}
-                if(selected==0&&now-lastAdapt>=1800&&flow.Delay>0){
+                if(selected==0&&activeVideo.Adaptive&&now-lastAdapt>=1800&&flow.Delay>0){
                     if(flow.Delay>260||cost>75)adaptive=Math.Max(0,adaptive-1);
                     else if(flow.Delay<160&&cost<45)adaptive=Math.Min(2,adaptive+1);
                     lastAdapt=now;
                 }
-                if(Interlocked.Exchange(ref videoRestart,0)!=0){
-                    StreamTrace.Write("H264 host retry at 30 FPS requested by viewer");
+                int restart=Interlocked.Exchange(ref videoRestart,0);
+                if(restart!=0){
+                    if(restart==2){activeVideo=new LiveStreamOptions();restored=true;}
+                    StreamTrace.Write(restart==2?"H264 viewer requested default settings":"H264 host retry at 30 FPS requested by viewer");
                     videoAt60=false;
                     video.Reset();
                 }
                 var current=Volatile.Read(ref selection);
                 Rectangle desktop=displays[current.Index];
-                var videoSpec=VideoSpec.Select(selected,adaptive,flow.Delay,desktop.Size);
-                if(!videoAt60||s.UseFfmpeg)videoSpec=videoSpec with {Fps=VideoWire.RetryFps};
-                int fps=pacer.TargetFps(videoSpec.Fps,now,flow.Delay,cost);
+                var (ffmpeg,chroma444)=s.LiveTuning
+                    ?activeVideo.SelectEncoder(s.WindowsEncoder,s.FfmpegEncoder,s.Avc444)
+                    :(s.UseFfmpeg,s.Avc444);
+                var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.Delay,desktop.Size,ffmpeg,!videoAt60);
+                int fps=activeVideo.Adaptive?pacer.TargetFps(videoSpec.Fps,now,flow.Delay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 if(!flow.CanCapture||!flow.CanPrepare(outgoing is {IsCompleted:false})){
                     await captureWait.WaitAsync().ConfigureAwait(false);continue;
@@ -266,10 +311,16 @@ internal static class DesktopStream
                 bool switched=current.Epoch!=sentEpoch;
                 List<VideoFrame>? frames;
                 try{
-                    frames=video.Capture(desktop,videoSpec,current.Epoch,s.UseFfmpeg,s.Avc444);
+                    frames=video.Capture(desktop,videoSpec,current.Epoch,ffmpeg,chroma444);
                 }catch(Exception ex) when(videoSpec.Fps>VideoWire.RetryFps){
                     StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
                     videoAt60=false;
+                    video.Reset();
+                    continue;
+                }catch(Exception ex) when(s.LiveTuning&&!restored&&activeVideo!=new LiveStreamOptions()){
+                    StreamTrace.Write("H264 test settings failed: "+ex.GetType().Name+" "+ex.Message);
+                    activeVideo=new LiveStreamOptions();
+                    restored=true;videoAt60=false;
                     video.Reset();
                     continue;
                 }catch(Exception ex){
@@ -293,20 +344,27 @@ internal static class DesktopStream
                 while(!flow.CanCapture){if(flow.Expired(Environment.TickCount64))throw new IOException("Frame acknowledgment timeout.");await captureWait.WaitAsync().ConfigureAwait(false);}
                 int size=frames.Sum(f=>f.Bytes.Length);
                 long sendStarted=Stopwatch.GetTimestamp();
-                flow.Add(Environment.TickCount64,size,sendStarted);
+                lastVideo=Environment.TickCount64;
+                flow.Add(lastVideo,size,sendStarted);
                 sentEpoch=current.Epoch;
-                outgoing=Transmit(frames,size,timing,readyAt,sendStarted,switched,current);
+                var config=new LiveVideoConfig(frames[0].Generation,ffmpeg,chroma444);
+                outgoing=Transmit(frames,size,timing,readyAt,sendStarted,switched,current,config,videoSpec,fps,audioActive,restored);
             }
             if(outgoing!=null)await outgoing.ConfigureAwait(false);
             if(cursorOutgoing!=null)await cursorOutgoing.ConfigureAwait(false);
+            if(audioOutgoing!=null)await audioOutgoing.ConfigureAwait(false);
             async Task Transmit(List<VideoFrame> frames,int size,CaptureTiming timing,long readyAt,long started,
-                bool switched,MonitorSelection current)
+                bool switched,MonitorSelection current,LiveVideoConfig config,VideoSpec spec,int fps,bool audioOn,bool reverted)
             {
                 if(switched&&s.MultiMonitor)await s.SendAsync(new Packet("monitorChanged",Monitor:current.Index,MonitorEpoch:current.Epoch)).ConfigureAwait(false);
+                if(s.LiveTuning&&config.Generation!=sentGeneration){
+                    await s.SendAsync(new Packet("videoConfig",VideoConfig:config)).ConfigureAwait(false);
+                    sentGeneration=config.Generation;
+                }
                 for(int i=0;i<frames.Count;i++)
                     await s.SendVideoAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
                 double sendMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                string codec=s.UseFfmpeg?(s.Avc444?"h264-444-x264":"h264-420-x264"):"h264-420-mf";
+                string codec=config.Ffmpeg?(config.Chroma444?"h264-444-x264":"h264-420-x264"):"h264-420-mf";
                 string backend=$"{timing.Backend}/{codec}";
                 if(lastBackend!=null&&backend!=lastBackend)Report(Environment.TickCount64);
                 lastBackend=backend;
@@ -318,8 +376,16 @@ internal static class DesktopStream
                 send.Add(sendMs);
                 sentBytes+=size;
                 long now=Environment.TickCount64;
-                if(now-reportAt>=1000)Report(now);
-
+                if(now-reportAt>=1000){
+                    if(s.LiveTuning&&now-lastStats>=1000){
+                        lastStats=now;
+                        int kbps=(int)Math.Min(int.MaxValue,sentBytes*8/Math.Max(1,now-reportAt));
+                        var stats=new LiveHostStats(timing.Backend,spec.Width,spec.Height,fps,spec.Bitrate/1000,kbps,
+                            flow.Delay,flow.Pending,copy.Mean,prepare.Mean,encode.Mean,queue.Mean,send.Mean,audioOn,reverted);
+                        await s.SendAsync(new Packet("streamStats",StreamStats:stats)).ConfigureAwait(false);
+                    }
+                    Report(now);
+                }
             }
 
             void Report(long now)
@@ -342,13 +408,13 @@ internal static class DesktopStream
         finally{try{await Task.WhenAll(reader,sender).ConfigureAwait(false);}catch{}}
     }
 
-    internal static async Task RunViewerAsync(Session s,LatestDesktopFrame slot,Func<string,Task> clipboard,Func<MonitorInfo[],Task> monitors)
+    internal static async Task RunViewerAsync(Session s,LatestDesktopFrame slot,Func<string,Task> clipboard,Func<MonitorInfo[],Task> monitors,RemoteAudioPlayback? audio)
     {
         using var parts=new ImageParts();
         using var video=new MfVideoDecoder();
         Avc444Decoder? avc=null;
         try{
-            bool retriedVideo=false;
+            bool retriedVideo=false,retriedDefaults=false;
             int missingVideo=0,rejectedGeneration=-1;
             using var clip=new ClipboardWire();
             long lastLog=Environment.TickCount64;
@@ -359,7 +425,8 @@ internal static class DesktopStream
             using var cpu=new StreamCpuMeter();
             cpu.Sample();
             Task? pendingAck=null;
-            bool listed=false;
+            bool listed=false,chroma444=s.Avc444;
+            int configuredGeneration=0;
             StreamTrace.Write("v3 background viewer started");
             while(!s.Token.IsCancellationRequested){
                 if(pendingAck is {IsCompleted:true}){await pendingAck.ConfigureAwait(false);pendingAck=null;}
@@ -373,11 +440,26 @@ internal static class DesktopStream
                     var text=clip.Add(data);if(text!=null)await clipboard(text).ConfigureAwait(false);
                     continue;
                 }
+                if(data[0]==RemoteAudioWire.Marker){
+                    if(!s.LiveAudio||audio==null||!RemoteAudioWire.IsFrame(data))throw new InvalidDataException("Invalid audio frame.");
+                    audio.Accept(data);
+                    continue;
+                }
                 if(data[0]==(byte)'{'){
                     var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(data)??throw new InvalidDataException();
                     if(packet.Type=="videoError")throw new IOException("Αποτυχία κωδικοποίησης H.264 στο άλλο PC.");
                     if(packet.Type=="cursor"&&s.CursorSync&&RemoteCursor.Valid(packet.CursorKind)){
                         slot.SetCursor(packet.CursorKind,packet.MonitorEpoch);
+                    }else if(packet.Type=="streamStats"&&s.LiveTuning&&packet.StreamStats is { } stats){
+                        slot.HostStats=stats;
+                        Interlocked.Exchange(ref slot.HostStatsAt,Environment.TickCount64);
+                    }else if(packet.Type=="streamIdle"&&s.LiveTuning){
+                        Interlocked.Exchange(ref slot.IdleAt,Environment.TickCount64);
+                    }else if(packet.Type=="videoConfig"&&s.LiveTuning&&packet.VideoConfig is { } config&&
+                        config.Generation>configuredGeneration&&(!config.Chroma444||s.Avc444)){
+                        configuredGeneration=config.Generation;
+                        if(config.Chroma444!=chroma444){avc?.Dispose();avc=null;chroma444=config.Chroma444;}
+                        slot.VideoConfig=config;
                     }else if(packet.Type=="monitors"&&s.MultiMonitor&&!listed&&MonitorInfo.Valid(packet.Monitors)){
                         listed=true;await monitors(packet.Monitors!).ConfigureAwait(false);
                     }else if(packet.Type=="monitorChanged"&&s.MultiMonitor&&listed&&packet.MonitorEpoch>=epoch){
@@ -396,21 +478,24 @@ internal static class DesktopStream
                 long decodeStarted=Stopwatch.GetTimestamp();
                 batchReceiveMs+=Stopwatch.GetElapsedTime(receivedAt,decodeStarted).TotalMilliseconds;
                 int generation=VideoWire.Read(data).Generation;
+                if(s.LiveTuning&&generation!=configuredGeneration)throw new InvalidDataException("Missing video configuration.");
                 if(generation!=rejectedGeneration){
                     try{
-                        var image=s.UseFfmpeg?(avc??=new Avc444Decoder(s.Avc444)).Decode(data):video.Decode(data);
+                        var image=s.UseFfmpeg?(avc??=new Avc444Decoder(chroma444)).Decode(data):video.Decode(data);
                         batchDecodeMs+=Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds;
-                        if(image!=null){missingVideo=0;slot.Publish(image,data.Length,epoch);}
+                        if(image!=null){missingVideo=0;retriedVideo=retriedDefaults=false;slot.Publish(image,data.Length,epoch);}
                         else if(++missingVideo>=12)throw new IOException("H264 decoder produced no frame.");
                     }catch(Exception ex){
-                        StreamTrace.Write($"H264 viewer {(retriedVideo?"failed":"retry at 30 FPS")}: {ex.GetType().Name} {ex.Message}");
-                        if(retriedVideo)throw new IOException("Αποτυχία αποκωδικοποίησης H.264 σε αυτό το PC.",ex);
+                        StreamTrace.Write($"H264 viewer decode failure: {ex.GetType().Name} {ex.Message}");
+                        bool useDefaults=retriedVideo&&s.LiveTuning&&!retriedDefaults;
+                        if(retriedVideo&&!useDefaults)throw new IOException("Αποτυχία αποκωδικοποίησης H.264 σε αυτό το PC.",ex);
                         retriedVideo=true;
+                        retriedDefaults|=useDefaults;
                         rejectedGeneration=generation;
                         missingVideo=0;
                         video.Dispose();
                         avc?.Dispose();avc=null;
-                        await s.SendAsync(new Packet("videoFallback",Quality:VideoWire.RetryFps)).ConfigureAwait(false);
+                        await s.SendAsync(useDefaults?new Packet("videoDefaults"):new Packet("videoFallback",Quality:VideoWire.RetryFps)).ConfigureAwait(false);
                     }
                 }
                 if(data[0]==VideoWire.MoreMarker)continue;
@@ -424,9 +509,11 @@ internal static class DesktopStream
                 lastArrival=receivedAt;
                 long now=Environment.TickCount64;
                 if(now-lastLog>=1000){
+                    int dropped=slot.TakeReplacedCount();
+                    slot.ViewerStats=new LiveViewerStats(receive.Mean,decode.Mean,dropped);
                     StreamTrace.Write($"pipeline viewer codec=h264 count={receive.Count} window_ms={now-lastLog} "+
                         $"receive_ms={receive.Take()} decode_ms={decode.Take()} arrival_gap_ms={arrivalGap.Take()} "+
-                        $"replaced_frames={slot.TakeReplacedCount()} process_cpu_pct={cpu.Sample()}");
+                        $"replaced_frames={dropped} process_cpu_pct={cpu.Sample()}");
                     lastLog=now;
                 }
             }

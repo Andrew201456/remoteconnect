@@ -26,6 +26,14 @@ Speed, Balanced and Automatic target up to 60 FPS on modern streams and fall bac
 
 H.264 batches travel in authenticated parts when necessary. The viewer acknowledges the final access unit in each batch. No Worker update is needed for these stream changes.
 
+### Live session tuning
+
+Open **Stream settings** in the remote toolbar or press **F9**. You can compare the Windows and FFmpeg H.264 encoders, 4:2:0 and 4:4:4, resolution caps, frame rates and bitrate without reconnecting. Profiles still supply the defaults. The adaptive option can reduce pacing and bitrate under load. Keep both computers updated for live controls.
+
+Diagnostics distinguish capture, encoding, socket send, frame acknowledgment turnaround, viewer decoding and drawing. The acknowledgment timing includes both network directions and viewer processing. Desktop changes determine actual frame rate, so an idle screen can send fewer frames than the target.
+
+System audio is off at the start of each session. To enable it, first allow system audio sharing in the host's Settings, then enable audio and set the local playback volume in Stream settings.
+
 ### AVC 4:4:4 add-on
 
 At first launch FlameSupport automatically downloads (about 87 MiB), verifies and installs the FFmpeg add-on for the current Windows user. The app reuses it on later launches. If the download fails, use **Settings → Install H.264 encoder** to retry. With an add-on on only one PC the session can use H.264 4:2:0. With the add-on on both PCs the viewer shows `H.264 4:4:4` and the stream targets up to 30 FPS.

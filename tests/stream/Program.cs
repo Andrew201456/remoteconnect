@@ -147,6 +147,31 @@ Check(speed==new VideoSpec(1280,720,60,2_000_000,EncoderTuning.Speed),"H264 Spee
 Check(balanced==new VideoSpec(1600,900,60,3_200_000,EncoderTuning.Balanced),
     "H264 Balanced uses fast encoder tuning and a moderate bitrate");
 Check(videoDetail==new VideoSpec(1920,1080,30,5_200_000),"H264 Detail keeps Full HD with a lower bitrate");
+var requestedOptions=new LiveStreamOptions(Encoder:2,Chroma:444,Height:540,Fps:24,BitrateKbps:1200,Adaptive:false,Audio:true);
+var jsonOptions=System.Text.Json.JsonSerializer.Serialize(new Packet("streamOptions",StreamOptions:requestedOptions));
+Check(System.Text.Json.JsonSerializer.Deserialize<Packet>(jsonOptions)?.StreamOptions==requestedOptions,
+    "live stream options survive the authenticated packet format");
+Check(requestedOptions.SelectEncoder(true,true,true)==(true,true)
+    &&(requestedOptions with {Chroma=420}).SelectEncoder(true,true,true)==(true,false)
+    &&(requestedOptions with {Encoder=1}).SelectEncoder(true,true,true)==(false,false)
+    &&requestedOptions.SelectEncoder(true,false,false)==(false,false),
+    "live codec selection switches FFmpeg 444, FFmpeg 420 and Windows 420 within the negotiated capabilities");
+var fixedVideo=requestedOptions.SelectVideo(0,1,450,fullHd,true,false);
+Check(fixedVideo.Width==960&&fixedVideo.Height==540&&fixedVideo.Fps==24&&fixedVideo.Bitrate==1_200_000
+    &&(requestedOptions with {Adaptive=true}).SelectVideo(0,1,450,fullHd,true,false).Bitrate==600_000,
+    "live resolution, frame rate, fixed bitrate and adaptive bitrate are applied independently");
+var audioPackets=new List<byte[]>();
+var sampleConverter=new RemoteAudioResampler(new NAudio.Wave.WaveFormat(48_000,16,2),audioPackets.Add);
+var inputPcm=new byte[48_000*4/10];
+for(int offset=0;offset<inputPcm.Length;offset+=2)
+    System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(inputPcm.AsSpan(offset),8192);
+sampleConverter.Push(inputPcm.AsSpan(0,3200));
+sampleConverter.Push(inputPcm.AsSpan(3200));
+Check(audioPackets.Count==5&&audioPackets.All(x=>RemoteAudioWire.IsFrame(x))&&
+    System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(audioPackets[0].AsSpan(1)) is >=8000 and <=8300,
+    "audio resampling preserves sample cadence and produces bounded 20 ms frames");
+var invalidOptions=new LiveStreamOptions(Encoder:99,Chroma:422,Height:4320,Fps:120,BitrateKbps:100_000);
+Check(invalidOptions.Normalize()==new LiveStreamOptions(BitrateKbps:8000),"host bounds authenticated live tuning input");
 Check(VideoSpec.Select(1,1,450).Bitrate==1_000_000
     &&VideoSpec.Select(2,1,139).Bitrate==3_200_000&&VideoSpec.Select(2,1,140).Bitrate==2_720_000
     &&VideoSpec.Select(2,1,250).Bitrate==2_080_000&&VideoSpec.Select(2,1,450).Bitrate==1_600_000
@@ -226,6 +251,12 @@ if(Environment.GetEnvironmentVariable("FLAMESUPPORT_TEST_AVC444")=="1"){
         windowsDecoded|=windowsImage?.Size==balancedSize;
     }
     Check(ffmpegDecoded&&windowsDecoded,"host-only add-on produces H264 4:2:0 for a Windows viewer");
+    var lightweight=requestedOptions.SelectVideo(0,1,0,fullHd,true,false);
+    var liteSize=new Size(lightweight.Width,lightweight.Height);
+    using var liteEncoder=new Avc444Encoder(lightweight,chroma444:false);
+    var liteBytes=liteEncoder.Encode(new byte[liteSize.Width*liteSize.Height*4]);
+    using(var liteImage=compatDecoder.Decode(VideoWire.Pack(liteBytes,liteSize,2)))
+        Check(liteImage?.Size==liteSize,"FFmpeg live 540p24 settings decode after a generation switch");
     Check(Task.Run(()=>MfVideo.Probe(spec,ffmpegDecoder:true)).GetAwaiter().GetResult(),
         "viewer-only add-on decodes a padded Windows H264 frame");
     for(int i=0;i<8;i++){
