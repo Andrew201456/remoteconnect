@@ -46,6 +46,6 @@ internal sealed record LiveVideoConfig(int Generation,bool Ffmpeg,bool Chroma444
 
 internal sealed record LiveHostStats(string Capture,int Width,int Height,int TargetFps,int TargetKbps,
     int ActualKbps,long AckMs,int Pending,double CaptureMs,double ConvertMs,double EncodeMs,double QueueMs,
-    double SendMs,bool Audio,bool Restored);
+    double SendMs,bool Audio,bool Restored,long BaseAckMs=0,long ExcessAckMs=0);
 
 internal sealed record LiveViewerStats(double ReceiveMs,double DecodeMs,int Dropped,double ArrivalMeanMs=0,double ArrivalMaxMs=0,double DecodeMaxMs=0);

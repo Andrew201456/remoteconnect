@@ -175,8 +175,8 @@ internal static class DesktopHostStream
                 int selected=activeVideo.IsAutomatic?0:Volatile.Read(ref mode);
                 if(selected!=previousMode){previousMode=selected;adaptive=0;}
                 if(selected==0&&activeVideo.Adaptive&&now-lastAdapt>=1800&&flow.Delay>0){
-                    if(flow.Delay>220||cost>42)adaptive=Math.Max(0,adaptive-1);
-                    else if(flow.Delay<100&&cost<20)adaptive=Math.Min(2,adaptive+1);
+                    if(flow.ExcessDelay>80||cost>42)adaptive=Math.Max(0,adaptive-1);
+                    else if(flow.ExcessDelay<20&&cost<20)adaptive=Math.Min(2,adaptive+1);
                     lastAdapt=now;
                 }
                 int restart=Interlocked.Exchange(ref videoRestart,0);
@@ -191,11 +191,11 @@ internal static class DesktopHostStream
                 var (backend,chroma444)=s.LiveTuning
                     ?encoders.Select(activeVideo)
                     :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
-                var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.Delay,desktop.Size,backend==H264Backend.X264,!videoAt60);
-                int fps=activeVideo.Adaptive?pacer.TargetFps(videoSpec.Fps,now,flow.Delay,cost):videoSpec.Fps;
+                var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
+                int fps=activeVideo.Adaptive?pacer.TargetFps(videoSpec.Fps,now,flow.CongestionDelay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 bool response=activeVideo.IsAutomatic||activeVideo.Profile==1;
-                if(!flow.CanCaptureFor(response)||!flow.CanPrepare(outgoing is {IsCompleted:false},response)){
+                if(!flow.CanCaptureFor(response,fps)||!flow.CanPrepare(outgoing is {IsCompleted:false},response)){
                     await captureWait.WaitAsync().ConfigureAwait(false);continue;
                 }
                 long captureStarted=Stopwatch.GetTimestamp();
@@ -255,7 +255,7 @@ internal static class DesktopHostStream
                 if(outgoing!=null)await outgoing.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 bool desktopInterrupted=false;
-                while(!flow.CanCaptureFor(response)){
+                while(!flow.CanCaptureFor(response,fps)){
                     long blockedAt=Environment.TickCount64;
                     if(flow.Expired(blockedAt))throw new IOException("Frame acknowledgment timeout.");
                     if(blockedAt>=nextDesktopProbe){
@@ -311,7 +311,7 @@ internal static class DesktopHostStream
                         lastStats=now;
                         int kbps=(int)Math.Min(int.MaxValue,sentBytes*8/Math.Max(1,now-reportAt));
                         var stats=new LiveHostStats(timing.Backend,spec.Width,spec.Height,fps,spec.Bitrate/1000,kbps,
-                            flow.Delay,flow.Pending,copy.Mean,prepare.Mean,encode.Mean,queue.Mean,send.Mean,audioOn,reverted);
+                            flow.Delay,flow.Pending,copy.Mean,prepare.Mean,encode.Mean,queue.Mean,send.Mean,audioOn,reverted,flow.BaseDelay,flow.ExcessDelay);
                         Interlocked.Exchange(ref latestStats,stats);
                     }
                     Report(now);

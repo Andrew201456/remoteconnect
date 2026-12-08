@@ -163,6 +163,7 @@ internal sealed partial class RemoteForm
             $"Bitrate στόχος {host.TargetKbps/1000d:F2} Mbps · μέτρηση {host.ActualKbps/1000d:F2} Mbps · ήχος {(host.Audio?"ενεργός":streamOptions.Audio?"αναμονή συσκευής":"κλειστός")}\r\n"+
             $"Λήψη οθόνης ({host.Capture}) {host.CaptureMs:F1} ms · προετοιμασία {host.ConvertMs:F1} · encode {host.EncodeMs:F1}\r\n"+
             $"Ουρά {host.QueueMs:F1} ms · αποστολή {host.SendMs:F1} ms · επιβεβαίωση καρέ {host.AckMs} ms · εκκρεμή {host.Pending}\r\n"+
+            $"Βασικό ACK {host.BaseAckMs} ms · πρόσθετη καθυστέρηση {host.ExcessAckMs} ms\r\n"+
             $"Ηλικία μετρήσεων {(Environment.TickCount64-Interlocked.Read(ref slot.HostStatsAt))/1000d:F1}s"+
             (host.Restored?" · επανήλθαν οι βασικές ρυθμίσεις μετά από σφάλμα":"");
         var viewer=slot.ViewerStats;

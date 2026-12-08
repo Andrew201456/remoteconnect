@@ -4,21 +4,39 @@ internal sealed class DesktopFrameWindow
     readonly object gate=new();
     readonly Queue<(long At,int Bytes,long SentAt)> queue=new();
     int bytes;
-    long delay;
+    long delay,baseDelay;
+    int samples;
+    const int MaxInFlight=12,MaxBytes=420000;
+    // ACK includes network transit plus decode. Compare against the fastest observed
+    // ACK rather than treating a stable long route as congestion.
+    internal long BaseDelay {get{lock(gate)return baseDelay;}}
+    internal long ExcessDelay {get{lock(gate)return Math.Max(0,delay-baseDelay);}}
+    internal long CongestionDelay {get{lock(gate)return samples==0?0:60+Math.Max(0,delay-baseDelay)*2;}}
+    internal static int FlightLimit(long baseline,int fps,long excess,bool response){
+        int target=Math.Clamp((int)((Math.Clamp(baseline,0,500)*Math.Clamp(fps,1,60)+999)/1000)+2,4,MaxInFlight);
+        if(response&&excess>=70)target=Math.Max(3,target-2);
+        return target;
+    }
     // Small desktop patches are latency-bound, not bandwidth-bound. Permit
     // more of them in flight without allowing a large stale image queue.
     internal bool CanCapture {get{lock(gate)return WindowAllows(queue.Count,bytes,delay);}}
     internal static bool WindowAllows(int count,int bytes,long delay)=>bytes<420000&&
         (bytes<96000?count<6:count<4&&(delay<220||count<2));
-    internal bool CanCaptureFor(bool response){lock(gate)return WindowAllows(queue.Count,bytes,delay)&&ResponseWindowAllows(response,queue.Count,bytes,delay);}
+    internal bool CanCaptureFor(bool response,int fps=30){lock(gate){
+        long excess=Math.Max(0,delay-baseDelay);
+        int limit=FlightLimit(baseDelay,fps,excess,response);
+        int budget=response&&excess>=70?180000:MaxBytes;
+        return queue.Count<limit&&bytes<budget;
+    }}
     internal static bool ResponseWindowAllows(bool response,int count,int bytes,long delay)=>!response||delay<140||(count<3&&bytes<180000);
     internal int Pending {get{lock(gate)return queue.Count;}}
-    internal bool CanPrepare(bool sending,bool response=false){lock(gate)return !sending||(!response&&(delay<120||bytes<96000))||(response&&delay<100&&queue.Count<2); }
+    internal bool CanPrepare(bool sending,bool response=false){lock(gate)return !sending||
+        (Math.Max(0,delay-baseDelay)<(response?50:80)&&bytes<180000); }
     internal long Delay {get{lock(gate)return delay;}}
     internal void Add(long at,int size,long sentAt=0)
     {
         lock(gate){
-            if(queue.Count>=6||bytes>=420000)throw new InvalidOperationException("Frame window full.");
+            if(queue.Count>=MaxInFlight||bytes>=MaxBytes)throw new InvalidOperationException("Frame window full.");
             queue.Enqueue((at,size,sentAt));bytes+=size;
         }
     }
@@ -30,7 +48,9 @@ internal sealed class DesktopFrameWindow
             var frame=queue.Dequeue();bytes-=frame.Bytes;
             sentAt=frame.SentAt;
             long sample=Math.Max(0,now-frame.At);
-            delay=delay==0?sample:(delay*3+sample)/4;
+            baseDelay=samples==0?Math.Max(1,sample):Math.Min(baseDelay,Math.Max(1,sample));
+            delay=samples==0?sample:(delay*3+sample)/4;
+            samples=Math.Min(1000,samples+1);
             return sample;
         }
     }

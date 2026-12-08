@@ -402,6 +402,18 @@ for(int i=0;i<4;i++)flow.Add(1000+i,100000);
 Check(!flow.CanCapture&&flow.Pending==4,"bounded frame window");
 Check(flow.Ack(1100)==100&&flow.CanCapture&&flow.Pending==3,"background acknowledgement");
 Check(flow.Expired(12000),"oldest frame watchdog");
+var stableWan=new DesktopFrameWindow();
+for(int i=0;i<5;i++){stableWan.Add(i*1000,10000);stableWan.Ack(i*1000+150);}
+Check(stableWan.BaseDelay==150&&stableWan.ExcessDelay==0&&stableWan.CongestionDelay==60&&
+    DesktopFrameWindow.FlightLimit(150,60,0,true)==11,"stable WAN RTT is not mistaken for congestion");
+for(int i=0;i<10;i++)stableWan.Add(6000+i,10000);
+Check(stableWan.CanCaptureFor(true,60),"adaptive flight window sustains cadence over WAN");
+stableWan.Add(6010,10000);
+Check(!stableWan.CanCaptureFor(true,60),"adaptive flight window remains bounded");
+for(int i=0;i<6;i++)stableWan.Ack(6500+i);
+Check(stableWan.ExcessDelay>=70&&stableWan.CongestionDelay>=200&&DesktopFrameWindow.FlightLimit(150,60,100,true)<11,
+    "rising ACK delay tightens the window and signals real congestion");
+Check(DesktopFrameWindow.FlightLimit(1,60,0,true)==4,"LAN keeps a short in-flight window");
 using(var slot=new LatestDesktopFrame()){
     slot.Publish(new Bitmap(2,2),10);
     slot.Publish(new Bitmap(3,3),20);
