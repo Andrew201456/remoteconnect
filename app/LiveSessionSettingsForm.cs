@@ -11,7 +11,7 @@ internal sealed class LiveSessionSettingsForm : Form
     LiveStreamOptions initial;
     sealed record Choice(int Value,string Label) { public override string ToString()=>Label; }
 
-    internal LiveSessionSettingsForm(LiveStreamOptions initial,bool can444,bool canAudio,Action<LiveStreamOptions> apply,Action<int> volumeChanged)
+    internal LiveSessionSettingsForm(LiveStreamOptions initial,bool can444,bool canAudio,Action<LiveStreamOptions> apply,Action<int> volumeChanged,int initialVolume=100)
     {
         this.initial=initial;this.can444=can444;this.canAudio=canAudio;this.apply=apply;
         Text="FlameSupport — Ρυθμίσεις ροής";BackColor=Theme.Night;ForeColor=Theme.Text;
@@ -30,6 +30,7 @@ internal sealed class LiveSessionSettingsForm : Form
         Row("Τοπική ένταση",volume);
         audio.Enabled=canAudio;volume.Enabled=canAudio;
         if(!canAudio)Add(Theme.Caption("Ο ήχος χρειάζεται άδεια στις Ρυθμίσεις του άλλου PC.",9));
+        volume.Value=Math.Clamp(initialVolume,0,100);
         volume.ValueChanged+=(_,_)=>volumeChanged(volume.Value);
         encoder.SelectedIndexChanged+=(_,_)=>{if(!loading)SetChoices(chroma,Selected(chroma),ColorChoices());};
         SetChoices(resolution,initial.Height,[new(0,"Προφίλ"),new(540,"540p"),new(720,"720p"),new(900,"900p"),new(1080,"1080p")]);

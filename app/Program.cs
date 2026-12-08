@@ -130,6 +130,7 @@ internal sealed class RemoteForm : Form
     LiveSessionSettingsForm? streamSettings;
     LiveStreamOptions streamOptions=new();
     RemoteAudioPlayback? viewerAudio;
+    int viewerVolume=100;
     Label? accessNoticeText;
     bool allowSystemAudio;
     long lastReceivedAt, lastStatsAt;
@@ -1120,6 +1121,7 @@ internal sealed class RemoteForm : Form
             var slot=new LatestDesktopFrame(); latestDesktop=slot;
             using var audio=s.LiveAudio?new RemoteAudioPlayback():null;
             viewerAudio=audio;
+            viewerVolume=100;
             streamOptions=new LiveStreamOptions();
             int presentPosted=0;
             slot.FrameAvailable=()=>{
@@ -1210,7 +1212,10 @@ internal sealed class RemoteForm : Form
             streamOptions=options.Normalize();
             viewerAudio?.SetEnabled(streamOptions.Audio);
             _=SafeSend(new Packet("streamOptions",StreamOptions:streamOptions));
-        },volume=>viewerAudio?.SetVolume(volume));
+        },volume=>{
+            viewerVolume=volume;
+            viewerAudio?.SetVolume(volume);
+        },viewerVolume);
         dialog.SetEncoderAvailability(active.WindowsEncoder,active.FfmpegEncoder);
         dialog.FormClosed+=(_,_)=>{
             if(ReferenceEquals(streamSettings,dialog))streamSettings=null;

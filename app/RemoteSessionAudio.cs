@@ -88,7 +88,7 @@ internal sealed class RemoteAudioCapture : IDisposable
                 });
                 next.DataAvailable+=(_,e)=>resampler.Push(e.Buffer.AsSpan(0,e.BytesRecorded));
                 next.RecordingStopped+=(_,e)=>{
-                    lock(gate){started=false;frames.Clear();}
+                    lock(gate){if(ReferenceEquals(device,next)){started=false;frames.Clear();}}
                     if(e.Exception!=null)StreamTrace.Write("System audio capture stopped: "+e.Exception.GetType().Name);
                 };
                 next.StartRecording();
@@ -130,10 +130,13 @@ internal sealed class RemoteAudioPlayback : IDisposable
     internal void SetVolume(int percent){lock(gate)volume=Math.Clamp(percent,0,100);}
     internal void SetEnabled(bool value)
     {
+        WasapiOut? stopped=null;
         lock(gate){
             if(disposed||value==enabled)return;
             enabled=value;attempted=false;buffer.ClearBuffer();
+            if(!value){stopped=output;output=null;}
         }
+        if(stopped!=null)_=Task.Run(()=>DisposeOutput(stopped));
     }
 
     internal void Accept(byte[] payload)
@@ -165,7 +168,12 @@ internal sealed class RemoteAudioPlayback : IDisposable
     void CloseOutput()
     {
         var active=output;output=null;
-        try{active?.Dispose();}catch(Exception ex){StreamTrace.Write("System audio playback close: "+ex.GetType().Name);}
+        if(active!=null)DisposeOutput(active);
+    }
+
+    static void DisposeOutput(WasapiOut active)
+    {
+        try{active.Dispose();}catch(Exception ex){StreamTrace.Write("System audio playback close: "+ex.GetType().Name);}
     }
 
     public void Dispose()
