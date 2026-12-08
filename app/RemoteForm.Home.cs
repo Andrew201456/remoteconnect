@@ -119,9 +119,9 @@ internal sealed partial class RemoteForm
     Surface CreateConnectionPanel()
     {
         var connect=new Surface(1){
-            Name="ConnectionForm",RowCount=7,Padding=new Padding(19,15,19,16),Margin=Padding.Empty,Frameless=true,BackColor=Theme.Night
+            Name="ConnectionForm",RowCount=6,Padding=new Padding(19,15,19,16),Margin=Padding.Empty,Frameless=true,BackColor=Theme.Night
         };
-        for(int i=0;i<6;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for(int i=0;i<5;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.RowStyles.Add(new RowStyle(SizeType.Absolute,47));
         var title=Theme.Caption("Σύνδεση σε άλλο PC",18,true);
         title.Name="ConnectionHeading";
@@ -134,22 +134,6 @@ internal sealed partial class RemoteForm
         remotePassword.PlaceholderText="";
         connect.Controls.Add(Theme.Input(remotePassword,"Κωδικός πρόσβασης"),0,4);
 
-        var profile=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,RowCount=1,Margin=new Padding(0,0,0,10)};
-        profile.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        profile.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        try{if(Registry.GetValue(RegistryPath,"Quality",0) is int q && q is >=0 and <=3)qualityMode=q==2?0:q;}catch{}
-        var qualityLabel=Theme.Caption("Ποιότητα εικόνας",9);
-        qualityLabel.Anchor=AnchorStyles.Left;
-        qualityLabel.Margin=Padding.Empty;
-        profileButton.Text=ProfileLabel(qualityMode);
-        profileButton.Margin=Padding.Empty;
-        profileButton.Anchor=AnchorStyles.Right;
-        InitializeQualityMenu();
-        profileButton.Click+=(_,_)=>qualityMenu.Show(profileButton,new Point(0,profileButton.Height));
-        profile.Controls.Add(qualityLabel,0,0);
-        profile.Controls.Add(profileButton,1,0);
-        connect.Controls.Add(profile,0,5);
-
         join.BackColor=Theme.Accent;
         join.Font=new Font("Segoe UI Semibold",11);
         join.Dock=DockStyle.None;
@@ -158,7 +142,7 @@ internal sealed partial class RemoteForm
         join.Height=44;
         join.MinimumSize=new Size(0,44);
         join.MaximumSize=new Size(0,44);
-        connect.Controls.Add(join,0,6);
+        connect.Controls.Add(join,0,5);
         return connect;
     }
 

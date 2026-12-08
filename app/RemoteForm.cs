@@ -61,11 +61,12 @@ internal sealed partial class RemoteForm : Form
     bool allowSystemAudio;
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
-    readonly ActionButton profileButton=new(){Name="ProfileButton",AutoSize=true,AccessibleName="Ποιότητα εικόνας"};
-    readonly ContextMenuStrip qualityMenu=new();
+    WindowsKeyCapture? windowsKeyCapture;
+    readonly ActionButton systemActionsButton=new(){Name="SessionSystemActions",Text="Ενέργειες ▾",AccessibleName="Ενέργειες απομακρυσμένου PC",AutoSize=true,Quiet=true};
+    readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly TableLayoutPanel sessionBar=new(){
-        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty,
+        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty,
         Padding=new Padding(10,3,9,3),BackColor=Theme.Card
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
@@ -85,8 +86,7 @@ internal sealed partial class RemoteForm : Form
     MonitorInfo[] remoteMonitors=[];
     int requestedMonitor,requestedMonitorEpoch,presentedMonitorEpoch=-1;
     // Keep the existing wire values; mode 0 is adaptive balanced and mode 2 is legacy balanced.
-    static readonly string[] Modes=[LiveSessionMenu.BalancedLabel,LiveSessionMenu.FastLabel,LiveSessionMenu.BalancedLabel,LiveSessionMenu.DetailLabel];
-    static readonly int[] ProfileModes=[3,0,1];
+
     Form? accessNotice;
     NotifyIcon? appTray;
     ContextMenuStrip? appTrayMenu;
@@ -182,6 +182,13 @@ internal sealed partial class RemoteForm : Form
         screen.MouseDown += async (_,e)=>{latestMove=null;screen.Focus();await Pointer(e,"down");};
         screen.MouseUp += async (_,e)=>{latestMove=null;await Pointer(e,"up");};
         screen.MouseWheel += async (_,e) => await Pointer(e,"wheel");
+        screen.GotFocus+=(_,_)=>{
+            if(CanControl&&windowsKeyCapture==null){
+                try{windowsKeyCapture=new WindowsKeyCapture(()=>CanControl&&screen.Focused&&WindowsKeyCapture.IsForeground(Handle)&&TryDesktopInputEpoch(out _),
+                    (key,up)=>QueueKeyboard(up?"keyUp":"keyDown",key,false));}
+                catch(System.ComponentModel.Win32Exception ex){StreamTrace.Write("Windows key hook unavailable: "+ex.Message);}
+            }
+        };
         screen.KeyDown += (_,e) => {
             if(!CanControl)return;
             e.Handled=true; QueueKeyboard("keyDown",e.KeyValue,e.Control&&e.KeyCode==Keys.V);
@@ -211,16 +218,11 @@ internal sealed partial class RemoteForm : Form
     }
 
 
-    static string ProfileLabel(int mode)=>Modes[mode]+"  ▾";
-
-    int EffectiveProfileMode=>CanControl&&streamOptions.Profile>=0?streamOptions.Profile:qualityMode;
-    void CheckQualitySelection(ToolStripItemCollection items,int mode)=>CheckMenuSelection(items,Array.IndexOf(ProfileModes,mode==2?0:mode));
 
     async Task SetQualityAsync(int mode)
     {
         if(qualityMode!=mode){
             qualityMode=mode;
-            profileButton.Text=ProfileLabel(mode);
             try{Registry.SetValue(RegistryPath,"Quality",mode,RegistryValueKind.DWord);}catch{}
             if(CanControl&&session is {StreamV2:true,LiveTuning:false})await SafeSend(new Packet("quality",Quality:mode));
         }
@@ -229,23 +231,10 @@ internal sealed partial class RemoteForm : Form
         if(CanControl)screen.Focus();
     }
 
-    void InitializeQualityMenu()
-    {
-        Theme.StyleMenu(qualityMenu);
-        foreach(int mode in ProfileModes){
-            var item=new ToolStripMenuItem(Modes[mode]);
-            item.Click+=async (_,_)=>await SetQualityAsync(mode);
-            qualityMenu.Items.Add(item);
-        }
-        qualityMenu.Opening+=(_,_)=>CheckQualitySelection(qualityMenu.Items,qualityMode);
-        qualityMenu.Closed+=(_,_)=>RestoreViewerFocus();
-        profileButton.ContextMenuStrip=qualityMenu;
-    }
-
     protected override void Dispose(bool disposing)
     {
         // WinForms still uses the menu handle after Closed returns on an item click.
-        if(disposing){streamMenu?.Dispose();qualityMenu.Dispose();}
+        if(disposing){windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();}
         base.Dispose(disposing);
     }
 }

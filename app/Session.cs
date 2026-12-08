@@ -11,7 +11,7 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     bool WindowsEncoder = false,bool FfmpegEncoder = false,LiveStreamOptions? StreamOptions = null,
     LiveVideoConfig? VideoConfig = null,LiveHostStats? StreamStats = null,int HardwareEncoders = 0,
     bool DesktopStatus = false, DesktopControlState? DesktopState = null, int DesktopEpoch = 0,
-    bool LanTransport = false, string[]? LanAddresses = null, int LanPort = 0);
+    bool LanTransport = false, string[]? LanAddresses = null, int LanPort = 0,bool SystemActions=false,string? SystemActionError=null);
 
 internal sealed class Identity : IDisposable
 {
@@ -65,7 +65,7 @@ internal sealed partial class Session : IDisposable
     public bool Authenticated;
     public bool BinaryFrames;
     public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync, VideoH264, Avc444, UseFfmpeg;
-    public bool LiveTuning,LiveAudio,WindowsEncoder,FfmpegEncoder,DesktopStatus;
+    public bool LiveTuning,LiveAudio,WindowsEncoder,FfmpegEncoder,DesktopStatus,SystemActions;
     public int HardwareEncoders;
     int disposed, closing;
     public Session(string room, bool host)

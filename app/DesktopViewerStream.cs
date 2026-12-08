@@ -54,6 +54,9 @@ internal static class DesktopViewerStream
                         missingVideo=0;retriedVideo=retriedDefaults=false;rejectedGeneration=-1;
                         lastArrival=0;
                         slot.SetDesktop(state);
+                    }else if(packet.Type=="systemActionResult"&&s.SystemActions){
+                        slot.SystemActionResult=packet.SystemActionError??"Η εντολή έγινε αποδεκτή.";
+                        slot.FrameAvailable?.Invoke();
                     }else if(packet.Type=="cursor"&&s.CursorSync&&RemoteCursor.Valid(packet.CursorKind)){
                         slot.SetCursor(packet.CursorKind,packet.MonitorEpoch);
                     }else if(packet.Type=="streamStats"&&s.LiveTuning&&packet.StreamStats is { } stats){

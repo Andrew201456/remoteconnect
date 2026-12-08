@@ -97,6 +97,7 @@ internal sealed partial class RemoteForm
         profileButton.Enabled=idle;
         stop.Visible=session!=null&&!listening;
         streamOptionsButton.Enabled=CanControl;
+        systemActionsButton.Enabled=CanControl;
         resume.Visible=paused&&Configured&&session==null&&!busy;
         RefreshTray();
     }

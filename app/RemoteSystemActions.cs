@@ -1,0 +1,49 @@
+using System.Diagnostics;
+
+internal static class RemoteSystemActions
+{
+    internal static bool IsPowerAction(string type)=>type is "restartPC" or "shutdownPC";
+    internal static async Task<string?> ExecuteAsync(string type,CancellationToken token)
+    {
+        if(!IsPowerAction(type))return "Μη διαθέσιμη ενέργεια.";
+        try{
+            token.ThrowIfCancellationRequested();
+            using var process=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"shutdown.exe"),
+                type=="restartPC"?"/r /t 0":"/s /t 0"){UseShellExecute=false,CreateNoWindow=true});
+            if(process==null)return "Δεν ξεκίνησε η ενέργεια.";
+            await process.WaitForExitAsync(token).ConfigureAwait(false);
+            return process.ExitCode==0?null:"Τα Windows δεν επέτρεψαν την ενέργεια (κωδικός "+process.ExitCode+").";
+        }catch(Exception ex) when(ex is not OperationCanceledException){return "Η ενέργεια απέτυχε: "+ex.Message;}
+    }
+}
+
+internal sealed partial class RemoteForm
+{
+    void ConfigureSystemActions(){
+        Theme.StyleMenu(systemActionsMenu);
+        systemActionsMenu.ShowItemToolTips=true;
+        AddSystemActions(systemActionsMenu.Items);
+        systemActionsMenu.Closed+=(_,_)=>RestoreViewerFocus();
+        systemActionsButton.ContextMenuStrip=systemActionsMenu;
+        systemActionsButton.Click+=(_,_)=>systemActionsMenu.Show(systemActionsButton,new Point(0,systemActionsButton.Height));
+    }
+    void AddSystemActions(ToolStripItemCollection items){
+        var restart=new ToolStripMenuItem("Επανεκκίνηση");
+        var sas=new ToolStripMenuItem("Ctrl + Alt + Del"){Enabled=false,ToolTipText="Απαιτείται εγκατεστημένη υπηρεσία Windows με υποστήριξη Secure Attention Sequence."};
+        var shutdown=new ToolStripMenuItem("Τερματισμός");
+        restart.Click+=async (_,_)=>await RequestPowerAsync("restartPC");
+        shutdown.Click+=async (_,_)=>await RequestPowerAsync("shutdownPC");
+        items.AddRange([restart,sas,shutdown]);
+        if(restart.Owner is ToolStripDropDown dropdown)dropdown.Opening+=(_,_)=>{
+            restart.Enabled=shutdown.Enabled=CanControl&&session?.SystemActions==true;
+        };
+    }
+    async Task RequestPowerAsync(string action){
+        if(!CanControl||session is not {SystemActions:true} active||!TryDesktopInputEpoch(out int epoch))return;
+        string label=action=="restartPC"?"επανεκκίνηση":"τερματισμό";
+        if(MessageBox.Show(this,$"Να γίνει {label} στο απομακρυσμένο PC {DeviceDirectory.Format(active.PeerId??"")}; Η σύνδεση θα διακοπεί. Αποθήκευσε την εργασία σου πρώτα.",
+            "Επιβεβαίωση απομακρυσμένης ενέργειας",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        if(session==active&&TryDesktopInputEpoch(out int current)&&current==epoch)
+            await SafeSend(new Packet(action,DesktopEpoch:epoch));
+    }
+}

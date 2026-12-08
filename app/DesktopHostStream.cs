@@ -52,6 +52,14 @@ internal static class DesktopHostStream
                     var next=requested.Normalize();
                     Volatile.Write(ref options,next with {Audio=s.LiveAudio&&next.Audio});
                 }
+                else if(s.SystemActions&&RemoteSystemActions.IsPowerAction(packet.Type)){
+                    if(!desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)||DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
+                        await s.SendAsync(new Packet("systemActionResult",SystemActionError:"Η επιφάνεια εργασίας δεν είναι διαθέσιμη.")).ConfigureAwait(false);
+                        continue;
+                    }
+                    string? error=await RemoteSystemActions.ExecuteAsync(packet.Type,token).ConfigureAwait(false);
+                    await s.SendAsync(new Packet("systemActionResult",SystemActionError:error)).ConfigureAwait(false);
+                }
                 else if(packet.Type=="quality") Interlocked.Exchange(ref mode,Math.Clamp(packet.Quality,0,3));
                 else if(packet.Type=="monitorSelect" && s.MultiMonitor){
                     var current=Volatile.Read(ref selection);

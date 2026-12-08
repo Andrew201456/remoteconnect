@@ -16,6 +16,7 @@ internal sealed class LatestDesktopFrame : IDisposable
     internal volatile LiveHostStats? HostStats;
     internal volatile LiveViewerStats? ViewerStats;
     internal long HostStatsAt,IdleAt;
+    internal string? SystemActionResult;
     internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
     internal void SetCursor(int kind,int epoch)
     {

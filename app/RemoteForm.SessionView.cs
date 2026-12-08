@@ -47,6 +47,7 @@ internal sealed partial class RemoteForm
     void PresentLatestDesktop()
     {
         if(!CanControl||!Visible||WindowState==FormWindowState.Minimized||latestDesktop is not { } slot)return;
+        if(Interlocked.Exchange(ref slot.SystemActionResult,null) is { } result){status.Text=result;monitorTips.Show(result,systemActionsButton,3000);}
         bool tracksDesktop=session?.DesktopStatus==true;
         var pending=slot.Take(out var desktop);
         if(tracksDesktop&&desktop.Epoch>0&&desktop.Epoch!=shownDesktopStateEpoch){
@@ -108,7 +109,7 @@ internal sealed partial class RemoteForm
         if(streamOptions==next)return;
         streamOptions=next;
         if(next.Profile>=0&&qualityMode!=next.Profile){
-            qualityMode=next.Profile;profileButton.Text=ProfileLabel(qualityMode);
+            qualityMode=next.Profile;
             try{Microsoft.Win32.Registry.SetValue(RegistryPath,"Quality",qualityMode,Microsoft.Win32.RegistryValueKind.DWord);}catch{}
         }
         viewerAudio?.SetEnabled(next.Audio);
@@ -221,17 +222,19 @@ internal sealed partial class RemoteForm
 
         sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        for(int i=0;i<2;i++)sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        for(int i=0;i<3;i++)sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sessionBar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         sessionBar.Controls.Add(peerLabel,0,0);
         sessionBar.Controls.Add(remoteStats,1,0);
-        sessionBar.Controls.Add(streamOptionsButton,2,0);
-        sessionBar.Controls.Add(remoteStop,3,0);
-        foreach(var button in new[]{streamOptionsButton,remoteStop}){
+        sessionBar.Controls.Add(systemActionsButton,2,0);
+        sessionBar.Controls.Add(streamOptionsButton,3,0);
+        sessionBar.Controls.Add(remoteStop,4,0);
+        foreach(var button in new[]{systemActionsButton,streamOptionsButton,remoteStop}){
             button.Margin=new Padding(3,0,0,0);
             button.Anchor=AnchorStyles.Right;
         }
         sessionBar.SizeChanged+=(_,_)=>peerLabel.Visible=sessionBar.ClientSize.Width>=LogicalToDeviceUnits(780);
+        ConfigureSystemActions();
         remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
         status.TextChanged+=(_,_)=>{
             remoteStats.Text=status.Text;
@@ -250,6 +253,8 @@ internal sealed partial class RemoteForm
         sessionFullscreen.Click+=(_,_)=>ToggleFullscreen();
         streamMenu.Items.Insert(2,sessionFullscreen);
         streamMenu.Items.Insert(3,new ToolStripSeparator());
+        var systemShortcut=streamMenu.AddSubmenu("Ενέργειες συστήματος",4);
+        AddSystemActions(systemShortcut.DropDownItems);
         streamMenu.Opening+=(_,_)=>{
             CheckMenuSelection(sessionView.DropDownItems,viewerMode);
             RefreshMonitorMenu();

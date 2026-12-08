@@ -159,7 +159,7 @@ internal sealed partial class RemoteForm
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:true));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:true,SystemActions:true));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -194,6 +194,7 @@ internal sealed partial class RemoteForm
                 s.LiveTuning=s.StreamV4&&p.LiveTuning;
                 s.DesktopStatus=s.StreamV4&&p.DesktopStatus;
                 s.LanCapable=s.StreamV4&&p.LanTransport;
+                s.SystemActions=s.StreamV4&&p.SystemActions;
                 s.LiveAudio=s.LiveTuning&&p.LiveAudio&&(!s.Host||allowSystemAudio);
                 s.FfmpegEncoder=s.LiveTuning&&(s.Host?s.UseFfmpeg:p.FfmpegEncoder);
                 s.WindowsEncoder=s.LiveTuning&&(s.Host?p.VideoH264&&await windowsProbe:p.WindowsEncoder);
@@ -208,7 +209,7 @@ internal sealed partial class RemoteForm
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
@@ -257,7 +258,7 @@ internal sealed partial class RemoteForm
             using var audio=s.LiveAudio?new RemoteAudioPlayback():null;
             viewerAudio=audio;
             viewerVolume=100;
-            streamOptions=s.LiveTuning?LiveStreamOptions.ForProfile(qualityMode):new LiveStreamOptions();
+            streamOptions=s.LiveTuning?LiveStreamOptions.ForAutomatic():new LiveStreamOptions();
             if(s.LiveTuning)await SafeSend(new Packet("streamOptions",StreamOptions:streamOptions));
             if(session!=s)return;
             int presentPosted=0;
@@ -302,6 +303,7 @@ internal sealed partial class RemoteForm
     void End(string message)
     {
         var s = session; session = null; accepted = false; listening=false;
+        systemActionsMenu.Close();
         timer.Stop(); clipboardTimer.Stop(); clipboardBridge?.Dispose(); clipboardBridge=null;
         streamMenu.Close();streamMenu.SetDiagnostics(null);
         viewerAudio?.SetEnabled(false);viewerAudio=null;

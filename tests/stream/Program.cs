@@ -22,6 +22,8 @@ Task.Run(async ()=>{
     Check(next.Message!.Value.Data[0]==2&&calls==3&&next.At>=first.At,"viewer receives in order with arrival timestamps");
     Check((await ahead.ReadAsync()).Message==null&&calls==3,"viewer prefetch stops at EOF");
 }).GetAwaiter().GetResult();
+Check(WindowsKeyCapture.IsWindowsKey(91)&&WindowsKeyCapture.IsWindowsKey(92)&&!WindowsKeyCapture.IsWindowsKey(17),"only Windows keys are captured by the hook");
+Check(RemoteSystemActions.IsPowerAction("restartPC")&&RemoteSystemActions.IsPowerAction("shutdownPC")&&!RemoteSystemActions.IsPowerAction("cmd"),"only fixed power actions accepted");
 var desktopGate=new DesktopSessionGate();
 Check(!desktopGate.AllowsInput(0,false)&&!desktopGate.AllowsInput(0,true),"desktop input starts blocked");
 var firstDesktop=desktopGate.Observe(DesktopAvailability.Interactive);
@@ -513,7 +515,7 @@ static void WaitForHover(ActionButton button,float expected)
 form.Show();
 Application.DoEvents();
 if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
-    var profile=Children(form).OfType<Button>().Single(b=>b.Name=="ProfileButton");
+    var profile=Children(form).OfType<Button>().Single(b=>b.Text=="Αντιγραφή");
     var previousCursor=Cursor.Position;
     var nativeBounds=SystemInformation.VirtualScreen;
     var probePoint=profile.PointToScreen(new Point(profile.Width/2,profile.Height/2));
@@ -543,23 +545,7 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         Check(hoverButton.HoverAmount==1,"hover exit starts at its current color");
         WaitForHover(hoverButton,0);
     }
-    var qualityMenu=profile.ContextMenuStrip
-        ??throw new InvalidOperationException("The profile button has no menu.");
-    for(int repeat=0;repeat<4;repeat++){
-        profile.PerformClick();
-        Application.DoEvents();
-        Check(qualityMenu.Visible&&!qualityMenu.IsDisposed,"quality menu opens on profile click");
-        var items=qualityMenu.Items.OfType<ToolStripMenuItem>().ToArray();
-        Check(items.Select(item=>item.Text).SequenceEqual(new[]{LiveSessionMenu.DetailLabel,LiveSessionMenu.BalancedLabel,LiveSessionMenu.FastLabel}),"quality menu exposes three descriptive profiles");
-        int current=Array.FindIndex(items,item=>item.Checked);
-        Check(current>=0,"current profile is checked when the menu opens");
-        var nextProfile=items[(current+1)%items.Length];
-        // This uses WinForms' item click and auto-close processing.
-        nextProfile.PerformClick();
-        Application.DoEvents();
-        Check(!qualityMenu.Visible&&!qualityMenu.IsDisposed&&profile.Text.StartsWith(nextProfile.Text,StringComparison.Ordinal),
-            "selecting a quality keeps the WinForms menu reusable");
-    }
+
 }
 var streamButton=Children(form).OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
 Check(streamButton.AccessibleName=="Ρυθμίσεις συνεδρίας"&&streamButton.Text.EndsWith("▾"),"remote toolbar offers a stream dropdown");
@@ -667,12 +653,13 @@ foreach(int width in new[]{780,460,740}){
     Check(connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="ID υπολογιστή")
         &&connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="Κωδικός πρόσβασης"),
         "input labels stay visible independently of the field content");
-    Check(controls.OfType<Button>().Single(b=>b.Name=="ProfileButton").AccessibleName=="Ποιότητα εικόνας",
-        "profile menu retains an accessible name");
+    Check(!controls.OfType<Button>().Any(b=>b.Name=="ProfileButton"),"home has no pre-connection quality selector");
     var sessionToolbar=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionToolbar");
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
-    var settingsButton=(Button)sessionToolbar.GetControlFromPosition(2,0)!;
-    Check(sessionToolbar.RowCount==1&&sessionToolbar.ColumnCount==4&&sessionToolbar.GetControlFromPosition(3,0)?.Name=="SessionDisconnect",
+    var settingsButton=(Button)sessionToolbar.GetControlFromPosition(3,0)!;
+    var systemButton=(Button)sessionToolbar.GetControlFromPosition(2,0)!;
+    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
+    Check(sessionToolbar.RowCount==1&&sessionToolbar.ColumnCount==5&&sessionToolbar.GetControlFromPosition(4,0)?.Name=="SessionDisconnect",
         "session uses one toolbar row with a fixed disconnect position");
     var settingsItems=settingsButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).ToArray();
     Check(settingsButton.Name=="LiveStreamOptionsButton"&&settingsItems.Contains("Οθόνη 1")&&settingsItems.Contains("Μέγεθος εικόνας")&&settingsItems.Contains("Πλήρης οθόνη")&&
@@ -760,7 +747,7 @@ foreach(int width in new[]{780,460,740}){
         var viewport=sessionRoot.GetControlFromPosition(0,1)!;
         Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(46)&&viewport.Top==sessionToolbar.Bottom&&
             viewport.Height>form.ClientSize.Height*0.8&&
-            sessionToolbar.ClientRectangle.Contains(sessionToolbar.GetControlFromPosition(3,0)!.Bounds),
+            sessionToolbar.ClientRectangle.Contains(sessionToolbar.GetControlFromPosition(4,0)!.Bounds),
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         if(width==780&&Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
             form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
