@@ -75,11 +75,9 @@ internal sealed partial class RemoteForm : Form
         AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,
         ForeColor=Theme.Text,Margin=new Padding(0,0,5,0)
     };
-    ToolStripMenuItem sessionMonitors=null!,sessionView=null!;
-    readonly ToolStripMenuItem sessionFullscreen=new("Πλήρης οθόνη") { ShortcutKeyDisplayString="F11" };
-    static readonly string[] ViewModes=["Προσαρμογή","Πραγματικό μέγεθος (100%)","Κάλυψη"];
+
     int viewerMode;
-    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις ▾",AccessibleName="Ρυθμίσεις συνεδρίας",AutoSize=true,Quiet=true};
+    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ροή ▾",AccessibleName="Ρυθμίσεις συνεδρίας",AutoSize=true,Quiet=false};
     readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AutoSize=true,BackColor=Theme.Danger};
 
     readonly ToolTip monitorTips=new();

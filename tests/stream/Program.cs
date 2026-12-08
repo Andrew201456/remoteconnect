@@ -572,64 +572,29 @@ var optionEvents=new List<LiveStreamOptions>();
 var volumeEvents=new List<int>();
 using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     streamMenu.Configure(LiveSessionMenu.BalancedProfile,84,true,true,true,true);
-    ToolStripMenuItem Group(string label)=>streamMenu.Items.OfType<ToolStripMenuItem>().Single(i=>i.Text==label);
-    ToolStripMenuItem Choice(string group,string label)=>Group(group).DropDownItems.OfType<ToolStripMenuItem>()
-        .Single(i=>i.Text==label);
-    void Pick(string group,string label){
-        if(!streamMenu.Visible)streamMenu.Show(form,new Point(20,35));
-        Group(group).ShowDropDown();
-        Application.DoEvents();
-        Check(Group(group).DropDown.Visible,"stream choices open as a native submenu");
-        Check(Screen.FromControl(form).WorkingArea.Contains(Group(group).DropDown.Bounds),
-            "stream submenu remains inside the session display");
-        Choice(group,label).PerformClick();
-        Application.DoEvents();
+    var panel=(TableLayoutPanel)streamMenu.Items.OfType<ToolStripControlHost>().Single().Control;
+    var buttons=Children(panel).OfType<ActionButton>().ToArray();
+    Check(streamMenu.Items.Count==1&&!streamMenu.Items.OfType<ToolStripMenuItem>().Any(),"custom settings panel has no native cascading menus");
+    Check(buttons.Count(x=>x.Name.StartsWith("StreamProfile"))==4&&buttons.Single(x=>x.Text==LiveSessionMenu.BalancedLabel).BackColor==Theme.Selected,
+        "four profile buttons with selected state");
+    streamMenu.Show(form,new Point(20,35));Application.DoEvents();
+    Check(Screen.FromControl(form).WorkingArea.Contains(streamMenu.Bounds),"settings stay inside the session display");
+    foreach(var (label,expected) in new[]{(LiveSessionMenu.DetailLabel,LiveSessionMenu.DetailProfile),(LiveSessionMenu.FastLabel,LiveSessionMenu.FastProfile),(LiveSessionMenu.BalancedLabel,LiveSessionMenu.BalancedProfile)}){
+        buttons.Single(x=>x.Text==label).PerformClick();Application.DoEvents();
+        Check(optionEvents[^1]==expected&&buttons.Single(x=>x.Text==label).BackColor==Theme.Selected,"one click applies complete preset "+label);
     }
-    Check(!streamMenu.Items.OfType<ToolStripMenuItem>().Any(item=>item.Text=="Ανάλυση")&&Group("Προφίλ ροής").DropDownItems.OfType<ToolStripMenuItem>().Select(item=>item.Text).SequenceEqual(new[]{LiveSessionMenu.DetailLabel,LiveSessionMenu.BalancedLabel,LiveSessionMenu.FastLabel})&&Choice("Προφίλ ροής",LiveSessionMenu.BalancedLabel).Checked,
-        "resolution menu uses descriptive choices and reflects the starting profile");
-    Pick("Προφίλ ροής",LiveSessionMenu.DetailLabel);
-    Check(optionEvents.Count==1&&optionEvents[0]==LiveSessionMenu.DetailProfile&&Choice("Προφίλ ροής",LiveSessionMenu.DetailLabel).Checked,
-        "selecting resolution applies immediately and stays checked");
-    Pick("Bitrate","1,2 Mbps");
-    Pick("Χρώμα","4:4:4");
-    Pick("Κωδικοποιητής H.264","Windows Media Foundation");
-    Check(optionEvents.Count==4&&optionEvents[3] is {Height:1080,BitrateKbps:1200,Encoder:1,Chroma:0}
-        &&!Choice("Χρώμα","4:4:4").Enabled,"successive picks retain earlier options and resolve incompatible chroma");
-    Pick("Ήχος","Ήχος συστήματος");
-    Check(optionEvents.Count==5&&optionEvents[4].Audio,"audio toggle applies without a separate button");
-    var slider=(TrackBar)Group("Ήχος").DropDownItems.OfType<ToolStripControlHost>().Single().Control;
-    Check(slider.Value==84&&volumeEvents.Count==0,"opening the volume slider preserves local volume");
-    slider.Value=35;
-    Check(volumeEvents.SequenceEqual(new[]{35}),"volume updates immediately in the dropdown");
+    buttons.Single(x=>x.Text==LiveSessionMenu.AutoLabel).PerformClick();
+    Check(optionEvents[^1].IsAutomatic,"automatic profile clears explicit video settings");
+    buttons.Single(x=>x.Text=="Ήχος · Κλειστός").PerformClick();
+    Check(optionEvents[^1].Audio&&optionEvents[^1].IsAutomatic,"audio toggle preserves profile");
+    buttons.Single(x=>x.Text=="−").PerformClick();
+    Check(volumeEvents.SequenceEqual(new[]{74}),"volume stays independent of stream profile");
+    int chosenMonitor=-1;
+    streamMenu.ConfigureDisplay(2,0,0,false,index=>chosenMonitor=index,_=>{},()=>{});
+    buttons.Single(x=>x.Text.StartsWith("Οθόνη 1/2")).PerformClick();
+    Check(chosenMonitor==1,"monitor switch is one click");
     streamMenu.SetDiagnostics("Κωδικοποίηση 5,0 ms");
-    Check(Choice("Μετρήσεις συνεδρίας","Αντιγραφή μετρήσεων").Enabled,"diagnostics are available in the same dropdown");
-    Group("Επαναφορά προφίλ").PerformClick();
-    Check(optionEvents.Count==6&&optionEvents[^1]==LiveStreamOptions.ForProfile(3,true)&&volumeEvents.SequenceEqual(new[]{35,100}),
-        "reset applies default options and volume immediately");
-    streamMenu.Configure(new LiveStreamOptions(Chroma:444,Adaptive:false),100,true,true,true,true,1<<(int)H264Backend.Nvenc);
-    Check(Choice("Κωδικοποιητής H.264","NVIDIA NVENC").Enabled
-        &&!Choice("Κωδικοποιητής H.264","Intel Quick Sync").Enabled
-        &&!Choice("Κωδικοποιητής H.264","AMD AMF").Enabled,
-        "hardware dropdown reflects the individual host capabilities");
-    Pick("Κωδικοποιητής H.264","NVIDIA NVENC");
-    Check(optionEvents.Count==7&&optionEvents[^1].Encoder==(int)H264Backend.Nvenc&&optionEvents[^1].Chroma==0
-        &&!Choice("Χρώμα","4:4:4").Enabled,"hardware selection applies immediately and switches to compatible chroma");
-    Pick("Προφίλ ροής",LiveSessionMenu.FastLabel);
-    Check(optionEvents.Count==8&&optionEvents[^1]==LiveSessionMenu.FastProfile&&
-        optionEvents[^1] is {Encoder:0,Chroma:420,Height:1080,Fps:30,BitrateKbps:1600,Adaptive:false,Audio:false,Profile:1}&&
-        Choice("Χρώμα","4:2:0").Checked&&Choice("Προφίλ ροής",LiveSessionMenu.FastLabel).Checked,
-        "fast profile applies all low-latency settings together");
-    Pick("Προφίλ ροής",LiveSessionMenu.BalancedLabel);
-    Check(optionEvents[^1]==LiveSessionMenu.BalancedProfile&&Choice("Προφίλ ροής",LiveSessionMenu.BalancedLabel).Checked,"balanced profile applies in one click");
-    Pick("Προφίλ ροής",LiveSessionMenu.DetailLabel);
-    Check(optionEvents[^1]==LiveSessionMenu.DetailProfile&&Choice("Προφίλ ροής",LiveSessionMenu.DetailLabel).Checked,"resolution priority applies in one click");
-    Group("Αυτόματη προσαρμογή").PerformClick();
-    Check(optionEvents[^1].IsAutomatic&&Group("Αυτόματη προσαρμογή").Checked&&!Choice("Προφίλ ροής",LiveSessionMenu.DetailLabel).Checked,"automatic mode clears manual profile selection");
-    Pick("Bitrate","1,2 Mbps");
-    Check(optionEvents[^1] is {Adaptive:false,BitrateKbps:1200}&&!Group("Αυτόματη προσαρμογή").Checked,"manual adjustment immediately exits automatic mode");
-    Group("Αυτόματη προσαρμογή").PerformClick();
-    Pick("Προφίλ ροής",LiveSessionMenu.FastLabel);
-    Check(optionEvents[^1]==LiveSessionMenu.FastProfile&&!Group("Αυτόματη προσαρμογή").Checked,"manual preset exits automatic mode");
+    Check(buttons.Single(x=>x.Text=="Αντιγραφή μετρήσεων").Enabled,"diagnostics remain available");
     streamMenu.Close();
 }
 var autoMode=LiveStreamOptions.ForAutomatic();
@@ -680,10 +645,10 @@ foreach(int width in new[]{780,460,740}){
     Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
     Check(sessionToolbar.RowCount==1&&sessionToolbar.ColumnCount==5&&sessionToolbar.GetControlFromPosition(4,0)?.Name=="SessionDisconnect",
         "session uses one toolbar row with a fixed disconnect position");
-    var settingsItems=settingsButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).ToArray();
-    Check(settingsButton.Name=="LiveStreamOptionsButton"&&settingsItems.Contains("Οθόνη 1")&&settingsItems.Contains("Μέγεθος εικόνας")&&settingsItems.Contains("Πλήρης οθόνη")&&
-        settingsItems.Count(i=>i=="Προφίλ ροής")==1&&!settingsItems.Contains("Ανάλυση")&&!settingsItems.Contains("Προφίλ ποιότητας"),
-        "one session dropdown contains monitor, view, fullscreen and a single profile selector");
+    var settingsPanel=settingsButton.ContextMenuStrip!.Items.OfType<ToolStripControlHost>().Single().Control;
+    Check(settingsButton.Name=="LiveStreamOptionsButton"&&settingsPanel.Name=="SessionSettingsPanel"&&
+        Children(settingsPanel).OfType<Button>().Count(i=>i.Name.StartsWith("StreamProfile"))==4,
+        "one custom panel replaces native stream setting submenus");
     var connect=controls.OfType<Button>().Single(b=>b.Text=="Σύνδεση");
     var connectionStatus=controls.OfType<Label>().Single(label=>label.Name=="ConnectionStatus");
     var sessionLayout=(TableLayoutPanel)connectionStatus.Parent!;

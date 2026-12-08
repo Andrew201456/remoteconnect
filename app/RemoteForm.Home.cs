@@ -49,12 +49,13 @@ internal sealed partial class RemoteForm
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.Controls.Add(new FlameMark(),0,0);
-        var name=Theme.Caption("FlameSupport",21,true);
+        var name=Theme.Caption("FlameSupport",23,true);
         name.Margin=Padding.Empty;
         name.Anchor=AnchorStyles.Left;
         heading.Controls.Add(name,1,0);
         settings.Anchor=AnchorStyles.Right;
         settings.Margin=Padding.Empty;
+        settings.Quiet=true;
         heading.Controls.Add(settings,2,0);
         return heading;
     }
@@ -71,7 +72,7 @@ internal sealed partial class RemoteForm
         var deviceTitle=device.Controls.OfType<Label>().Single(label=>label.Name=="DeviceHeading");
         var connectionTitle=connection.Controls.OfType<Label>().Single(label=>label.Name=="ConnectionHeading");
         var deviceRule=device.GetControlFromPosition(0,2)!;
-        var profile=connection.GetControlFromPosition(0,5)!;
+        var connectAction=connection.GetControlFromPosition(0,5)!;
         workspace.Controls.Add(device,0,0);
         workspace.Controls.Add(connection,0,1);
         device.TabIndex=0;
@@ -80,11 +81,11 @@ internal sealed partial class RemoteForm
         void ApplySpacing(bool wide)
         {
             deviceTitle.Visible=wide;
-            device.Padding=wide?new Padding(15,17,15,14):new Padding(12,5,12,5);
+            device.Padding=wide?new Padding(20,21,20,20):new Padding(12,5,12,5);
             deviceRule.Margin=wide?new Padding(0,12,0,7):new Padding(0,4,0,2);
-            connection.Padding=wide?new Padding(13,9,13,13):new Padding(6,5,6,5);
+            connection.Padding=wide?new Padding(22,20,22,20):new Padding(12,5,12,5);
             connectionTitle.Margin=new Padding(0,0,0,wide?12:5);
-            profile.Margin=new Padding(0,0,0,wide?9:5);
+            connectAction.Margin=new Padding(0,0,0,wide?3:0);
             foreach(var field in connection.Controls.OfType<Surface>()){
                 field.Margin=new Padding(0,0,0,wide?11:5);
                 field.Padding=new Padding(12,wide?9:6,12,wide?9:6);
@@ -119,11 +120,11 @@ internal sealed partial class RemoteForm
     Surface CreateConnectionPanel()
     {
         var connect=new Surface(1){
-            Name="ConnectionForm",RowCount=6,Padding=new Padding(19,15,19,16),Margin=Padding.Empty,Frameless=true,BackColor=Theme.Night
+            Name="ConnectionForm",RowCount=6,Padding=new Padding(19,15,19,16),Margin=Padding.Empty,Frameless=false,BackColor=Theme.Card,CornerRadius=18
         };
         for(int i=0;i<5;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.RowStyles.Add(new RowStyle(SizeType.Absolute,47));
-        var title=Theme.Caption("Σύνδεση σε άλλο PC",18,true);
+        var title=Theme.Caption("Σύνδεση σε άλλο PC",19,true);
         title.Name="ConnectionHeading";
         title.Margin=new Padding(0,0,0,13);
         connect.Controls.Add(title,0,0);
@@ -131,7 +132,7 @@ internal sealed partial class RemoteForm
         targetId.PlaceholderText="123 456 789";
         connect.Controls.Add(Theme.Input(targetId,"ID υπολογιστή"),0,2);
         connect.Controls.Add(Theme.Caption("Κωδικός πρόσβασης",9,true),0,3);
-        remotePassword.PlaceholderText="";
+        remotePassword.PlaceholderText="Κωδικός άλλου PC";
         connect.Controls.Add(Theme.Input(remotePassword,"Κωδικός πρόσβασης"),0,4);
 
         join.BackColor=Theme.Accent;
@@ -150,10 +151,10 @@ internal sealed partial class RemoteForm
     {
         var local=new Surface(1){
             Name="DevicePanel",RowCount=4,Padding=new Padding(18,15,18,16),Margin=Padding.Empty,
-            BackColor=Theme.Device,CornerRadius=12
+            BackColor=Theme.Device,CornerRadius=18
         };
         for(int i=0;i<4;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var title=Theme.Caption("Αυτός ο υπολογιστής",12,true);
+        var title=Theme.Caption("Αυτός ο υπολογιστής",14,true);
         title.Name="DeviceHeading";
         title.Margin=new Padding(0,0,0,11);
         local.Controls.Add(title,0,0);
@@ -164,7 +165,7 @@ internal sealed partial class RemoteForm
         var idLabel=Theme.Caption("Το ID μου",9);
         idLabel.Margin=new Padding(0,0,0,1);
         idRow.Controls.Add(idLabel,0,0);
-        ownId.Font=new Font("Consolas",21);
+        ownId.Font=new Font("Consolas",23,FontStyle.Bold);
         ownId.BackColor=Theme.Device;
         ownId.ForeColor=Theme.Accent;
         ownId.BorderStyle=BorderStyle.None;
@@ -189,7 +190,7 @@ internal sealed partial class RemoteForm
         status.Margin=new Padding(0,3,0,0);
         status.TextChanged+=(_,_)=>status.ForeColor=status.Text.StartsWith("Online",StringComparison.Ordinal)
             ?Theme.Ready:status.Text.StartsWith("Απορρίφθηκε",StringComparison.Ordinal)||
-                status.Text.StartsWith("Αδυναμία",StringComparison.Ordinal)?Theme.Error:Theme.Muted;
+                status.Text.StartsWith("Αδυναμία",StringComparison.Ordinal)||status.Text.StartsWith("Έχεις εισαγάγει λάθος",StringComparison.Ordinal)?Theme.Error:Theme.Muted;
 
         var sessionPanel=new TableLayoutPanel{
             Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,

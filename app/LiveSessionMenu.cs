@@ -1,206 +1,123 @@
+// A single hosted panel, not a hierarchy of native Windows menu items.
 internal sealed class LiveSessionMenu : ContextMenuStrip
 {
-    readonly Action<LiveStreamOptions> optionChanged;
-    readonly Action<int> volumeChanged;
-    readonly List<(ToolStripMenuItem Item,Func<int> Selected,int Value,Func<bool> Available)> choices=[];
-    readonly ToolStripMenuItem adaptive=new("Αυτόματη προσαρμογή");
-    readonly ToolStripLabel modeSummary=new("ΡΟΗ · ΧΕΙΡΟΚΙΝΗΤΗ"){Margin=new Padding(8,5,8,2)};
-    readonly ToolStripMenuItem audio=new("Ήχος συστήματος");
-    readonly ToolStripMenuItem audioPermission=new("Χρειάζεται άδεια στο άλλο PC"){Enabled=false};
-    readonly ToolStripMenuItem volumeLabel=new("Τοπική ένταση · 100%"){Enabled=false};
-    readonly TrackBar volume=new(){Minimum=0,Maximum=100,Value=100,TickStyle=TickStyle.None,
-        AutoSize=false,Size=new Size(205,30),AccessibleName="Τοπική ένταση"};
-    readonly TextBox metrics=new(){ReadOnly=true,Multiline=true,WordWrap=true,ScrollBars=ScrollBars.Vertical,
-        BorderStyle=BorderStyle.None,Size=new Size(505,170),AccessibleName="Μετρήσεις συνεδρίας"};
-    readonly ToolStripMenuItem copyMetrics=new("Αντιγραφή μετρήσεων"){Enabled=false};
-    LiveStreamOptions options=new();
-    bool canWindows,canFfmpeg,can444,canAudio,synchronizingVolume;
-    int hardware;
-    Rectangle menuArea;
-    internal const string DetailLabel="Προτεραιότητα στην ανάλυση",BalancedLabel="Ισορροπημένο",FastLabel="Βελτιστοποίηση απόκρισης";
+    internal const string DetailLabel="Ποιότητα",BalancedLabel="Ισορροπημένο",FastLabel="Ταχύτητα",AutoLabel="Αυτόματα";
     internal static readonly LiveStreamOptions FastProfile=LiveStreamOptions.ForProfile(1);
     internal static readonly LiveStreamOptions BalancedProfile=LiveStreamOptions.ForProfile(0);
     internal static readonly LiveStreamOptions DetailProfile=LiveStreamOptions.ForProfile(3);
-    readonly List<(ToolStripMenuItem Item,LiveStreamOptions Profile)> profiles=[];
-    readonly List<ToolStripMenuItem> manualGroups=[];
-    bool liveTuning=true;
-    int selectedProfile;
+    readonly Action<LiveStreamOptions> optionChanged;
+    readonly Action<int> volumeChanged;
+    readonly Dictionary<int,ActionButton> profileButtons=[];
+    readonly ActionButton monitorButton=Button("Οθόνη 1"),viewButton=Button("Προσαρμογή"),fullscreenButton=Button("Πλήρης οθόνη"),
+        audioButton=Button("Ήχος · Κλειστός"),copyMetrics=Button("Αντιγραφή μετρήσεων"),volumeDown=Button("−"),volumeUp=Button("+");
+    readonly Label volumeLabel=Theme.Caption("100%",9,true);
+    readonly Label profileHint=Theme.Caption("Αυτόματη επιλογή ανάλογα με τη σύνδεση",9);
+    readonly TableLayoutPanel panel;
+    readonly ToolStripControlHost host;
+    LiveStreamOptions options=new();
+    int selectedProfile=-1,volume=100,monitorCount,monitorIndex,viewIndex;
+    bool canAudio,liveTuning=true;
+    string? diagnostics;
+    Rectangle menuArea;
+    Action<int>? monitorChanged,viewChanged;
+    Action? fullscreenChanged;
+    static readonly string[] ViewNames=["Προσαρμογή","Πραγματικό μέγεθος","Κάλυψη"];
 
     internal LiveSessionMenu(Action<LiveStreamOptions> optionChanged,Action<int> volumeChanged)
     {
-        this.optionChanged=optionChanged;
-        this.volumeChanged=volumeChanged;
+        this.optionChanged=optionChanged;this.volumeChanged=volumeChanged;
         Theme.StyleMenu(this);
-        ShowCheckMargin=true;ShowImageMargin=false;ShowItemToolTips=true;
-        if(!SystemInformation.HighContrast)modeSummary.ForeColor=Theme.Muted;
-        Items.Add(modeSummary);
-        adaptive.ToolTipText="Επιλέγει αυτόματα GPU/encoder, συμπίεση, bitrate και FPS. Κάθε χειροκίνητη επιλογή την απενεργοποιεί.";
-        adaptive.Click+=(_,_)=>SelectOptions(options.Adaptive?LiveStreamOptions.ForProfile(selectedProfile,options.Audio):LiveStreamOptions.ForAutomatic(options.Audio));
-        Items.Add(adaptive);
-        Items.Add(new ToolStripSeparator());
+        ShowCheckMargin=false;ShowImageMargin=false;Padding=Padding.Empty;BackColor=Theme.Card;
+        panel=new TableLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(342,390),BackColor=Theme.Card,
+            ColumnCount=1,RowCount=9,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        foreach(int h in new[]{26,24,44,27,24,42,42,42,32})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+        var heading=Theme.Caption("Ρυθμίσεις σύνδεσης",14,true);
+        panel.Controls.Add(heading,0,0);
+        panel.Controls.Add(Theme.Caption("ΠΡΟΦΙΛ ΡΟΗΣ",9,true),0,1);
+        var profiles=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
+        for(int i=0;i<4;i++)profiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
+        int column=0;
+        foreach(var (mode,label) in new[]{(-1,AutoLabel),(1,FastLabel),(0,BalancedLabel),(3,DetailLabel)}){
+            var button=Button(label);
+            button.Name="StreamProfile"+mode;
+            button.Font=new Font("Segoe UI Semibold",8.5f);
+            button.Padding=Padding.Empty;
+            int captured=mode;
+            button.Click+=(_,_)=>SelectProfile(captured);
+            profileButtons.Add(mode,button);
+            profiles.Controls.Add(button,column++,0);
+        }
+        panel.Controls.Add(profiles,0,2);
+        profileHint.AutoSize=false;profileHint.Dock=DockStyle.Fill;profileHint.Margin=new Padding(1,2,0,0);
+        panel.Controls.Add(profileHint,0,3);
+        panel.Controls.Add(Theme.Caption("ΟΘΟΝΗ & ΗΧΟΣ",9,true),0,4);
+        panel.Controls.Add(Pair(monitorButton,viewButton),0,5);
+        panel.Controls.Add(Pair(fullscreenButton,audioButton),0,6);
+        var audioRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
+        audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
+        audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,54));
+        audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
+        var volumeTitle=Theme.Caption("Ένταση",10);volumeTitle.Anchor=AnchorStyles.Left;
+        volumeLabel.Anchor=AnchorStyles.None;volumeLabel.Margin=Padding.Empty;
+        audioRow.Controls.Add(volumeTitle,0,0);audioRow.Controls.Add(volumeDown,1,0);audioRow.Controls.Add(volumeLabel,2,0);audioRow.Controls.Add(volumeUp,3,0);
+        panel.Controls.Add(audioRow,0,7);
+        copyMetrics.Quiet=true;copyMetrics.ForeColor=Theme.Muted;copyMetrics.MinimumSize=new Size(0,28);
+        panel.Controls.Add(copyMetrics,0,8);
+        monitorButton.Click+=(_,_)=>{if(monitorCount>1)monitorChanged?.Invoke((monitorIndex+1)%monitorCount);};
+        viewButton.Click+=(_,_)=>{viewIndex=(viewIndex+1)%ViewNames.Length;viewChanged?.Invoke(viewIndex);RefreshSelections();};
+        fullscreenButton.Click+=(_,_)=>{Close();fullscreenChanged?.Invoke();};
+        audioButton.Click+=(_,_)=>{if(canAudio)SelectOptions(options with {Audio=!options.Audio});};
+        volumeDown.Click+=(_,_)=>SetVolume(volume-10);volumeUp.Click+=(_,_)=>SetVolume(volume+10);
+        copyMetrics.Click+=(_,_)=>{if(diagnostics!=null)try{Clipboard.SetText(diagnostics);copyMetrics.Text="Αντιγράφηκαν οι μετρήσεις";}catch(System.Runtime.InteropServices.ExternalException){}};
+        host=new ToolStripControlHost(panel){AutoSize=false,Size=panel.Size,Padding=Padding.Empty,Margin=Padding.Empty};
+        Items.Add(host);
         Opening+=(_,_)=>{
             var source=SourceControl;
-            menuArea=source==null?Screen.FromPoint(Cursor.Position).WorkingArea:
-                Screen.FromControl((Control?)source.FindForm()??source).WorkingArea;
+            menuArea=source==null?Screen.FromPoint(Cursor.Position).WorkingArea:Screen.FromControl((Control?)source.FindForm()??source).WorkingArea;
+            copyMetrics.Text="Αντιγραφή μετρήσεων";
         };
-        Opened+=(_,_)=>KeepOnSessionScreen(this);
-        var profileMenu=AddSubmenu("Προφίλ ροής");
-        foreach(var (label,profile,description) in new[]{
-            (DetailLabel,DetailProfile,"Πιο καθαρή εικόνα, υψηλότερες απαιτήσεις σύνδεσης"),
-            (BalancedLabel,BalancedProfile,"Ισορροπία ποιότητας και ταχύτητας"),
-            (FastLabel,FastProfile,"Χαμηλότερη καθυστέρηση και λιγότερη χρήση πόρων")}){
-            var item=new ToolStripMenuItem(label){ToolTipText=description};
-            item.Click+=(_,_)=>SelectOptions(profile with {Audio=options.Audio});
-            profileMenu.DropDownItems.Add(item);
-            profiles.Add((item,profile));
-        }
-        Items.Add(new ToolStripSeparator());
-        if(!SystemInformation.HighContrast){
-            volume.BackColor=Theme.Card;
-            metrics.BackColor=Theme.Field;
-            metrics.ForeColor=Theme.Text;
-        }
-        AddChoices("Κωδικοποιητής H.264",()=>options.Encoder,
-            value=>options with {Encoder=value,Chroma=options.Chroma==444&&!Supports444((H264Backend)value)?0:options.Chroma},
-            Enum.GetValues<H264Backend>().Select(backend=>((int)backend,H264Backends.Name(backend))).ToArray(),
-            value=>(H264Backend)value switch {
-                H264Backend.Auto=>true,H264Backend.Windows=>canWindows,H264Backend.X264=>canFfmpeg,
-                _=>H264Backends.Has(hardware,(H264Backend)value)
-            });
-        AddChoices("Χρώμα",()=>options.Chroma,value=>options with {Chroma=value},
-            [(0,"Αυτόματα"),(420,"4:2:0"),(444,"4:4:4")],value=>value!=444||Supports444((H264Backend)options.Encoder));
-        AddChoices("Ρυθμός καρέ",()=>options.Fps,value=>options with {Fps=value},
-            [(0,"Αυτόματα"),(15,"15 FPS"),(24,"24 FPS"),(30,"30 FPS"),(45,"45 FPS"),(60,"60 FPS")]);
-        AddChoices("Bitrate",()=>options.BitrateKbps,value=>options with {BitrateKbps=value},
-            [(0,"Αυτόματα"),(800,"0,8 Mbps"),(1200,"1,2 Mbps"),(1600,"1,6 Mbps"),(2000,"2 Mbps"),
-             (2500,"2,5 Mbps"),(3200,"3,2 Mbps"),(4000,"4 Mbps"),(5200,"5,2 Mbps")]);
-
-        Items.Add(new ToolStripSeparator());
-
-        var audioMenu=AddSubmenu("Ήχος");
-        manualGroups.Add(audioMenu);
-        audio.Click+=(_,_)=>{if(canAudio)SelectOptions(options with {Audio=!options.Audio});};
-        volume.ValueChanged+=(_,_)=>{
-            volumeLabel.Text=$"Τοπική ένταση · {volume.Value}%";
-            if(!synchronizingVolume&&canAudio)this.volumeChanged(volume.Value);
-        };
-        audioMenu.DropDownItems.AddRange([audio,audioPermission,volumeLabel,Host(volume)]);
-
-        var measurements=AddSubmenu("Μετρήσεις συνεδρίας");
-        copyMetrics.Click+=(_,_)=>{
-            if(!copyMetrics.Enabled)return;
-            try{Clipboard.SetText(metrics.Text);}catch(System.Runtime.InteropServices.ExternalException){}
-        };
-        measurements.DropDownItems.AddRange([Host(metrics),copyMetrics]);
-        var reset=new ToolStripMenuItem("Επαναφορά προφίλ");
-        reset.Click+=(_,_)=>{
-            SelectOptions(LiveStreamOptions.ForProfile(selectedProfile,options.Audio));
-            volume.Value=100;
-        };
-        Items.Add(reset);
-        manualGroups.Add(reset);
-        SetDiagnostics(null);
-    }
-
-    internal void Configure(LiveStreamOptions current,int currentVolume,bool windows,bool ffmpeg,bool chroma444,bool audioAllowed,int hardwareEncoders=0,int qualityMode=0,bool supportsLiveTuning=true)
-    {
-        options=current;
-        liveTuning=supportsLiveTuning;
-        selectedProfile=current.Profile>=0?current.Profile:qualityMode==2?0:qualityMode;
-        hardware=hardwareEncoders;
-        canWindows=windows;canFfmpeg=ffmpeg;can444=chroma444;canAudio=audioAllowed;
-        synchronizingVolume=true;
-        volume.Value=Math.Clamp(currentVolume,0,100);
-        synchronizingVolume=false;
+        Opened+=(_,_)=>{var point=ClampMenuLocation(Bounds,menuArea);if(Location!=point)Location=point;};
         RefreshSelections();
     }
-
-    bool Supports444(H264Backend backend)=>can444&&canFfmpeg&&backend is H264Backend.Auto or H264Backend.X264;
-
-    internal void SetDiagnostics(string? text)
-    {
-        string display=text??"Αναμονή μετρήσεων…";
-        if(metrics.Text!=display)metrics.Text=display;
-        copyMetrics.Enabled=text!=null;
+    static ActionButton Button(string text)=>new(){Text=text,AccessibleName=text,Dock=DockStyle.Fill,AutoSize=false,
+        Margin=new Padding(2,2,2,4),Font=new Font("Segoe UI Semibold",9),Padding=new Padding(3),MinimumSize=new Size(0,28)};
+    static TableLayoutPanel Pair(Control left,Control right){
+        var row=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        row.Controls.Add(left,0,0);row.Controls.Add(right,1,0);return row;
     }
-
-    static ToolStripControlHost Host(Control control)=>new(control){
-        AutoSize=false,Size=control.Size,Margin=new Padding(8,3,8,3)
-    };
-
+    internal void Configure(LiveStreamOptions current,int currentVolume,bool windows,bool ffmpeg,bool chroma444,bool audioAllowed,int hardwareEncoders=0,int qualityMode=0,bool supportsLiveTuning=true){
+        options=current;liveTuning=supportsLiveTuning;canAudio=audioAllowed&&supportsLiveTuning;volume=Math.Clamp(currentVolume,0,100);
+        selectedProfile=current.Profile>=0?current.Profile:supportsLiveTuning?-1:qualityMode==2?0:qualityMode;
+        RefreshSelections();
+    }
+    internal void ConfigureDisplay(int monitors,int selected,int view,bool fullscreen,Action<int> changeMonitor,Action<int> changeView,Action toggleFullscreen){
+        monitorCount=monitors;monitorIndex=selected;viewIndex=Math.Clamp(view,0,ViewNames.Length-1);
+        monitorChanged=changeMonitor;viewChanged=changeView;fullscreenChanged=toggleFullscreen;
+        fullscreenButton.Text=fullscreen?"Έξοδος fullscreen":"Πλήρης οθόνη";RefreshSelections();
+    }
+    internal void SetMonitor(int count,int index){monitorCount=count;monitorIndex=index;RefreshSelections();}
+    internal void SetDiagnostics(string? text){diagnostics=text;copyMetrics.Enabled=text!=null;if(text==null)copyMetrics.Text="Αντιγραφή μετρήσεων";}
     internal static Point ClampMenuLocation(Rectangle bounds,Rectangle area)=>new(
         Math.Clamp(bounds.X,area.Left,Math.Max(area.Left,area.Right-bounds.Width)),
         Math.Clamp(bounds.Y,area.Top,Math.Max(area.Top,area.Bottom-bounds.Height)));
-
-    void KeepOnSessionScreen(ToolStripDropDown menu)
-    {
-        if(menuArea.IsEmpty)return;
-        var point=ClampMenuLocation(menu.Bounds,menuArea);
-        if(menu.Location!=point)menu.Location=point;
+    internal void SelectProfile(int mode){
+        if(!profileButtons.ContainsKey(mode)||(mode==-1&&!liveTuning))return;
+        selectedProfile=mode;
+        SelectOptions(mode==-1?LiveStreamOptions.ForAutomatic(options.Audio):LiveStreamOptions.ForProfile(mode,options.Audio));
     }
-
-    internal ToolStripMenuItem AddSubmenu(string label,int position=-1)
-    {
-        var item=new ToolStripMenuItem(label);
-        Theme.StyleMenu(item.DropDown);
-        item.DropDownOpening+=(_,_)=>{
-            if(menuArea.IsEmpty)return;
-            var owner=item.Owner;
-            if(owner==null)return;
-            var anchor=owner.RectangleToScreen(item.Bounds);
-            int width=Math.Max(item.DropDown.Width,item.DropDown.GetPreferredSize(Size.Empty).Width);
-            int right=menuArea.Right-anchor.Right,left=anchor.Left-menuArea.Left;
-            item.DropDownDirection=right>=width||right>=left?ToolStripDropDownDirection.Right:ToolStripDropDownDirection.Left;
-        };
-        item.DropDownOpened+=(_,_)=>KeepOnSessionScreen(item.DropDown);
-        item.Padding=new Padding(5,3,5,3);
-        if(item.DropDown is ToolStripDropDownMenu menu){menu.ShowCheckMargin=true;menu.ShowImageMargin=false;}
-        if(position<0)Items.Add(item);else Items.Insert(position,item);
-        return item;
-    }
-
-    void AddChoices(string label,Func<int> selected,Func<int,LiveStreamOptions> select,
-        (int Value,string Text)[] entries,Func<int,bool>? available=null)
-    {
-        var submenu=AddSubmenu(label);
-        manualGroups.Add(submenu);
-        foreach(var (value,text) in entries){
-            var item=new ToolStripMenuItem(text);
-            item.Padding=new Padding(5,3,5,3);
-            item.Click+=(_,_)=>{
-                if(!item.Enabled)return;
-                if(options.Adaptive)options=LiveStreamOptions.ForProfile(selectedProfile,options.Audio);
-                SelectOptions(select(value) with {Adaptive=false},force:true);
-            };
-            submenu.DropDownItems.Add(item);
-            choices.Add((item,selected,value,()=>available?.Invoke(value)??true));
-        }
-    }
-
-    void SelectOptions(LiveStreamOptions next,bool force=false)
-    {
-        if(!force&&next==options)return;
-        options=next;
-        if(next.Profile>=0)selectedProfile=next.Profile;
-        RefreshSelections();
-        optionChanged(next);
-    }
-
-    void RefreshSelections()
-    {
-        foreach(var (item,selected,value,available) in choices){
-            item.Enabled=available();
-            item.Checked=!options.Adaptive&&value==selected();
-        }
-        foreach(var (item,profile) in profiles)item.Checked=!options.Adaptive&&profile.Profile==selectedProfile;
-        modeSummary.Text=options.Adaptive?"ΡΟΗ · ΑΥΤΟΜΑΤΗ":"ΡΟΗ · ΧΕΙΡΟΚΙΝΗΤΗ";
-        adaptive.Checked=options.Adaptive;
-        adaptive.Enabled=liveTuning;
-        foreach(var item in Items.OfType<ToolStripMenuItem>())item.Padding=new Padding(5,3,5,3);
-        foreach(var group in manualGroups)group.Enabled=liveTuning;
-        audio.Checked=canAudio&&options.Audio;
-        audio.Enabled=volume.Enabled=canAudio;
-        audioPermission.Visible=!canAudio;
-        volumeLabel.Text=$"Τοπική ένταση · {volume.Value}%";
+    void SelectOptions(LiveStreamOptions next){bool changed=options!=next;options=next;RefreshSelections();if(changed)optionChanged(next);}
+    void SetVolume(int next){if(!canAudio)return;volume=Math.Clamp(next,0,100);RefreshSelections();volumeChanged(volume);}
+    void RefreshSelections(){
+        foreach(var (mode,button) in profileButtons){button.Enabled=liveTuning||mode!=-1;button.BackColor=mode==selectedProfile?Theme.Selected:Theme.Button;button.Invalidate();}
+        profileHint.Text=selectedProfile switch {1=>"Προτεραιότητα στην άμεση απόκριση",0=>"Ισορροπία ευκρίνειας και κίνησης",3=>"Προτεραιότητα στην ευκρίνεια",_=>"Προσαρμόζεται αυτόματα στη σύνδεση"};
+        monitorButton.Text=monitorCount>1?$"Οθόνη {monitorIndex+1}/{monitorCount}  ›":$"Οθόνη {monitorIndex+1}";
+        monitorButton.Enabled=monitorCount>1;viewButton.Text=ViewNames[viewIndex]+"  ›";
+        audioButton.Enabled=canAudio;audioButton.Text=!canAudio?"Ήχος · Μη διαθέσιμος":options.Audio?"Ήχος · Ενεργός":"Ήχος · Κλειστός";
+        audioButton.BackColor=options.Audio&&canAudio?Theme.Selected:Theme.Button;
+        volumeDown.Enabled=canAudio&&volume>0;volumeUp.Enabled=canAudio&&volume<100;volumeLabel.Text=volume+"%";
+        copyMetrics.Enabled=diagnostics!=null;
     }
 }
