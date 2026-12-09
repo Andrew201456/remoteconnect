@@ -22,7 +22,7 @@ internal sealed partial class RemoteForm : Form
     CancellationTokenSource? updateCancel,startupCodecCancel;
     bool closeAfterCancel;
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
-    readonly ActionButton exitButton=new(){Name="ExitApplication",Text="Έξοδος",AccessibleName="Πλήρης έξοδος από το FlameSupport",AutoSize=true,ForeColor=Theme.Error};
+    readonly ActionButton exitButton=new(){Name="ExitApplication",Text="Έξοδος",AccessibleName=$"Πλήρης έξοδος από το {Program.AppName}",AutoSize=true,ForeColor=Theme.Error};
     readonly ActionButton join=new() { Text = "Σύνδεση", AutoSize = false };
     bool preferRelay;
     readonly ActionButton copy=new(){
@@ -124,7 +124,7 @@ internal sealed partial class RemoteForm : Form
     {
         directory = new DeviceDirectory(identity);
         paused=updated==UpdateStartup.Paused;
-        Text = "FlameSupport";
+        Text = Program.AppName;
         Icon=FlameMark.AppIcon;
         SuspendLayout();
         Font=new Font("Segoe UI",10);

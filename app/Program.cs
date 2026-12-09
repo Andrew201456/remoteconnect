@@ -1,5 +1,7 @@
 internal static class Program
 {
+    internal const string AppName="FlameDesk";
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -30,7 +32,7 @@ internal static class Program
         }
         catch (Exception ex) {
             if(updated==UpdateStartup.Tray)StreamTrace.Write($"background restart failed: {ex.GetType().Name}");
-            else MessageBox.Show(ex.Message,"FlameSupport");
+            else MessageBox.Show(ex.Message,AppName);
         }
     }
 }

@@ -386,7 +386,7 @@ internal sealed partial class RemoteForm
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            taskbarIdentitySet=WindowChrome.SetTaskbarIdentity(Handle,"FlameSupport.IncomingSession");
+            taskbarIdentitySet=WindowChrome.SetTaskbarIdentity(Handle,Program.AppName+".IncomingSession");
         }
 
         protected override void OnHandleDestroyed(EventArgs e)

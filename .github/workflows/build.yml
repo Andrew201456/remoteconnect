@@ -1,4 +1,4 @@
-name: Build FlameSupport Windows installer
+name: Build FlameDesk Windows installer
 on:
   push:
     branches: [main, codex/rebuild-session-core, codex/flamesupport-rewrite]
@@ -40,18 +40,23 @@ jobs:
         run: |
           $trace = Join-Path $env:LOCALAPPDATA 'FlameSupport/stream.log'
           if (Test-Path $trace) { Select-String -Path $trace -Pattern 'H264' | Select-Object -Last 25 }
-      - name: Publish FlameSupport and legacy updater bridge
+      - name: Publish FlameDesk and compatibility executables
         shell: pwsh
         run: |
           $v = "1.0.$env:GITHUB_RUN_NUMBER"
-          dotnet publish app/RemoteConnect.csproj -c Release -r win-x64 --self-contained true -o publish "-p:Version=$v" "-p:FileVersion=$v.0" "-p:AssemblyVersion=$v.0"
-          if ($LASTEXITCODE -ne 0) { throw "Publish failed" }
-          dotnet publish app/RemoteConnect.csproj -c Release -r win-x64 --self-contained true -o legacy "-p:Version=$v" "-p:FileVersion=$v.0" "-p:AssemblyVersion=$v.0" -p:AssemblyName=RemoteConnect -p:Product=RemoteConnect
-          if ($LASTEXITCODE -ne 0) { throw "Legacy publish failed" }
-          foreach ($item in @(@{Path='publish/FlameSupport.exe';Name='FlameSupport'}, @{Path='legacy/RemoteConnect.exe';Name='RemoteConnect'})) {
-            $info = (Get-Item $item.Path).VersionInfo
-            if ($info.ProductName -ne $item.Name -or $info.OriginalFilename -notin @("$($item.Name).dll","$($item.Name).exe") -or $info.FileVersion -ne "$v.0") { throw "Unexpected metadata" }
-            Get-FileHash $item.Path -Algorithm SHA256
+          $packages = @(
+            @{Name='FlameDesk'; Output='publish'},
+            @{Name='FlameSupport'; Output='legacy/flamesupport'},
+            @{Name='RemoteConnect'; Output='legacy/remoteconnect'}
+          )
+          foreach ($package in $packages) {
+            $name = $package.Name
+            dotnet publish app/RemoteConnect.csproj -c Release -r win-x64 --self-contained true -o $package.Output "-p:Version=$v" "-p:FileVersion=$v.0" "-p:AssemblyVersion=$v.0" "-p:AssemblyName=$name" "-p:Product=$name"
+            if ($LASTEXITCODE -ne 0) { throw "Publish failed for $name" }
+            $exe = Join-Path $package.Output "$name.exe"
+            $info = (Get-Item -LiteralPath $exe).VersionInfo
+            if ($info.ProductName -ne $name -or $info.OriginalFilename -notin @("$name.dll","$name.exe") -or $info.FileVersion -ne "$v.0") { throw "Unexpected metadata for $name" }
+            Get-FileHash -LiteralPath $exe -Algorithm SHA256
           }
       - name: Compile Windows installer
         shell: pwsh
@@ -62,22 +67,26 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup install failed" }
           }
           & $iscc "/DAppVersion=1.0.$env:GITHUB_RUN_NUMBER" installer/FlameSupport.iss
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path installer-output/FlameSupport-Setup.exe)) { throw "Installer build failed" }
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path installer-output/FlameDesk-Setup.exe)) { throw "Installer build failed" }
       - name: Smoke test installation and removal
         shell: pwsh
         run: |
-          $p = Start-Process installer-output/FlameSupport-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
+          $setup = 'installer-output/FlameDesk-Setup.exe'
+          $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          $p = Start-Process $setup -ArgumentList $silent -WindowStyle Hidden -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Installation failed" }
-          $dir = Join-Path $env:LOCALAPPDATA 'Programs\FlameSupport'
-          if (!(Test-Path "$dir\FlameSupport.exe") -or !(Test-Path "$dir\unins000.exe")) { throw "Installation files missing" }
-          $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
-          if ($p.ExitCode -ne 0 -or (Test-Path "$dir\FlameSupport.exe")) { throw "Uninstall failed" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\FlameDesk'
+          if (!(Test-Path "$dir\FlameDesk.exe") -or !(Test-Path "$dir\unins000.exe")) { throw "Installation files missing" }
+          $displayName = Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FlameSupport.Desktop_is1' DisplayName
+          if ($displayName -notlike 'FlameDesk*') { throw "Incorrect installed product name" }
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList $silent -WindowStyle Hidden -PassThru -Wait
+          if ($p.ExitCode -ne 0 -or (Test-Path "$dir\FlameDesk.exe")) { throw "Uninstall failed" }
       - uses: actions/upload-artifact@v4
         with:
-          name: FlameSupport-win-x64
+          name: FlameDesk-win-x64
           path: |
-            publish/FlameSupport.exe
-            installer-output/FlameSupport-Setup.exe
+            publish/FlameDesk.exe
+            installer-output/FlameDesk-Setup.exe
           if-no-files-found: error
       - name: Publish stable Windows release
         if: github.ref == 'refs/heads/main'
@@ -89,5 +98,5 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Cannot verify main" }
           if ($head -ne $env:GITHUB_SHA) { Write-Host "Superseded build"; exit 0 }
           $tag = "v1.0.$env:GITHUB_RUN_NUMBER"
-          gh release create $tag publish/FlameSupport.exe installer-output/FlameSupport-Setup.exe legacy/RemoteConnect.exe --target $env:GITHUB_SHA --title "FlameSupport $tag" --notes "Windows x64 installer and portable app. Legacy asset supports existing updater." --latest
+          gh release create $tag publish/FlameDesk.exe installer-output/FlameDesk-Setup.exe legacy/flamesupport/FlameSupport.exe legacy/remoteconnect/RemoteConnect.exe --target $env:GITHUB_SHA --title "FlameDesk $tag" --notes "FlameDesk for Windows x64. The installer and portable app use the new name. Compatibility executables allow older installations to update in place." --latest
           if ($LASTEXITCODE -ne 0) { throw "Release failed" }

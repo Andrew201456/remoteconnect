@@ -258,7 +258,7 @@ internal sealed partial class RemoteForm
                         WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates));
                 if(session!=s)return;
                 if(!s.VideoH264){
-                    End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
+                    End(!s.StreamV4?$"Απαιτείται ενημερωμένο {Program.AppName} και στα δύο PC για H.264."
                         :s.Host?(p.VideoH264?"Ο κωδικοποιητής H.264 δεν είναι διαθέσιμος σε αυτό το PC."
                             :"Ο αποκωδικοποιητής H.264 δεν είναι διαθέσιμος στο άλλο PC.")
                         :viewerVideoAvailable?"Στο άλλο PC, πάτησε Ρυθμίσεις → Εγκατάσταση κωδικοποιητή H.264."
@@ -354,7 +354,7 @@ internal sealed partial class RemoteForm
     {
         if (session is not { Host: true, Authenticated: true } s || accepted) return;
         accepted = true; listening = false; lock(inputGate)inputSession=s; UpdateButtons();
-        Text = "FlameSupport — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
+        Text = $"{Program.AppName} — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
         ShowAccessNotice();
         if(session!=s||!accepted)return;
@@ -425,7 +425,7 @@ internal sealed partial class RemoteForm
             if(hadViewer&&!homeSize.IsEmpty){Size=homeSize;homeSize=Size.Empty;}
             desktopPaused.Hide();
         }
-        Text="FlameSupport";TopMost=false;listening=false;
+        Text=Program.AppName;TopMost=false;listening=false;
         latestMove=null;presentedDesktopEpoch=-1;shownDesktopStateEpoch=0;
         screen.Visible=keepViewer;UpdateButtons();ApplyViewerLayout();
         screen.FrameReadyAt=0;screen.RenderWait=screen.RenderDraw=default;

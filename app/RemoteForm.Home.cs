@@ -76,14 +76,15 @@ internal sealed partial class RemoteForm
         heading.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(43,43),Anchor=AnchorStyles.Left},0,0);
         var brand=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,RowCount=2,Margin=new Padding(5,0,0,0)};
         var wordmark=new FlowLayoutPanel{
+            Name="AppWordmark",AccessibleName=Program.AppName,
             AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,Margin=Padding.Empty
         };
         var flame=Theme.Caption("Flame",23,true);
-        var support=Theme.Caption("Support",23,true);
+        var desk=Theme.Caption("Desk",23,true);
         flame.Margin=Padding.Empty;
-        support.Margin=new Padding(-4,0,0,0);
-        support.ForeColor=HomeViolet;
-        wordmark.Controls.AddRange([flame,support]);
+        desk.Margin=new Padding(-4,0,0,0);
+        desk.ForeColor=HomeViolet;
+        wordmark.Controls.AddRange([flame,desk]);
         var subtitle=Theme.Caption("Απομακρυσμένη υποστήριξη",9);
         subtitle.Margin=Padding.Empty;
         brand.Controls.Add(wordmark,0,0);
@@ -106,8 +107,8 @@ internal sealed partial class RemoteForm
             return button;
         }
         var about=Link("HomeAbout","Σχετικά",()=>MessageBox.Show(this,
-            $"FlameSupport v{Updater.Current.ToString(3)}\r\nΑπομακρυσμένη υποστήριξη για Windows",
-            "Σχετικά με το FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Information));
+            $"{Program.AppName} v{Updater.Current.ToString(3)}\r\nΑπομακρυσμένη υποστήριξη για Windows",
+            $"Σχετικά με το {Program.AppName}",MessageBoxButtons.OK,MessageBoxIcon.Information));
         var history=Link("HomeHistory","Ιστορικό",ShowConnectionHistory);
         var home=Link("HomeNavigation","Αρχική",()=>targetId.Focus());
         home.Quiet=false;

@@ -843,13 +843,20 @@ try{
     string target=Path.Combine(dir.FullName,"old app.exe"),stage=target+".stage";
     File.WriteAllText(target,"old");File.WriteAllText(stage,"new");
     string hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(stage)));
-    string json=System.Text.Json.JsonSerializer.Serialize(new {draft=false,prerelease=false,tag_name="v1.0.25",assets=new[]{new{name="RemoteConnect.exe",browser_download_url="https://github.com/Andrew201456/remoteconnect/releases/download/v1.0.25/RemoteConnect.exe",size=3,digest="sha256:"+hash}}});
+    string Manifest(params string[] names)=>System.Text.Json.JsonSerializer.Serialize(new {
+        draft=false,prerelease=false,tag_name="v1.0.25",
+        assets=names.Select(name=>new{name,browser_download_url=$"https://github.com/Andrew201456/remoteconnect/releases/download/v1.0.25/{name}",size=3,digest="sha256:"+hash})
+    });
+    string json=Manifest("RemoteConnect.exe");
     var release=Updater.Parse(json,new Version(1,0,24,0))!;
     Check(release.Version==new Version(1,0,25,0),"new release");
     Check(Updater.DownloadText(release.Version,42)=="Λήψη νέας έκδοσης v1.0.25 · 42%","update shows version and progress");
     Check(Updater.ConfirmationText(release.Version).Contains("v1.0.25")&&Updater.ConfirmationText(release.Version).Contains("Θέλεις"),"manual update confirmation");
-    var renamed=Updater.Parse(json.Replace("RemoteConnect.exe","FlameSupport.exe"),new Version(1,0,24,0))!;
+    var renamed=Updater.Parse(Manifest("RemoteConnect.exe","FlameSupport.exe"),new Version(1,0,24,0))!;
     Check(renamed.Url.AbsolutePath.EndsWith("/FlameSupport.exe"),"renamed update asset");
+    var preferred=Updater.Parse(Manifest("RemoteConnect.exe","FlameSupport.exe","FlameDesk.exe"),new Version(1,0,24,0))!;
+    Check(preferred.Url.AbsolutePath.EndsWith("/FlameDesk.exe")&&preferred.Hash==hash,
+        "the updater prefers FlameDesk and keeps verified legacy package fallbacks");
     Check(Updater.Parse(json,release.Version)==null&&Updater.Parse(json,new Version(1,0,26,0))==null,"no downgrade");
     try{Updater.Parse(json.Replace("github.com","invalid.example"),new Version(1,0));throw new Exception("foreign URL accepted");}catch(InvalidDataException){}
     Updater.Verify(stage,release);
@@ -895,6 +902,10 @@ static void WaitForHover(ActionButton button,float expected)
 
 form.Show();
 Application.DoEvents();
+var wordmark=Children(form).OfType<FlowLayoutPanel>().Single(c=>c.Name=="AppWordmark");
+Check(form.Text=="FlameDesk"&&wordmark.AccessibleName=="FlameDesk"&&
+    string.Concat(wordmark.Controls.OfType<Label>().Select(label=>label.Text))=="FlameDesk",
+    "the window title and wordmark show FlameDesk");
 var initialContent=Children(form).OfType<TableLayoutPanel>().Single(c=>c.Name=="MainContent");
 var initialConnect=Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση");
 var initialButtonBounds=new Rectangle(initialContent.PointToClient(initialConnect.PointToScreen(Point.Empty)),initialConnect.Size);
@@ -1162,7 +1173,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         Check(remoteUpdate.Glyph==ButtonGlyph.Update&&remoteUpdate.Size==fullscreenButton.Size&&remoteUpdate.TabStop&&
             remoteUpdate.AccessibleName=="Ενημέρωση απομακρυσμένου υπολογιστή"&&
             toolTips.GetToolTip(remoteUpdate)==remoteUpdate.AccessibleName+"\r\n"+remoteUpdate.AccessibleDescription&&
-            remoteUpdate.AccessibleDescription?.Contains("FlameSupport")==true,
+            remoteUpdate.AccessibleDescription?.Contains("FlameDesk")==true,
             "remote updater fits the toolbar and explains its action on hover");
         Check(sessionStatus.Width>=TextRenderer.MeasureText(sessionStatus.Text,sessionStatus.Font,Size.Empty,TextFormatFlags.SingleLine).Width&&
             sessionPeer.Width-sessionPeer.Padding.Left>=TextRenderer.MeasureText(sessionPeer.Text,sessionPeer.Font,Size.Empty,TextFormatFlags.SingleLine).Width,
@@ -1302,7 +1313,7 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var notice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
     Application.DoEvents();
-    Check(notice.Visible&&notice.WindowState==FormWindowState.Minimized&&notice.ShowInTaskbar&&notice.Owner==null&&
+    Check(notice.Text.StartsWith("FlameDesk •")&&notice.Visible&&notice.WindowState==FormWindowState.Minimized&&notice.ShowInTaskbar&&notice.Owner==null&&
         notice.GetType().GetField("taskbarIdentitySet",ports)!.GetValue(notice) is true,
         "incoming connection gets a separate minimized taskbar window");
     var audio=(Task)formType.GetMethod("SetAudioNoticeAsync",ports)!.Invoke(noticeOwner,[incoming,true])!;

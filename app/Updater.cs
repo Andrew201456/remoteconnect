@@ -8,13 +8,12 @@ internal enum UpdateStartup { Show, Tray, Paused }
 internal static class Updater
 {
     const string Repo="Andrew201456/remoteconnect";
-    const string Asset="FlameSupport.exe";
-    const string LegacyAsset="RemoteConnect.exe";
+    static readonly string[] PackageProducts=[Program.AppName,"FlameSupport","RemoteConnect"];
     const long MaxSize=180L*1024*1024;
     public static Version Current => Assembly.GetExecutingAssembly().GetName().Version!;
     public sealed record Release(Version Version,Uri Url,long Size,string Hash);
     static readonly HttpClient Http=new(){Timeout=TimeSpan.FromMinutes(5)};
-    static Updater(){Http.DefaultRequestHeaders.UserAgent.ParseAdd("FlameSupport/1.0");}
+    static Updater(){Http.DefaultRequestHeaders.UserAgent.ParseAdd(Program.AppName+"/1.0");}
 
     internal static Release? Parse(string json,Version installed)
     {
@@ -28,7 +27,9 @@ internal static class Updater
         var version=new Version(v.Major,v.Minor,v.Build,0);
         if(version<=installed)return null;
         var assets=root.GetProperty("assets").EnumerateArray().ToArray();
-        string asset=assets.Any(a=>a.GetProperty("name").GetString()==Asset)?Asset:LegacyAsset;
+        string asset=PackageProducts.Select(product=>product+".exe")
+            .FirstOrDefault(name=>assets.Any(a=>a.GetProperty("name").GetString()==name))
+            ??throw new InvalidDataException("Δεν βρέθηκε εκτελέσιμο για την ενημέρωση.");
         var file=assets.Single(a=>a.GetProperty("name").GetString()==asset);
         var url="https://github.com/"+Repo+"/releases/download/"+tag+"/"+asset;
         var digest=file.GetProperty("digest").GetString()??"";
@@ -46,9 +47,9 @@ internal static class Updater
             throw new InvalidDataException("Ο έλεγχος SHA-256 απέτυχε.");
     }
 
-    static bool IsRemoteConnect(FileVersionInfo info)=>
-        (info.ProductName=="RemoteConnect" && (info.OriginalFilename is "RemoteConnect.exe" or "RemoteConnect.dll")) ||
-        (info.ProductName=="FlameSupport" && (info.OriginalFilename is "FlameSupport.exe" or "FlameSupport.dll"));
+    static bool IsAppExecutable(FileVersionInfo info)=>
+        info.ProductName is { } product&&PackageProducts.Contains(product)&&
+        (info.OriginalFilename==product+".exe"||info.OriginalFilename==product+".dll");
 
     static Process Launch(string path,params string[] args)
     {
@@ -96,7 +97,7 @@ internal static class Updater
             report("Έλεγχος αρχείου…");
             await Task.Run(()=>Verify(stage,release),token);
             var info=FileVersionInfo.GetVersionInfo(stage);
-            if(!IsRemoteConnect(info)||new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart)!=release.Version)
+            if(!IsAppExecutable(info)||new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart)!=release.Version)
                 throw new InvalidDataException("Το αρχείο δεν αντιστοιχεί στην έκδοση.");
             token.ThrowIfCancellationRequested();
             if(beforeApply!=null&&!await beforeApply())return false;
@@ -109,7 +110,7 @@ internal static class Updater
 
     static void TryDelete(string path){try{File.Delete(path);}catch{}}
     static void WaitForExit(int pid){
-        try{using var parent=Process.GetProcessById(pid);if(!parent.WaitForExit(30000))throw new IOException("Κλείσε το FlameSupport και δοκίμασε ξανά.");}
+        try{using var parent=Process.GetProcessById(pid);if(!parent.WaitForExit(30000))throw new IOException($"Κλείσε το {Program.AppName} και δοκίμασε ξανά.");}
         catch(ArgumentException){} // The parent already exited.
     }
     static void RetryFileOperation(Action operation)
@@ -181,7 +182,7 @@ internal static class Updater
                 if(split<0||!self.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||
                     !Guid.TryParseExact(self[(split+4)..^4],"N",out var id))throw new InvalidDataException();
                 target=self[..split];
-                if(!target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||!IsRemoteConnect(FileVersionInfo.GetVersionInfo(target)))
+                if(!target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||!IsAppExecutable(FileVersionInfo.GetVersionInfo(target)))
                     throw new InvalidDataException();
                 WaitForExit(int.Parse(args[1]));
                 parentExited=true;
@@ -191,7 +192,7 @@ internal static class Updater
                 bool owned=false;
                 try{
                     try{owned=mutex.WaitOne(TimeSpan.FromSeconds(30));}catch(AbandonedMutexException){owned=true;}
-                    if(!owned)throw new IOException("Το FlameSupport παραμένει ανοιχτό.");
+                    if(!owned)throw new IOException($"Το {Program.AppName} παραμένει ανοιχτό.");
                     Replace(self,target,args[2],()=>{
                         mutex.ReleaseMutex();owned=false;
                         LaunchForUpdate(target,"--updated",id.ToString("N"),startup);
@@ -206,8 +207,8 @@ internal static class Updater
                         catch(Exception restartError){StreamTrace.Write($"update recovery failed: {restartError.GetType().Name}");}
                     }
                 }else{
-                    MessageBox.Show("Η ενημέρωση δεν ολοκληρώθηκε. Κλείσε όλες τις διεργασίες FlameSupport και δοκίμασε ξανά.\n\n"+ex.Message,
-                        "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                    MessageBox.Show($"Η ενημέρωση δεν ολοκληρώθηκε. Κλείσε το {Program.AppName} και δοκίμασε ξανά.\n\n"+ex.Message,
+                        Program.AppName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 }
             }
             return true;

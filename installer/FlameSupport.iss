@@ -3,34 +3,46 @@
 #endif
 [Setup]
 AppId=FlameSupport.Desktop
-AppName=FlameSupport
+AppName=FlameDesk
 AppVersion={#AppVersion}
-AppPublisher=FlameSupport
-DefaultDirName={localappdata}\Programs\FlameSupport
-DefaultGroupName=FlameSupport
+AppPublisher=FlameDesk
+DefaultDirName={localappdata}\Programs\FlameDesk
+DefaultGroupName=FlameDesk
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\installer-output
-OutputBaseFilename=FlameSupport-Setup
+OutputBaseFilename=FlameDesk-Setup
 SetupIconFile=..\app\FlameSupport.ico
-UninstallDisplayIcon={app}\FlameSupport.exe
+UninstallDisplayIcon={app}\FlameDesk.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
 VersionInfoVersion={#AppVersion}
-VersionInfoProductName=FlameSupport
+VersionInfoProductName=FlameDesk
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 [Files]
-Source: "..\publish\FlameSupport.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\publish\FlameDesk.exe"; DestDir: "{app}"; Flags: ignoreversion
+; Refresh the old target on upgrades so pinned shortcuts still launch the current app.
+Source: "..\publish\FlameDesk.exe"; DestDir: "{app}"; DestName: "FlameSupport.exe"; Flags: ignoreversion; Check: HasLegacyExecutable
+[InstallDelete]
+Type: files; Name: "{autoprograms}\FlameSupport.lnk"; Check: HasLegacyExecutable
+Type: files; Name: "{autodesktop}\FlameSupport.lnk"; Check: HasLegacyExecutable
 [Icons]
-Name: "{autoprograms}\FlameSupport"; Filename: "{app}\FlameSupport.exe"
-Name: "{autodesktop}\FlameSupport"; Filename: "{app}\FlameSupport.exe"; Tasks: desktopicon
+Name: "{autoprograms}\FlameDesk"; Filename: "{app}\FlameDesk.exe"
+Name: "{autodesktop}\FlameDesk"; Filename: "{app}\FlameDesk.exe"; Tasks: desktopicon
 [Run]
-Filename: "{app}\FlameSupport.exe"; Description: "Launch FlameSupport"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\FlameDesk.exe"; Description: "Launch FlameDesk"; Flags: nowait postinstall skipifsilent
 [UninstallDelete]
 Type: files; Name: "{app}\FlameSupport.exe.previous"
+Type: files; Name: "{app}\FlameDesk.exe.previous"
+
+[Code]
+function HasLegacyExecutable: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\FlameSupport.exe'));
+end;

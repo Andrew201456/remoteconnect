@@ -21,7 +21,7 @@ internal sealed partial class RemoteForm
             return false;
         }
         if (!active.ClipboardImages) {
-            ShowSessionNotice("Η επικόλληση εικόνων χρειάζεται ενημερωμένο FlameSupport και στα δύο PC.");
+            ShowSessionNotice($"Η επικόλληση εικόνων χρειάζεται ενημερωμένο {Program.AppName} και στα δύο PC.");
             return true;
         }
         if (!TryDesktopInputEpoch(out int desktopEpoch) ||

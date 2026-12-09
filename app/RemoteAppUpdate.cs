@@ -10,7 +10,7 @@ internal sealed record RemoteUpdateProgress(int RequestId,RemoteUpdateStage Stag
 internal sealed partial class RemoteForm
 {
     const string RemoteUpdateLabel="Ενημέρωση απομακρυσμένου υπολογιστή";
-    const string RemoteUpdateDescription="Ελέγχει για νέα έκδοση του FlameSupport και την εγκαθιστά στο άλλο PC.";
+    const string RemoteUpdateDescription=$"Ελέγχει για νέα έκδοση του {Program.AppName} και την εγκαθιστά στο άλλο PC.";
     const string UpdateReconnectMessage="Επανασύνδεση μετά την ενημέρωση…";
     readonly ActionButton remoteUpdateButton=new(){
         Name="RemoteAppUpdate",Text="↻",AccessibleName=RemoteUpdateLabel,Size=new Size(36,34),
@@ -52,7 +52,7 @@ internal sealed partial class RemoteForm
     {
         bool supported=CanControl&&session?.RemoteUpdates==true;
         remoteUpdateButton.Enabled=supported&&remoteUpdatePending==0;
-        string description=CanControl&&!supported?"Χρειάζεται νεότερο FlameSupport στο άλλο PC.":RemoteUpdateDescription;
+        string description=CanControl&&!supported?$"Χρειάζεται νεότερο {Program.AppName} στο άλλο PC.":RemoteUpdateDescription;
         monitorTips.SetToolTip(remoteUpdateButton,RemoteUpdateLabel+"\r\n"+description);
     }
 
@@ -136,7 +136,7 @@ internal sealed partial class RemoteForm
     {
         busy=true;
         exitRequested=true;
-        End("Επανεκκίνηση FlameSupport…");
+        End($"Επανεκκίνηση {Program.AppName}…");
         await disconnecting;
         if(!IsDisposed)Close();
     }
@@ -153,7 +153,7 @@ internal sealed partial class RemoteForm
                 break;
             case RemoteUpdateStage.Restarting when version!=null&&active.PeerKey is {Length:>0} key&&updateReconnect==null:
                 updateReconnect=new ViewerUpdateReconnect(active,key,version,requestedMonitor);
-                ShowRemoteUpdateNotice($"Επανεκκίνηση του FlameSupport στο άλλο PC για v{version}…");
+                ShowRemoteUpdateNotice($"Επανεκκίνηση του {Program.AppName} στο άλλο PC για v{version}…");
                 return true;
             case RemoteUpdateStage.Current:
                 FinishRemoteUpdate("Το άλλο PC έχει την τελευταία έκδοση.");

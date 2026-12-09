@@ -1,7 +1,7 @@
-# RemoteConnect — portable Windows remote access
+# FlameDesk — Windows remote access
 
 ## Use
-Use the updated RemoteConnect.exe on both Windows PCs and deploy Worker version 4 first. The existing directory and local Windows identity are reused. Each Windows user profile gets a persistent nine-digit ID. A new profile or lost identity key gets a new ID.
+Use **FlameDesk.exe** or **FlameDesk-Setup.exe** from GitHub Releases on both Windows PCs. Each Windows user profile gets a persistent nine-digit ID. A new profile or lost identity key gets a new ID.
 
 1. On the PC receiving connections, open Settings, set a unique password (at least 12 characters) and confirm access. Keep the app open.
 2. On the controlling PC, enter the other ID and password and click Connect. No reciprocal setup is needed.
@@ -10,13 +10,13 @@ Use the updated RemoteConnect.exe on both Windows PCs and deploy Worker version 
 Existing restricted settings still require the previous peer identity. To switch to access from any PC with the password, explicitly save a fresh password in Settings. Do not reuse the old password. The host stores its password locally under Windows DPAPI. The viewer clears the password field on connection. Use only with permission.
 
 ## Updates
-Install the first updater-enabled portable EXE once on each PC. Keep it in a writable folder. With no active session, select Έλεγχος για ενημερώσεις at the bottom of the main window. If a newer stable version exists, the app downloads it from this repository’s GitHub Releases, checks the size, SHA-256 digest and version, replaces itself and restarts. The previous executable is kept alongside it with a .previous suffix. Local settings and device keys stay in place. Updates trust this GitHub repository and HTTPS. This is not an Authenticode signature. No GitHub token is embedded in the client.
+With no active session, select Έλεγχος για ενημερώσεις at the bottom of the main window. If a newer stable version exists, the app downloads it from this repository’s GitHub Releases, checks the size, SHA-256 digest and version, replaces itself and restarts. The previous executable is kept alongside it with a .previous suffix. Older FlameSupport and RemoteConnect installs can update in place with their existing device keys and access settings. Updates trust this GitHub repository and HTTPS. This is not an Authenticode signature. No GitHub token is embedded in the client.
 
 The main build workflow tests and publishes version 1.0.RUN_NUMBER. Keep the workflow run counter increasing.
 
 ## Windows prompts and the lock screen
 
-When Windows switches to a protected desktop, FlameSupport pauses capture and remote input. Complete any Windows prompt at the host PC. After Windows returns to the interactive desktop, FlameSupport starts a fresh H.264 stream and resumes remote input. Update both PCs to see the pause notice in the viewer.
+When Windows switches to a protected desktop, FlameDesk pauses capture and remote input. Complete any Windows prompt at the host PC. After Windows returns to the interactive desktop, FlameDesk starts a fresh H.264 stream and resumes remote input. Update both PCs to see the pause notice in the viewer.
 
 ## Picture quality
 Update both PCs for live quality control. Choose before connecting or during a session. F8 opens the same menu in fullscreen. The viewer remembers the selection locally.
@@ -40,7 +40,7 @@ System audio is off at the start of each session. To enable it, first allow syst
 
 ### AVC 4:4:4 add-on
 
-At first launch FlameSupport automatically downloads (about 87 MiB), verifies and installs the FFmpeg add-on for the current Windows user. The app reuses it on later launches. If the download fails, use **Settings → Install H.264 encoder** to retry. With an add-on on only one PC the session can use H.264 4:2:0. With the add-on on both PCs you can choose `H.264 4:4:4`. Its default x264 frame rate is 30 FPS.
+At first launch FlameDesk automatically downloads (about 87 MiB), verifies and installs the FFmpeg add-on for the current Windows user. The app reuses it on later launches. If the download fails, use **Settings → Install H.264 encoder** to retry. With an add-on on only one PC the session can use H.264 4:2:0. With the add-on on both PCs you can choose `H.264 4:4:4`. Its default x264 frame rate is 30 FPS.
 
 [FFmpeg 8.0 x64 shared build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2025-12-31-14-28/ffmpeg-n8.0.1-34-gbfa334de42-win64-gpl-shared-8.0.zip)
 
@@ -57,4 +57,4 @@ Existing Git-connected remoteconnect Worker, deploy command `npx wrangler deploy
 Direct connections trust the signed-request directory to resolve IDs. Both endpoints verify signed ephemeral ECDH and derive password-bound directional AES-GCM keys. The viewer proves password knowledge first. Use a strong random password because a malicious endpoint could attempt offline guesses. The relay limits each host to five connection attempts per five minutes, including successful connections. Older paired clients retain their separate legacy route. Use only a trusted Worker and verify the nine-digit ID with your peer. Local settings use Windows DPAPI for the current user, which does not protect against malware or compromise of that user. The EXE is unsigned. No independent audit or end-to-end testing yet; not recommended for sensitive workplace systems without approval and testing. Monitor selection and adaptive H.264 capture run without admin rights, a startup service or hidden execution. Binary frames are encrypted, and a bounded send window limits queued video. F11 toggles borderless fullscreen; maximizing also hides the connection controls. The controlled PC shows a persistent red topmost access notice with the peer ID and a local stop button.
 
 ## Build
-GitHub Actions > Build Windows portable app > latest successful run > RemoteConnect-win-x64. Extract the single executable.
+Download the **FlameDesk-win-x64** artifact from the latest successful Windows build in GitHub Actions.

@@ -9,11 +9,11 @@ internal sealed partial class RemoteForm
         if(appTray!=null||closing)return;
         var menu=new ContextMenuStrip();
         Theme.StyleMenu(menu);
-        trayStatusItem=menu.Items.Add("FlameSupport");trayStatusItem.Enabled=false;
+        trayStatusItem=menu.Items.Add(Program.AppName);trayStatusItem.Enabled=false;
         clipboardNoticeItem=menu.Items.Add(string.Empty);
         clipboardNoticeItem.Enabled=false;clipboardNoticeItem.Available=false;
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Άνοιγμα FlameSupport",null,(_,_)=>RestoreApp());
+        menu.Items.Add($"Άνοιγμα {Program.AppName}",null,(_,_)=>RestoreApp());
         activeNoticeItem=menu.Items.Add("Εμφάνιση ενεργής σύνδεσης",null,(_,_)=>RestoreAccessNotice());
         trayDisconnectItem=menu.Items.Add("Αποσύνδεση τώρα",null,(_,_)=>{
             if(IsReconnectingAfterUpdate||(session!=null&&!listening))End("Η σύνδεση τερματίστηκε.");
@@ -25,8 +25,8 @@ internal sealed partial class RemoteForm
             paused=false;UpdateButtons();_=ListenAsync();
         });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Έξοδος FlameSupport",null,(_,_)=>BeginInvoke((Action)RequestAppExit));
-        var tray=new NotifyIcon{Icon=FlameMark.AppIcon,Text="FlameSupport",ContextMenuStrip=menu,Visible=true};
+        menu.Items.Add($"Έξοδος {Program.AppName}",null,(_,_)=>BeginInvoke((Action)RequestAppExit));
+        var tray=new NotifyIcon{Icon=FlameMark.AppIcon,Text=Program.AppName,ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>RestoreApp();appTray=tray;appTrayMenu=menu;
         menu.Opening+=(_,_)=>RefreshTray();
         RefreshTray();
@@ -51,7 +51,7 @@ internal sealed partial class RemoteForm
         if(trayResumeItem!=null)trayResumeItem.Available=Configured&&paused;
         var icon=incoming?SystemIcons.Shield:FlameMark.AppIcon;
         if(!ReferenceEquals(appTray.Icon,icon))appTray.Icon=icon;
-        string tip="FlameSupport — "+state;
+        string tip=$"{Program.AppName} — {state}";
         if(appTray.Text!=tip)appTray.Text=tip;
     }
     internal void RestoreFromTray()=>RestoreApp();
@@ -220,7 +220,7 @@ internal sealed partial class RemoteForm
             if(release==null){
                 result="Έχεις την τελευταία έκδοση.";
             }else if(!closeAfterCancel && MessageBox.Show(this,Updater.ConfirmationText(release.Version),
-                "FlameSupport — Ενημέρωση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+                $"{Program.AppName} — Ενημέρωση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2)==DialogResult.Yes){
                 cancel.Token.ThrowIfCancellationRequested();
                 restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token,
@@ -243,7 +243,7 @@ internal sealed partial class RemoteForm
         if(busy||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try{
-            using var form=new Form{Text="FlameSupport — Ρυθμίσεις",ClientSize=new Size(490,590),
+            using var form=new Form{Text=$"{Program.AppName} — Ρυθμίσεις",ClientSize=new Size(490,590),
                 StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
                 MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Theme.Text};
             form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
@@ -330,7 +330,7 @@ internal sealed partial class RemoteForm
                     SetUpdateProgress(null);
                     if(!Avc444.NeedsRestart)Avc444.WarmUp();
                     MessageBox.Show(form,Avc444.NeedsRestart
-                        ?"Το πρόσθετο εγκαταστάθηκε. Βγες από το FlameSupport από το εικονίδιο δίπλα στο ρολόι και άνοιξέ το ξανά."
+                        ?$"Το πρόσθετο εγκαταστάθηκε. Βγες από το {Program.AppName} από το εικονίδιο δίπλα στο ρολόι και άνοιξέ το ξανά."
                         :"Ο κωδικοποιητής εγκαταστάθηκε. Κλείσε τις Ρυθμίσεις και δοκίμασε ξανά τη σύνδεση.",
                         "Κωδικοποιητής H.264",MessageBoxButtons.OK,MessageBoxIcon.Information);
                 }catch(OperationCanceledException)when(cancel.IsCancellationRequested){
@@ -384,7 +384,7 @@ internal sealed partial class RemoteForm
         if(!accepted||session is not {Host:true} active)return;
         HideAccessNotice();
         var notice = new AccessNoticeForm {
-            Text = "FlameSupport • Εισερχόμενη σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
+            Text = $"{Program.AppName} • Εισερχόμενη σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
             ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
             Icon=SystemIcons.Shield,
             BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,126),

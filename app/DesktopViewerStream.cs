@@ -105,7 +105,7 @@ internal static class DesktopViewerStream
                 }
                 bool tilePatch=data[0]==DirtyTileWire.Marker;
                 if(tilePatch&&!s.DirtyTiles)throw new InvalidDataException("Unnegotiated tile update.");
-                if(!tilePatch&&!VideoWire.IsVideo(data[0]))throw new InvalidDataException("Το άλλο PC δεν στέλνει H.264. Ενημέρωσε το FlameSupport και στα δύο PC.");
+                if(!tilePatch&&!VideoWire.IsVideo(data[0]))throw new InvalidDataException($"Το άλλο PC δεν στέλνει H.264. Ενημέρωσε το {Program.AppName} και στα δύο PC.");
                 if(s.DesktopStatus&&!slot.Desktop.Available)throw new InvalidDataException("Video arrived for an unavailable desktop.");
                 long decodeStarted=Stopwatch.GetTimestamp();
                 batchReceiveMs+=Stopwatch.GetElapsedTime(processingStarted,decodeStarted).TotalMilliseconds;

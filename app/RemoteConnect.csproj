@@ -7,10 +7,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <AssemblyName>FlameSupport</AssemblyName>
-    <Product>FlameSupport</Product>
+    <AssemblyName>FlameDesk</AssemblyName>
+    <AssemblyTitle>FlameDesk</AssemblyTitle>
+    <Product>FlameDesk</Product>
     <ApplicationIcon>FlameSupport.ico</ApplicationIcon>
-    <Description>FlameSupport remote desktop</Description>
+    <Description>FlameDesk remote desktop</Description>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
