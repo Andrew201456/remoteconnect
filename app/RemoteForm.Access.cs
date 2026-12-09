@@ -155,8 +155,15 @@ internal sealed partial class RemoteForm
     }
     internal void SetUpdateProgress(string? text)
     {
+        updateResultTimer.Stop();
         updateProgress.Text=text??string.Empty;
         updateProgress.Visible=text!=null;
+    }
+
+    internal void SetUpdateResult(string? text)
+    {
+        SetUpdateProgress(text);
+        if(text!=null)updateResultTimer.Start();
     }
 
     internal async Task PrepareCodecOnStartupAsync()
@@ -223,7 +230,7 @@ internal sealed partial class RemoteForm
             StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);
             result="Η ενημέρωση δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
         }finally{
-            updateCancel=null;busy=false;SetUpdateProgress(closeAfterCancel?null:result);UpdateButtons();
+            updateCancel=null;busy=false;SetUpdateResult(closeAfterCancel?null:result);UpdateButtons();
         }
         if(restart){await CloseForUpdateAsync();return;}
         if(closeAfterCancel){exitRequested=true;Close();return;}
@@ -377,24 +384,31 @@ internal sealed partial class RemoteForm
         if(!accepted||session is not {Host:true} active)return;
         HideAccessNotice();
         var notice = new AccessNoticeForm {
-            Text = "FlameSupport • Ενεργή πρόσβαση", FormBorderStyle = FormBorderStyle.FixedSingle,
+            Text = "FlameSupport • Εισερχόμενη σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
             ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
             Icon=SystemIcons.Shield,
-            BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,100),
+            BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,126),
             Font = new Font("Segoe UI",10,FontStyle.Bold)
         };
         var label = new Label { Text = "Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: " + DeviceDirectory.Format(active.PeerId!),
             Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
+        var closeHint=new Label{Text="Κλείσε το παράθυρο για αποσύνδεση.",Dock=DockStyle.Fill,
+            TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",9)};
         var disconnect = new Button { Text = "Διακοπή πρόσβασης", Dock = DockStyle.Bottom, Height = 38,
             BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };
         disconnect.Click += (_,_) => { if(session==active&&accessNotice==notice){paused=true;End("Η πρόσβαση διακόπηκε.");} };
-        notice.FormClosing+=(_,e)=>{if(accessNotice==notice&&!closing){e.Cancel=true;notice.Hide();}};
+        notice.FormClosed+=(_,_)=>{
+            if(accessNotice!=notice||closing||session!=active||!accepted)return;
+            accessNotice=null;
+            End("Η σύνδεση τερματίστηκε.");
+        };
         accessNoticeText=label;
+        notice.Controls.Add(closeHint);
         notice.Controls.Add(label); notice.Controls.Add(disconnect);
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromControl(this).WorkingArea;
         notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
         accessNotice = notice;
-        // The tray indicates active access. Show this window only from its tray command.
+        notice.ShowMinimizedInTaskbar();
         RefreshTray();
     }
     Task SetAudioNoticeAsync(Session active,bool on)=>InvokeAsync(()=>{

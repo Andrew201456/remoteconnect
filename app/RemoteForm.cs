@@ -17,6 +17,7 @@ internal sealed partial class RemoteForm : Form
         Name="UpdateProgress",AutoSize=true,Visible=false,Anchor=AnchorStyles.Left|AnchorStyles.Right,
         ForeColor=Theme.Text,Margin=new Padding(9,0,0,6),UseMnemonic=false
     };
+    readonly System.Windows.Forms.Timer updateResultTimer=new(){Interval=5000};
     static readonly Padding HomeInsets=new(14,14,14,12);
     CancellationTokenSource? updateCancel,startupCodecCancel;
     bool closeAfterCancel;
@@ -151,6 +152,7 @@ internal sealed partial class RemoteForm : Form
         UpdateButtons();
         if(startServices)Shown+=async (_,_)=>await StartServicesAsync(updated.HasValue);
         retry.Click += async (_,_) => await RegisterAsync();
+        updateResultTimer.Tick+=(_,_)=>SetUpdateProgress(null);
         settings.Click += (_,_) => OpenSettings();
         join.Click += async (_,_) => await JoinAsync();
         targetId.KeyDown += (_,e) => {if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;remotePassword.Focus();}};
@@ -279,7 +281,7 @@ internal sealed partial class RemoteForm : Form
     protected override void Dispose(bool disposing)
     {
         // WinForms still uses the menu handle after Closed returns on an item click.
-        if(disposing){windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();}
+        if(disposing){windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();updateResultTimer.Dispose();}
         base.Dispose(disposing);
     }
 }

@@ -1301,14 +1301,48 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     formType.GetField("accepted",ports)!.SetValue(noticeOwner,true);
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var notice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
-    Check(!notice.Visible,"incoming connection keeps the access notice closed");
+    Application.DoEvents();
+    Check(notice.Visible&&notice.WindowState==FormWindowState.Minimized&&notice.ShowInTaskbar&&notice.Owner==null&&
+        notice.GetType().GetField("taskbarIdentitySet",ports)!.GetValue(notice) is true,
+        "incoming connection gets a separate minimized taskbar window");
     var audio=(Task)formType.GetMethod("SetAudioNoticeAsync",ports)!.Invoke(noticeOwner,[incoming,true])!;
     long deadline=Environment.TickCount64+2500;
     while(!audio.IsCompleted&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(10);}
-    Check(audio.IsCompletedSuccessfully&&!notice.Visible,"audio status changes without opening a window");
+    Check(audio.IsCompletedSuccessfully&&notice.WindowState==FormWindowState.Minimized,
+        "audio status leaves the taskbar window minimized");
     formType.GetMethod("RestoreAccessNotice",ports)!.Invoke(noticeOwner,null);
-    Check(notice.Visible,"the access notice can be opened from its tray command");
+    Check(notice.Visible&&notice.WindowState==FormWindowState.Normal,"the connection window can be restored");
+    notice.Close();
+    Check(notice.IsDisposed&&formType.GetField("session",ports)!.GetValue(noticeOwner)==null&&
+        formType.GetField("accepted",ports)!.GetValue(noticeOwner) is false&&incoming.Token.IsCancellationRequested,
+        "closing the incoming connection window disconnects the session");
+
+    using var next=new Session("next-notice-test",true){Authenticated=true,PeerId="987654321"};
+    formType.GetField("session",ports)!.SetValue(noticeOwner,next);
+    formType.GetField("accepted",ports)!.SetValue(noticeOwner,true);
+    formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
+    var nextNotice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
     formType.GetMethod("End",ports)!.Invoke(noticeOwner,["Offline",false]);
+    Check(nextNotice.IsDisposed&&formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)==null&&
+        next.Token.IsCancellationRequested,"a session ending elsewhere removes its taskbar window");
+}
+{
+    const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+    var message=Children(form).OfType<Label>().Single(l=>l.Name=="UpdateProgress");
+    var feedback=(System.Windows.Forms.Timer)typeof(RemoteForm).GetField("updateResultTimer",ports)!.GetValue(form)!;
+    const string upToDate="Έχεις την τελευταία έκδοση.";
+    form.SetUpdateResult(upToDate);
+    Check(message.Visible&&message.Text==upToDate&&feedback.Enabled&&feedback.Interval==5000,
+        "updater briefly shows the latest-version result");
+    feedback.Interval=40;
+    long deadline=Environment.TickCount64+2500;
+    while(feedback.Enabled&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(10);}
+    Check(!feedback.Enabled&&!message.Visible&&message.Text.Length==0,"updater removes its temporary result");
+    form.SetUpdateResult(upToDate);
+    form.SetUpdateProgress("Λήψη νέας έκδοσης…");
+    Check(!feedback.Enabled&&message.Visible&&message.Text=="Λήψη νέας έκδοσης…",
+        "a new download cancels the old result timer");
+    form.SetUpdateProgress(null);
 }
 // Close through the new explicit Exit action rather than hiding to the tray.
 using(var exitForm=new RemoteForm(startServices:false)){

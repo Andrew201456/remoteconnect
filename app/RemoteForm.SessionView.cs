@@ -357,6 +357,43 @@ internal sealed partial class RemoteForm
     }
     sealed class AccessNoticeForm : Form
     {
+        const int NoActivate=0x08000000;
+        bool showingMinimized,taskbarIdentitySet;
         protected override bool ShowWithoutActivation => true;
+
+        protected override CreateParams CreateParams
+        {
+            get{
+                var styles=base.CreateParams;
+                if(showingMinimized)styles.ExStyle|=NoActivate;
+                return styles;
+            }
+        }
+
+        internal void ShowMinimizedInTaskbar()
+        {
+            // WinForms normally activates a window when showing it minimized.
+            showingMinimized=true;
+            try{
+                WindowState=FormWindowState.Minimized;
+                Show();
+            }finally{
+                showingMinimized=false;
+                UpdateStyles();
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            taskbarIdentitySet=WindowChrome.SetTaskbarIdentity(Handle,"FlameSupport.IncomingSession");
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            if(taskbarIdentitySet&&IsHandleCreated)WindowChrome.SetTaskbarIdentity(Handle,null);
+            taskbarIdentitySet=false;
+            base.OnHandleDestroyed(e);
+        }
     }
 }

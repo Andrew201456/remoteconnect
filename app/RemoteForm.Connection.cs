@@ -357,6 +357,7 @@ internal sealed partial class RemoteForm
         Text = "FlameSupport — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
         ShowAccessNotice();
+        if(session!=s||!accepted)return;
         StreamTrace.Write($"host windows_client_animations={RemotePointer.ClientAnimationsEnabled() switch {true=>"on",false=>"off",_=>"unknown"}}");
         using var hostProcess=Process.GetCurrentProcess();
         await SafeSend(new Packet("approved",HostComputer:Environment.MachineName,HostUser:Environment.UserName,
