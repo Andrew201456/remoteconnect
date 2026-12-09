@@ -70,7 +70,7 @@ internal static class Updater
     }
 
     public static async Task<bool> InstallAsync(Release release,Action<string> report,CancellationToken token,
-        UpdateStartup startup=UpdateStartup.Show,Func<Task<bool>>? beforeApply=null)
+        UpdateStartup startup=UpdateStartup.Show,Func<Task<bool>>? beforeApply=null,Func<int,Task>? downloadProgress=null)
     {
         token.ThrowIfCancellationRequested();
         string target=Environment.ProcessPath!;
@@ -84,14 +84,18 @@ internal static class Updater
             await using var input=await response.Content.ReadAsStreamAsync(token);
             await using(var output=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true)){
                 created=true;
-                var buffer=new byte[65536];long total=0,last=-1;
+                var buffer=new byte[65536];long total=0;
+                int last=0;
                 int read;
                 while((read=await input.ReadAsync(buffer,token))>0){
                     total+=read;
                     if(total>release.Size)throw new InvalidDataException();
                     await output.WriteAsync(buffer.AsMemory(0,read),token);
-                    long percent=total*100/release.Size;
-                    if(percent!=last){report(DownloadText(release.Version,percent));last=percent;}
+                    int percent=(int)(total*100/release.Size);
+                    if(percent==last)continue;
+                    last=percent;
+                    report(DownloadText(release.Version,percent));
+                    if(downloadProgress!=null)await downloadProgress(percent);
                 }
             }
             report("Έλεγχος αρχείου…");

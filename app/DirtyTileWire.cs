@@ -38,6 +38,31 @@ internal static class DirtyTileWire
             }
         }
         if(n==0||n*4>count)return null; // use H.264 for broad changes
+        return Pack(current,size,generation,changed[..n],MaxPacket);
+    }
+
+    // Retry a smaller group when textured regions do not fit in one record.
+    // A tile that cannot fit on its own stays represented by the video frame.
+    internal static byte[]? Refine(ReadOnlySpan<byte> pixels,Size size,int generation,ref int next)
+    {
+        int count=((size.Width+Tile-1)/Tile)*((size.Height+Tile-1)/Tile);
+        int length=Math.Min(count-next,Math.Min(12,count/4));
+        if(length<=0)return null;
+        Span<int> indices=stackalloc int[length];
+        for(int i=0;i<indices.Length;i++)indices[i]=next+i;
+        for(;length>0;length/=2){
+            var packet=Pack(pixels,size,generation,indices[..length],ScreenUploadBudget.RecordBytes);
+            if(packet==null)continue;
+            next+=length;
+            return packet;
+        }
+        next++;
+        return null;
+    }
+
+    static byte[]? Pack(ReadOnlySpan<byte> current,Size size,int generation,ReadOnlySpan<int> indices,int maxBytes)
+    {
+        int stride=size.Width*4;
         using var ms=new MemoryStream();
         Span<byte> header=stackalloc byte[Header];
         header[0]=Marker;
@@ -47,15 +72,15 @@ internal static class DirtyTileWire
         ms.Write(header);
         using(var compressed=new DeflateStream(ms,CompressionLevel.Fastest,true)){
             Span<byte> field=stackalloc byte[2];
-            BinaryPrimitives.WriteUInt16LittleEndian(field,(ushort)n);compressed.Write(field);
-            for(int i=0;i<n;i++){
-                BinaryPrimitives.WriteUInt16LittleEndian(field,(ushort)changed[i]);compressed.Write(field);
-                var rect=Bounds(changed[i],size);
+            BinaryPrimitives.WriteUInt16LittleEndian(field,(ushort)indices.Length);compressed.Write(field);
+            foreach(int index in indices){
+                BinaryPrimitives.WriteUInt16LittleEndian(field,(ushort)index);compressed.Write(field);
+                var rect=Bounds(index,size);
                 for(int y=rect.Top;y<rect.Bottom;y++)
                     compressed.Write(current.Slice(y*stride+rect.X*4,rect.Width*4));
             }
         }
-        return ms.Length<=MaxPacket?ms.ToArray():null;
+        return ms.Length<=maxBytes?ms.ToArray():null;
     }
     internal static unsafe void Apply(byte[] payload,Bitmap canvas){
         var (size,_)=Read(payload);

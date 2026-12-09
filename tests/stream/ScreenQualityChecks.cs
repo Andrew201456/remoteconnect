@@ -42,6 +42,36 @@ internal static class ScreenQualityChecks
                 Console.WriteLine("PASS Windows H.264 decodes the low-bandwidth detail profile");
             }
         }
+        VerifyStillImage(current with {Bitrate=upload.EncoderBitrate(ScreenUploadBudget.MinimumKbps*1000)},source);
+    }
+
+    static void VerifyStillImage(VideoSpec spec,byte[] source)
+    {
+        var size=new Size(spec.Width,spec.Height);
+        const int generation=1;
+        using var encoder=new Avc444Encoder(spec,chroma444:false);
+        using var decoder=new Avc444Decoder(chroma444:false);
+        var frame=VideoWire.Pack(encoder.Encode(source),size,generation);
+        using var decoded=decoder.Decode(frame)??throw new InvalidDataException("Still-image fixture did not decode.");
+        using var canvas=decoder.CopyLastBitmap();
+        double before=Error(source,canvas);
+        int next=0,count=0,bytes=0;
+        int tiles=((size.Width+DirtyTileWire.Tile-1)/DirtyTileWire.Tile)*((size.Height+DirtyTileWire.Tile-1)/DirtyTileWire.Tile);
+        while(next<tiles){
+            int previousIndex=next;
+            var patch=DirtyTileWire.Refine(source,size,generation,ref next);
+            if(next<=previousIndex)throw new Exception("Still-image pass did not advance.");
+            if(patch==null)continue;
+            if(patch.Length>ScreenUploadBudget.RecordBytes||DirtyTileWire.Read(patch)!=(size,generation))
+                throw new Exception("Still-image patch exceeds the agreed record format.");
+            DirtyTileWire.Apply(patch,canvas);
+            bytes+=patch.Length;
+            count++;
+        }
+        double after=Error(source,canvas);
+        if(before<=0||after>=before*0.05||DirtyTileWire.Refine(source,size,generation,ref next)!=null)
+            throw new Exception($"Still-image refinement failed to converge: {before:F1} → {after:F1}.");
+        Console.WriteLine($"PASS still-image desktop text error {before:F1} → {after:F1} at {spec.Bitrate/1000} kbps, {count} paced records ({bytes} bytes)");
     }
 
     static (double Error,byte[] Packet) RoundTrip(VideoSpec spec,bool chroma444,byte[] source)
@@ -51,6 +81,11 @@ internal static class ScreenQualityChecks
         using var decoder=new Avc444Decoder(chroma444);
         var packet=VideoWire.Pack(encoder.Encode(source),size,1);
         using var image=decoder.Decode(packet)??throw new InvalidDataException("Quality fixture did not decode.");
+        return (Error(source,image),packet);
+    }
+
+    static double Error(byte[] source,Bitmap image)
+    {
         byte[] actual=Pixels(image);
         long squaredError=0;
         for(int i=0;i<source.Length;i+=4){
@@ -59,7 +94,7 @@ internal static class ScreenQualityChecks
                 squaredError+=difference*difference;
             }
         }
-        return (squaredError/(double)(size.Width*size.Height*3),packet);
+        return squaredError/(double)(image.Width*image.Height*3);
     }
 
     static byte[] Pixels(Bitmap bitmap)

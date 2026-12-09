@@ -5,12 +5,12 @@ internal sealed class ScreenUploadBudget(bool lan)
 {
     internal const int RecordBytes=8*1024;
     internal const int MinimumKbps=192;
-    const int InternetMaximumKbps=2000,LanMaximumKbps=6000;
+    const int InternetStartingKbps=512,LanStartingKbps=1000,InternetMaximumKbps=2000,LanMaximumKbps=6000;
     readonly object feedback=new();
-    int kbps=lan?1000:512;
+    int kbps=lan?LanStartingKbps:InternetStartingKbps;
     long nextWriteAt;
     long sampleStarted=-1,acknowledgedBytes,holdGrowthUntil,nextReduction;
-    int encoderCadence,candidateCadence;
+    int encoderCadence,candidateCadence,cleanAcks;
     long candidateSince,cadenceChangedAt;
 
     internal int Kbps=>Volatile.Read(ref kbps);
@@ -52,18 +52,27 @@ internal sealed class ScreenUploadBudget(bool lan)
                 Reduce(now,excessDelay>=260);
                 return;
             }
-            if(excessDelay>35)holdGrowthUntil=Math.Max(holdGrowthUntil,now+3000);
+            if(excessDelay>35){
+                holdGrowthUntil=Math.Max(holdGrowthUntil,now+3000);
+                cleanAcks=0;
+            }else if(cleanAcks<4)cleanAcks++;
             if(sampleStarted<0)sampleStarted=now;
             acknowledgedBytes+=bytes;
             long elapsed=now-sampleStarted;
             if(elapsed<4000)return;
-            // Increase slowly and only when screen data is filling the current budget.
-            if(now>=holdGrowthUntil&&acknowledgedBytes*8>=elapsed*kbps*7L/10){
+            int startingRate=lan?LanStartingKbps:InternetStartingKbps;
+            bool fillingBudget=acknowledgedBytes*8>=elapsed*kbps*7L/10;
+            if(now>=holdGrowthUntil&&fillingBudget){
                 int ceiling=lan?LanMaximumKbps:InternetMaximumKbps;
                 Volatile.Write(ref kbps,Math.Min(ceiling,kbps+Math.Max(96,kbps/8)));
+            }else if(now>=holdGrowthUntil&&kbps<startingRate&&cleanAcks>=4){
+                // A quiet desktop cannot fill the reduced budget. Let healthy
+                // acknowledgments restore the safe initial rate in small steps.
+                Volatile.Write(ref kbps,Math.Min(startingRate,kbps+64));
             }
             sampleStarted=now;
             acknowledgedBytes=0;
+            cleanAcks=0;
         }
     }
 
@@ -78,6 +87,7 @@ internal sealed class ScreenUploadBudget(bool lan)
         holdGrowthUntil=now+8000;
         sampleStarted=-1;
         acknowledgedBytes=0;
+        cleanAcks=0;
         if(now<nextReduction)return;
         nextReduction=now+900;
         Volatile.Write(ref kbps,Math.Max(MinimumKbps,severe?kbps/2:kbps*3/4));

@@ -107,7 +107,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info }
 
 internal sealed class ActionButton : Button
 {
@@ -248,7 +248,35 @@ internal sealed class ActionButton : Button
         if(glyph==ButtonGlyph.None)
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        else if(glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)DrawNavigation(g,ink);
         else DrawGlyph(g,ink);
+    }
+
+    void DrawNavigation(Graphics graphics,Color ink)
+    {
+        int iconSize=LogicalToDeviceUnits(16),left=LogicalToDeviceUnits(12);
+        var state=graphics.Save();
+        graphics.TranslateTransform(left,(Height-iconSize)/2);
+        graphics.ScaleTransform(iconSize/16f,iconSize/16f);
+        using var stroke=new Pen(ink,1.35f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+        if(glyph==ButtonGlyph.Home){
+            graphics.DrawLines(stroke,[new Point(1,7),new Point(8,1),new Point(15,7)]);
+            graphics.DrawLines(stroke,[new Point(3,6),new Point(3,14),new Point(6,14),new Point(6,10),new Point(10,10),
+                new Point(10,14),new Point(13,14),new Point(13,6)]);
+        }else{
+            graphics.DrawEllipse(stroke,1,1,14,14);
+            if(glyph==ButtonGlyph.History)graphics.DrawLines(stroke,[new Point(8,4),new Point(8,8),new Point(11,10)]);
+            else{
+                graphics.DrawLine(stroke,8,7,8,11);
+                graphics.DrawLine(stroke,8,4.5f,8,4.8f);
+            }
+        }
+        graphics.Restore(state);
+        int textLeft=left+iconSize+LogicalToDeviceUnits(8);
+        var bounds=Rectangle.FromLTRB(textLeft,0,Math.Max(textLeft,Width-LogicalToDeviceUnits(4)),Height);
+        TextRenderer.DrawText(graphics,Text,Font,bounds,ink,
+            TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|
+            TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
     }
     void DrawGlyph(Graphics graphics,Color ink)
     {

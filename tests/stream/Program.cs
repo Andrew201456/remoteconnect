@@ -510,6 +510,14 @@ wanUpload.ObserveAckWait(189000,1600,80);
 wanUpload.ObserveAckWait(190000,2600,80);
 wanUpload.ObserveAckWait(191000,3600,80);
 Check(wanUpload.Kbps==ScreenUploadBudget.MinimumKbps,"stalled acknowledgments trigger backoff even without a new sample");
+var recoveringUpload=new ScreenUploadBudget(lan:false);
+recoveringUpload.Acknowledge(0,1040,3721);
+recoveringUpload.Acknowledge(1000,1040,2846);
+Check(recoveringUpload.Kbps==ScreenUploadBudget.MinimumKbps,"multi-second ACK stalls reduce the Internet rate");
+for(long now=2000;now<9000;now+=500)recoveringUpload.Acknowledge(now,1040,9);
+Check(recoveringUpload.Kbps==ScreenUploadBudget.MinimumKbps,"sparse ACKs respect the congestion cooldown");
+for(long now=9000;now<=36000;now+=500)recoveringUpload.Acknowledge(now,1040,9);
+Check(recoveringUpload.Kbps==512,"healthy ACKs on a sparse desktop restore the safe initial rate without saturating it");
 const long tickPeriod=333_334;
 var pacer=new CapturePacer();
 int stableStarts=0,previousStarts=0;
@@ -799,13 +807,22 @@ for(int i=0;i<5;i++){stableWan.Add(i*1000,10000);stableWan.Ack(i*1000+150);}
 Check(stableWan.BaseDelay==150&&stableWan.ExcessDelay==0&&stableWan.CongestionDelay==60&&
     DesktopFrameWindow.FlightLimit(150,60,0,true)==11,"stable WAN RTT is not mistaken for congestion");
 for(int i=0;i<10;i++)stableWan.Add(6000+i,10000);
-Check(stableWan.CanCaptureFor(true,60),"adaptive flight window sustains cadence over WAN");
+Check(stableWan.CanCaptureFor(true,60,6010),"adaptive flight window sustains cadence over WAN");
 stableWan.Add(6010,10000);
-Check(!stableWan.CanCaptureFor(true,60),"adaptive flight window remains bounded");
+Check(!stableWan.CanCaptureFor(true,60,6010),"adaptive flight window remains bounded");
 for(int i=0;i<6;i++)stableWan.Ack(6500+i);
 Check(stableWan.ExcessDelay>=70&&stableWan.CongestionDelay>=200&&DesktopFrameWindow.FlightLimit(150,60,100,true)<11,
     "rising ACK delay tightens the window and signals real congestion");
 Check(DesktopFrameWindow.FlightLimit(1,60,0,true)==4,"LAN keeps a short in-flight window");
+var stalledWan=new DesktopFrameWindow();
+stalledWan.Add(0,1100);
+stalledWan.Ack(18);
+var stalledFrame=stalledWan.Add(1000,1040,paced:true);
+Check(stalledWan.CanCaptureFor(true,15,1400),"paced records are exempt before the frame tail");
+stalledWan.MarkTail(stalledFrame,1400,0);
+Check(stalledWan.CanCaptureFor(true,15,1550)&&!stalledWan.CanCaptureFor(true,15,1581)&&
+    stalledWan.CanCaptureFor(false,15,1581),"response capture waits for a stalled frame before filling its window");
+Check(stalledWan.Ack(5121)==3721&&stalledWan.CanCaptureFor(true,15,5121),"capture resumes as soon as the stalled ACK arrives");
 using(var slot=new LatestDesktopFrame()){
     slot.Publish(new Bitmap(2,2),10);
     slot.Publish(new Bitmap(3,3),20);
@@ -922,9 +939,9 @@ static void WaitForHover(ActionButton button,float expected)
 
 form.Show();
 Application.DoEvents();
-var wordmark=Children(form).OfType<FlowLayoutPanel>().Single(c=>c.Name=="AppWordmark");
+var wordmark=Children(form).OfType<Label>().Single(c=>c.Name=="AppWordmark");
 Check(form.Text=="FlameDesk"&&wordmark.AccessibleName=="FlameDesk"&&
-    string.Concat(wordmark.Controls.OfType<Label>().Select(label=>label.Text))=="FlameDesk",
+    wordmark.Text=="FlameDesk",
     "the window title and wordmark show FlameDesk");
 var initialContent=Children(form).OfType<TableLayoutPanel>().Single(c=>c.Name=="MainContent");
 var initialConnect=Children(form).OfType<Button>().Single(b=>b.Text=="Σύνδεση");
@@ -1025,7 +1042,7 @@ Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rec
     LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
     "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
-const int compactWidth=650,homeHeight=478,wideWidth=950;
+const int compactWidth=650,homeHeight=444,wideWidth=916;
 foreach(int width in new[]{wideWidth,compactWidth,780}){
     form.ClientSize=new Size(width,homeHeight);
     // Reproduce layout invalidations from minimize/restore and a large window.
@@ -1055,6 +1072,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     Check(navigation.Visible&&navigation.Right<=workspace.Parent!.Left&&
         navigation.Controls.OfType<Button>().Select(b=>b.Text).ToHashSet().SetEquals(["Αρχική","Ιστορικό","Σχετικά"]),
         "home navigation is visible in its own rail");
+    Check(navigation.Controls.OfType<ActionButton>().Count(b=>b.Glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)==3,
+        "navigation destinations have matching icons and text");
     Check(controls.OfType<ActionButton>().Single(b=>b.Text=="Αντιγραφή").AccessibleName=="Αντιγραφή του ID μου",
         "copy icon has an accessible name");
     Check(connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="ID υπολογιστή")
@@ -1093,6 +1112,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         statusStrip.ClientRectangle.Contains(connectionStatus.Bounds)&&
         statusStrip.Parent!.ClientRectangle.Contains(statusStrip.Bounds),"connection feedback fits inside the local-device card");
     Check(connect.Width>150,"full width connect button");
+    Check(connect.Top-connectionForm.Controls.OfType<Surface>().Max(c=>c.Bottom)<30,
+        "connection action follows the password field closely");
     Check(connect.Height==connect.MinimumSize.Height&&connect.Height==connect.MaximumSize.Height,"fixed connect button height");
     var updateButton=controls.OfType<Button>().Single(b=>b.Text=="Έλεγχος για ενημερώσεις");
     Check(updateButton.Visible&&updateButton.Bottom<=updateButton.Parent!.ClientSize.Height
@@ -1300,6 +1321,16 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         var pump=Task.Run(()=>DesktopViewerStream.RunAsync(viewer,slot,_=>Task.CompletedTask,(_,_)=>Task.FromResult(false),
             _=>Task.CompletedTask,null,progress=>(Task<bool>)receiveProgress.Invoke(form,[viewer,progress])!));
         host.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(
+            request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",42))).GetAwaiter().GetResult();
+        long deadline=Environment.TickCount64+2000;
+        while(updateButton.Text!="42%"&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
+        var updateStatus=Children(form).OfType<Label>().Single(l=>l.Name=="SessionStatus");
+        Check(updateButton.Text=="42%"&&!updateButton.Enabled&&updateStatus.Text.Contains("42%"),
+            "authenticated download progress appears in the toolbar without enabling another request");
+        var delayedProgress=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",21);
+        Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,delayedProgress])!)&&updateButton.Text=="42%",
+            "out-of-order updates cannot move the percentage backwards");
+        host.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(
             request.UpdateRequestId,RemoteUpdateStage.Restarting,"1.0.125"))).GetAwaiter().GetResult();
         Packet? ready;
         do {
@@ -1308,6 +1339,8 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         }while(ready?.Type=="release");
         Check(ready is {Type:"appUpdateReady"}&&ready.UpdateRequestId==request.UpdateRequestId,
             "viewer acknowledges restart only after recording the pending reconnect");
+        Check(((ActionButton)updateButton).Glyph==ButtonGlyph.Update&&updateStatus.Text.Contains("Επανεκκίνηση"),
+            "restart restores the update icon and advances the status");
         Check(Press(Keys.F11)&&form.FormBorderStyle==FormBorderStyle.None,"enter fullscreen before the planned interruption");
         var oldBounds=form.Bounds;
         formType.GetMethod("End",ports)!.Invoke(form,["Offline",true]);

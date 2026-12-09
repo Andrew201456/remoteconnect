@@ -401,7 +401,7 @@ internal sealed partial class RemoteForm
         if(keepViewer){
             if(!IsReconnectingAfterUpdate)updateReconnect!.Begin();
         }else updateReconnect=null;
-        remoteUpdatePending=0;remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
+        remoteUpdatePending=0;remoteUpdatePercent=null;remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
         sessionNotice=null;sessionNoticeUntil=0;
         if(clipboardNoticeItem!=null)clipboardNoticeItem.Available=false;
         var s = session; session = null; accepted = false; listening=false;

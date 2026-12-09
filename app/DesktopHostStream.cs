@@ -287,7 +287,7 @@ internal static class DesktopHostStream
                 int fps=activeVideo.Adaptive||activeVideo.Profile==1?pacer.TargetFps(videoSpec.Fps,now,flow.CongestionDelay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 bool response=activeVideo.IsAutomatic||activeVideo.Profile==1;
-                if(!flow.CanCaptureFor(response,fps)||!flow.CanPrepare(outgoing is {IsCompleted:false},response)){
+                if(!flow.CanCaptureFor(response,fps,now)||!flow.CanPrepare(outgoing is {IsCompleted:false},response)){
                     long blocked=Stopwatch.GetTimestamp();
                     await captureWait.WaitAsync().ConfigureAwait(false);
                     Interlocked.Add(ref flowWaitTicks,Stopwatch.GetTimestamp()-blocked);
@@ -308,7 +308,9 @@ internal static class DesktopHostStream
                 List<VideoFrame>? frames;
                 DesktopAvailability failedDesktop=DesktopAvailability.Interactive;
                 try{
-                    frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444,interacting,tilesEnabled&&backend!=H264Backend.Windows);
+                    bool refineStillImage=!interacting&&outgoing==null&&flow.Pending==0;
+                    frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444,interacting,
+                        tilesEnabled&&backend!=H264Backend.Windows,refineStillImage);
                     if(video.UsedGdiProbe)Interlocked.Increment(ref gdiProbes);
                 }catch(Exception) when((failedDesktop=probeDesktop())!=DesktopAvailability.Interactive){
                     await ObserveDesktop(failedDesktop,Environment.TickCount64).ConfigureAwait(false);
@@ -356,8 +358,8 @@ internal static class DesktopHostStream
                 if(outgoing!=null)await outgoing.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 DesktopAvailability? interrupted=null;
-                while(!flow.CanCaptureFor(response,fps)){
-                    long blockedAt=Environment.TickCount64;
+                long blockedAt;
+                while(!flow.CanCaptureFor(response,fps,blockedAt=Environment.TickCount64)){
                     bool expired=flow.Expired(blockedAt);
                     if(blockedAt>=nextDesktopProbe||expired){
                         var availability=probeDesktop();

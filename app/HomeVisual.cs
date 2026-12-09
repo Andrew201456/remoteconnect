@@ -77,12 +77,12 @@ internal sealed class HomeNavigation : Panel
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using var ribbon=new GraphicsPath();
         int bottom=ClientSize.Height;
-        ribbon.AddBezier(-8,bottom-34,34,bottom-76,25,bottom-109,84,bottom-158);
-        ribbon.AddBezier(84,bottom-158,47,bottom-98,90,bottom-61,18,bottom+1);
-        ribbon.AddLine(18,bottom+1,-8,bottom+1);
+        ribbon.AddBezier(-8,bottom-29,46,bottom-47,19,bottom-89,95,bottom-138);
+        ribbon.AddBezier(95,bottom-138,65,bottom-96,86,bottom-50,29,bottom+1);
+        ribbon.AddLine(29,bottom+1,-8,bottom+1);
         ribbon.CloseFigure();
         using var violet=new LinearGradientBrush(ClientRectangle,
-            Color.FromArgb(21,23,35),Color.FromArgb(107,38,196),90f);
+            Color.FromArgb(22,24,37),Color.FromArgb(70,36,128),90f);
         g.FillPath(violet,ribbon);
         using var divider=new Pen(Color.FromArgb(41,43,59));
         g.DrawLine(divider,Width-1,0,Width-1,bottom);

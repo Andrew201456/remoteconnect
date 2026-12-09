@@ -1,6 +1,6 @@
 internal enum RemoteUpdateStage { Checking=1, Downloading, Current, Restarting, Unavailable, Failed }
 
-internal sealed record RemoteUpdateProgress(int RequestId,RemoteUpdateStage Stage,string? Version=null)
+internal sealed record RemoteUpdateProgress(int RequestId,RemoteUpdateStage Stage,string? Version=null,int? Percent=null)
 {
     internal static Version? ParseVersion(string? value) =>
         value is {Length:>=5 and <=20}&&System.Version.TryParse(value,out var version)&&
@@ -43,6 +43,7 @@ internal sealed partial class RemoteForm
     ViewerUpdateReconnect? updateReconnect;
     object? viewerJoin;
     int updateRequestId,remoteUpdatePending;
+    int? remoteUpdatePercent;
     string? remoteUpdateNotice;
     long remoteUpdateNoticeUntil;
 
@@ -53,6 +54,15 @@ internal sealed partial class RemoteForm
         bool supported=CanControl&&session?.RemoteUpdates==true;
         remoteUpdateButton.Enabled=supported&&remoteUpdatePending==0;
         string description=CanControl&&!supported?$"Χρειάζεται νεότερο {Program.AppName} στο άλλο PC.":RemoteUpdateDescription;
+        if(remoteUpdatePercent is int percent&&remoteUpdatePending!=0){
+            remoteUpdateButton.Glyph=ButtonGlyph.None;
+            remoteUpdateButton.Text=$"{percent}%";
+            description=$"Λήψη ενημέρωσης στο άλλο PC · {percent}%";
+        }else{
+            remoteUpdateButton.Glyph=ButtonGlyph.Update;
+            remoteUpdateButton.Text="↻";
+        }
+        remoteUpdateButton.AccessibleDescription=description;
         monitorTips.SetToolTip(remoteUpdateButton,RemoteUpdateLabel+"\r\n"+description);
     }
 
@@ -94,8 +104,8 @@ internal sealed partial class RemoteForm
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(active.Token);
         cancel.CancelAfter(TimeSpan.FromMinutes(6));
         bool Allowed()=>session==active&&accepted&&!closing&&!paused&&!active.Token.IsCancellationRequested&&current();
-        async Task<bool> Send(RemoteUpdateStage stage,string? version=null)=>
-            await SendRemoteUpdateProgressAsync(active,request.Id,stage,version);
+        Task<bool> Send(RemoteUpdateStage stage,string? version=null,int? percent=null)=>
+            SendRemoteUpdateProgressAsync(active,request.Id,stage,version,percent);
         try{
             if(!Allowed()){await Send(RemoteUpdateStage.Unavailable);return;}
             if(!await Send(RemoteUpdateStage.Checking))return;
@@ -104,13 +114,19 @@ internal sealed partial class RemoteForm
             var release=await Updater.CheckAsync(check.Token);
             if(release==null){await Send(RemoteUpdateStage.Current);return;}
             string version=release.Version.ToString(3);
-            if(!await Send(RemoteUpdateStage.Downloading,version))return;
+            if(!await Send(RemoteUpdateStage.Downloading,version,0))return;
+            long lastProgress=Environment.TickCount64;
             bool restart=await Updater.InstallAsync(release,_=>{},cancel.Token,UpdateStartup.Tray,async ()=>{
                 if(!Allowed())return false;
                 request.WaitingForViewer=true;
                 if(!await Send(RemoteUpdateStage.Restarting,version))return false;
                 await request.Receipt.Task.WaitAsync(TimeSpan.FromSeconds(8),cancel.Token);
                 return Allowed();
+            },async percent=>{
+                if(percent<100&&Environment.TickCount64-lastProgress<250)return;
+                if(!await Send(RemoteUpdateStage.Downloading,version,percent))
+                    throw new IOException("Unable to send remote update progress.");
+                lastProgress=Environment.TickCount64;
             });
             if(!restart){await Send(RemoteUpdateStage.Unavailable);return;}
             await CloseForUpdateAsync();
@@ -123,10 +139,10 @@ internal sealed partial class RemoteForm
         }
     }
 
-    static async Task<bool> SendRemoteUpdateProgressAsync(Session active,int id,RemoteUpdateStage stage,string? version=null)
+    static async Task<bool> SendRemoteUpdateProgressAsync(Session active,int id,RemoteUpdateStage stage,string? version=null,int? percent=null)
     {
         try{
-            await active.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(id,stage,version)))
+            await active.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(id,stage,version,percent)))
                 .WaitAsync(TimeSpan.FromSeconds(8),active.Token).ConfigureAwait(false);
             return true;
         }catch(Exception){return false;}
@@ -149,11 +165,16 @@ internal sealed partial class RemoteForm
                 ShowRemoteUpdateNotice("Έλεγχος έκδοσης στο άλλο PC…");
                 break;
             case RemoteUpdateStage.Downloading when version!=null:
-                ShowRemoteUpdateNotice($"Λήψη v{version} στο άλλο PC…");
+                if(progress.Percent is >=0 and <=100 && progress.Percent>= (remoteUpdatePercent??0))
+                    remoteUpdatePercent=progress.Percent;
+                ShowRemoteUpdateNotice(remoteUpdatePercent is int percent?$"Λήψη v{version} · {percent}%":$"Λήψη v{version} στο άλλο PC…");
+                RefreshRemoteUpdateButton();
                 break;
             case RemoteUpdateStage.Restarting when version!=null&&active.PeerKey is {Length:>0} key&&updateReconnect==null:
                 updateReconnect=new ViewerUpdateReconnect(active,key,version,requestedMonitor);
+                remoteUpdatePercent=null;
                 ShowRemoteUpdateNotice($"Επανεκκίνηση του {Program.AppName} στο άλλο PC για v{version}…");
+                RefreshRemoteUpdateButton();
                 return true;
             case RemoteUpdateStage.Current:
                 FinishRemoteUpdate("Το άλλο PC έχει την τελευταία έκδοση.");
@@ -171,6 +192,7 @@ internal sealed partial class RemoteForm
     void FinishRemoteUpdate(string message)
     {
         remoteUpdatePending=0;
+        remoteUpdatePercent=null;
         updateReconnect=null;
         ShowRemoteUpdateNotice(message,finished:true);
         RefreshRemoteUpdateButton();

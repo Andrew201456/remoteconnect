@@ -238,22 +238,24 @@ internal sealed class MfDesktopCapture:IDisposable
     Avc444Encoder? avc;
     Size size;
     VideoSpec spec;
-    int epoch=-1,generation,w,h,missing;
+    int epoch=-1,generation,w,h,missing,refinementTile;
     bool use444;
     H264Backend encoderBackend;
     byte[]? current,previous,nv12,output;
-    long timestamp,lastEncode,nextBitrateUpdate,lastDxgiFrame,lastGdiProbe,lastFullEncode;
+    long timestamp,lastEncode,nextBitrateUpdate,lastDxgiFrame,lastGdiProbe;
     readonly EncoderRateStabilizer rateStabilizer=new();
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
     internal bool WaitingForDesktopFrame {get;private set;}
     internal bool UsedGdiProbe {get;private set;}
+    bool HasTileBaseline=>produced&&missing==0&&avc?.LastOutputMatchesInput==true;
 
     internal static bool BitrateRestartNeeded(int current,int next)=>current<=0||Math.Abs((long)next-current)*100>=current*25L;
 
     internal static bool ShouldProbeGdi(bool active,long now,long lastDxgi,long lastProbe)=>active&&now-lastDxgi>=50&&now-lastProbe>=33;
 
-    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444,bool interactive=false,bool allowTiles=false)
+    internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444,
+        bool interactive=false,bool allowTiles=false,bool refineStillImage=false)
     {
         WaitingForDesktopFrame=UsedGdiProbe=false;
         long started=Stopwatch.GetTimestamp();
@@ -288,7 +290,7 @@ internal sealed class MfDesktopCapture:IDisposable
             // Verify the composited desktop during interaction if DXGI has not
             // provided a fresh image. Keep the normal zero-copy-to-idle behavior otherwise.
             if(dxgi.IsActive&&produced&&missing==0){
-                if(!ShouldProbeGdi(interactive,now,lastDxgiFrame,lastGdiProbe)){WaitingForDesktopFrame=true;return null;}
+                if(!ShouldProbeGdi(interactive,now,lastDxgiFrame,lastGdiProbe))return StillFrame(allowTiles&&refineStillImage,now,started);
                 UsedGdiProbe=true;
             }
             lastGdiProbe=now;
@@ -305,13 +307,11 @@ internal sealed class MfDesktopCapture:IDisposable
             canUpdateBitrate=avc!=null?avc.SetBitrate(requested.Bitrate):encoder!.TrySetBitrate(requested.Bitrate);
             if(canUpdateBitrate)spec=spec with {Bitrate=requested.Bitrate};
         }
-        if(produced&&missing==0&&now-lastEncode<1000&&current!.AsSpan().SequenceEqual(previous)){
-            WaitingForDesktopFrame=true;return null;
-        }
-        // Small RGB changes bypass full-frame H.264. Only use a known immediate
-        // encoder output as baseline; periodically refresh through normal video.
-        if(allowTiles&&produced&&missing==0&&avc?.LastOutputMatchesInput==true&&
-            lastFullEncode!=0&&now-lastFullEncode<1500){
+        bool hasTileBaseline=allowTiles&&HasTileBaseline;
+        if(produced&&missing==0&&(hasTileBaseline||now-lastEncode<1000)&&current!.AsSpan().SequenceEqual(previous))
+            return StillFrame(hasTileBaseline&&refineStillImage,now,started);
+        // Absolute RGB patches preserve detail between H.264 frames.
+        if(hasTileBaseline){
             long patchStarted=Stopwatch.GetTimestamp();
             var patch=DirtyTileWire.TryPack(current!,previous!,size,generation);
             // Older viewers only accept tile patches in a single record.
@@ -362,13 +362,27 @@ internal sealed class MfDesktopCapture:IDisposable
             if(++missing>=12)throw new IOException("H264 encoder produced no output.");
             return null;
         }
-        missing=0;produced=true;lastFullEncode=now;
+        missing=0;produced=true;refinementTile=0;
         Timing=new CaptureTiming(usedDxgi?"dxgi-readback":"gdi-dib",
             Stopwatch.GetElapsedTime(started,copyStarted).TotalMilliseconds,
             Stopwatch.GetElapsedTime(copyStarted,copied).TotalMilliseconds,
             Stopwatch.GetElapsedTime(copied,encodeStarted).TotalMilliseconds,
             Stopwatch.GetElapsedTime(encodeStarted).TotalMilliseconds);
         return [new VideoFrame(bytes,size,generation)];
+    }
+
+    List<VideoFrame>? StillFrame(bool refine,long now,long started)
+    {
+        if(refine&&HasTileBaseline&&now-lastEncode>=250){
+            long prepare=Stopwatch.GetTimestamp();
+            if(DirtyTileWire.Refine(previous!,size,generation,ref refinementTile) is { } patch){
+                Timing=new CaptureTiming("still-tiles",0,Stopwatch.GetElapsedTime(started,prepare).TotalMilliseconds,
+                    Stopwatch.GetElapsedTime(prepare).TotalMilliseconds,0);
+                return [new VideoFrame(patch,size,generation,true)];
+            }
+        }
+        WaitingForDesktopFrame=true;
+        return null;
     }
 
     internal void Reset()
@@ -384,9 +398,9 @@ internal sealed class MfDesktopCapture:IDisposable
         capture?.Dispose();capture=null;
         current=previous=nv12=output=null;
         produced=canUpdateBitrate=false;
-        timestamp=lastEncode=nextBitrateUpdate=lastDxgiFrame=lastGdiProbe=lastFullEncode=0;
+        timestamp=lastEncode=nextBitrateUpdate=lastDxgiFrame=lastGdiProbe=0;
         rateStabilizer.Reset();
-        missing=0;
+        missing=refinementTile=0;
     }
     public void Dispose()=>Reset();
 }

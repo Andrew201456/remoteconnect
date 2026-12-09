@@ -31,7 +31,10 @@ internal sealed class DesktopFrameWindow
     internal bool CanCapture {get{lock(gate)return WindowAllows(queue.Count,bytes,delay);}}
     internal static bool WindowAllows(int count,int bytes,long delay)=>bytes<420000&&
         (bytes<96000?count<6:count<4&&(delay<220||count<2));
-    internal bool CanCaptureFor(bool response,int fps=30){lock(gate){
+    internal bool CanCaptureFor(bool response,int fps,long now){lock(gate){
+        // Stop feeding an already stalled receiver before the count limit fills.
+        // Timing begins at the last record so intentional pacing does not trip this.
+        if(response&&AckAgeUnderLock(now)>Math.Max(180,baseDelay+120))return false;
         long excess=Math.Max(0,delay-baseDelay);
         int limit=FlightLimit(baseDelay,fps,excess,response);
         int budget=response&&excess>=70?180000:MaxBytes;
@@ -88,7 +91,9 @@ internal sealed class DesktopFrameWindow
 
     internal long AckAge(long now)
     {
-        lock(gate)return !desktopPaused&&now>=ackGraceUntil&&queue.TryPeek(out var oldest)&&oldest.TailAt is long tail
-            ?Math.Max(0,now-tail):0;
+        lock(gate)return AckAgeUnderLock(now);
     }
+
+    long AckAgeUnderLock(long now)=>!desktopPaused&&now>=ackGraceUntil&&queue.TryPeek(out var oldest)&&oldest.TailAt is long tail
+        ?Math.Max(0,now-tail):0;
 }

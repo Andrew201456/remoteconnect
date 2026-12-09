@@ -10,7 +10,7 @@ internal sealed partial class RemoteForm : Form
     const string UpdateLabel="Έλεγχος για ενημερώσεις";
     readonly ActionButton update=new(){Text=UpdateLabel,AutoSize=true,Quiet=true,ForeColor=Theme.Text};
     readonly TableLayoutPanel updates=new(){
-        Name="UpdateFooter",Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty,Padding=new Padding(24,0,24,12),
+        Name="UpdateFooter",Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty,Padding=new Padding(16,0,16,10),
         ColumnCount=3,RowCount=3
     };
     readonly Label updateProgress=new(){
@@ -18,7 +18,7 @@ internal sealed partial class RemoteForm : Form
         ForeColor=Theme.Text,Margin=new Padding(9,0,0,6),UseMnemonic=false
     };
     readonly System.Windows.Forms.Timer updateResultTimer=new(){Interval=5000};
-    static readonly Padding HomeInsets=new(14,14,14,12);
+    static readonly Padding HomeInsets=new(18,18,18,12);
     CancellationTokenSource? updateCancel,startupCodecCancel;
     bool closeAfterCancel;
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
@@ -130,7 +130,7 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        ClientSize=new Size(950,520);MinimumSize=SizeFromClientSize(new Size(650,478));
+        ClientSize=new Size(916,444);MinimumSize=SizeFromClientSize(new Size(650,444));
         homeRoot=BuildHomeView();
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
         sessionRoot=BuildSessionView();
