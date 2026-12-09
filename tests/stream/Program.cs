@@ -1042,7 +1042,7 @@ Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rec
     LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
     "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
-const int compactWidth=650,homeHeight=444,wideWidth=916;
+const int compactWidth=650,homeHeight=478,wideWidth=916;
 foreach(int width in new[]{wideWidth,compactWidth,780}){
     form.ClientSize=new Size(width,homeHeight);
     // Reproduce layout invalidations from minimize/restore and a large window.
@@ -1145,7 +1145,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     }
     if(width==compactWidth){
         var connectionBounds=new Rectangle(content.PointToClient(connectionForm.PointToScreen(Point.Empty)),connectionForm.Size);
-        Check(content.ClientRectangle.Contains(connectionBounds),"compact connection card remains fully visible during an update");
+        var connectBounds=new Rectangle(content.PointToClient(connect.PointToScreen(Point.Empty)),connect.Size);
+        Check(content.ClientRectangle.Contains(connectionBounds)&&connectionBounds.Contains(connectBounds),
+            $"compact connection card and button stay visible during an update ({connectionBounds}, {content.ClientRectangle})");
         Check(devicePanel.ClientRectangle.Contains(statusStrip.Bounds)&&statusStrip.ClientRectangle.Contains(connectionStatus.Bounds),
             "connection feedback stays visible while download progress is shown");
         if(captureUi){

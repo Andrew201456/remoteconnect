@@ -130,7 +130,7 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        ClientSize=new Size(916,444);MinimumSize=SizeFromClientSize(new Size(650,444));
+        ClientSize=new Size(916,478);MinimumSize=SizeFromClientSize(new Size(650,478));
         homeRoot=BuildHomeView();
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
         sessionRoot=BuildSessionView();

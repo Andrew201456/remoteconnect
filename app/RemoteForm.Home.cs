@@ -152,12 +152,13 @@ internal sealed partial class RemoteForm
     TableLayoutPanel CreateHomeWorkspace()
     {
         var workspace=new TableLayoutPanel{
-            Name="HomeWorkspace",Dock=DockStyle.Top,ColumnCount=2,RowCount=1,Margin=Padding.Empty,
-            AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=HomeBackground
+            Name="HomeWorkspace",Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Margin=Padding.Empty,
+            BackColor=HomeBackground
         };
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,49));
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,51));
         workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        workspace.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         var connection=CreateConnectionPanel();
         var device=CreateDevicePanel();
         connection.Dock=DockStyle.Fill;
