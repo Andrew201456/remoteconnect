@@ -21,7 +21,7 @@ internal sealed partial class RemoteForm
             return false;
         }
         if (!active.ClipboardImages) {
-            ShowClipboardImageMessage("Η επικόλληση εικόνων χρειάζεται ενημερωμένο FlameSupport και στα δύο PC.");
+            ShowSessionNotice("Η επικόλληση εικόνων χρειάζεται ενημερωμένο FlameSupport και στα δύο PC.");
             return true;
         }
         if (!TryDesktopInputEpoch(out int desktopEpoch) ||
@@ -34,7 +34,7 @@ internal sealed partial class RemoteForm
             image = null;
         }
         if (image == null) {
-            ShowClipboardImageMessage("Η εικόνα δεν διαβάστηκε από το πρόχειρο. Δοκίμασε ξανά.");
+            ShowSessionNotice("Η εικόνα δεν διαβάστηκε από το πρόχειρο. Δοκίμασε ξανά.");
             return true;
         }
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(active.Token);
@@ -52,15 +52,15 @@ internal sealed partial class RemoteForm
                 var png = await Task.Run(() => ClipboardImageCodec.Encode(image), cancellation.Token);
                 if (!await active.SendClipboardImageAsync(png, desktopEpoch, monitorEpoch, cancellation.Token) &&
                     session == active && !cancellation.IsCancellationRequested)
-                    ShowClipboardImageMessage("Η εικόνα δεν επικολλήθηκε στο άλλο PC. Δοκίμασε ξανά.");
+                    ShowSessionNotice("Η εικόνα δεν επικολλήθηκε στο άλλο PC. Δοκίμασε ξανά.");
             } catch (OperationCanceledException) when (cancellation.IsCancellationRequested) {
                 // A focus, session or monitor change cancels a transfer that has not been sent yet.
             } catch (InvalidDataException) {
                 if (session == active && !cancellation.IsCancellationRequested)
-                    ShowClipboardImageMessage("Η εικόνα είναι πολύ μεγάλη για επικόλληση.");
+                    ShowSessionNotice("Η εικόνα είναι πολύ μεγάλη για επικόλληση.");
             } catch (Exception) {
                 if (session == active && !cancellation.IsCancellationRequested)
-                    ShowClipboardImageMessage("Η εικόνα δεν μεταφέρθηκε. Δοκίμασε ξανά.");
+                    ShowSessionNotice("Η εικόνα δεν μεταφέρθηκε. Δοκίμασε ξανά.");
             } finally {
                 if (ReferenceEquals(clipboardImagePaste, cancellation))
                     clipboardImagePaste = null;
@@ -74,12 +74,6 @@ internal sealed partial class RemoteForm
         var pending = clipboardImagePaste;
         clipboardImagePaste = null;
         pending?.Cancel();
-    }
-
-    void ShowClipboardImageMessage(string message)
-    {
-        if (CanControl && screen.IsHandleCreated && screen.Visible)
-            monitorTips.Show(message, screen, new Point(14, 14), 3500);
     }
 
     Task<bool> ReceiveClipboardImageAsync(Session active, Bitmap image, Func<bool> current) =>

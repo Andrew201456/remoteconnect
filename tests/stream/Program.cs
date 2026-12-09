@@ -96,7 +96,7 @@ Task.Run(async ()=>{
     using var client=new System.Net.Sockets.TcpClient();
     await client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint,deadline.Token);
     using var receiver=await pending;
-    using var host=new Session("protected-desktop-test",true){Authenticated=true,DesktopStatus=true};
+    using var host=new Session("protected-desktop-test",true){Authenticated=true,DesktopStatus=true,RemoteUpdates=true};
     using var viewer=new Session("protected-desktop-test",false){Authenticated=true,DesktopStatus=true};
     const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
     typeof(Session).GetField("directClient",ports)!.SetValue(host,client);
@@ -104,15 +104,25 @@ Task.Run(async ()=>{
     var key=System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
     typeof(Session).GetField("sendKey",ports)!.SetValue(host,key);
     typeof(Session).GetField("receiveKey",ports)!.SetValue(viewer,(byte[])key.Clone());
+    var returnKey=System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+    typeof(Session).GetField("sendKey",ports)!.SetValue(viewer,returnKey);
+    typeof(Session).GetField("receiveKey",ports)!.SetValue(host,(byte[])returnKey.Clone());
+    var updateAllowed=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
     int failProbe=0;
     var error=new IOException("Simulated desktop capture failure.");
     var run=DesktopHostStream.RunAsync(host,[new Rectangle(0,0,640,480)],0,
         (_,_)=>throw new Exception("Protected desktop accepted input."),
         _=>Task.CompletedTask,(_,_)=>Task.FromResult(false),(_,_)=>Task.FromResult(false),_=>Task.CompletedTask,
-        ()=>Volatile.Read(ref failProbe)==0?DesktopAvailability.Protected:throw error);
+        ()=>Volatile.Read(ref failProbe)==0?DesktopAvailability.Protected:throw error,
+        (packet,current)=>{
+            if(packet.Type=="appUpdateRequest"&&packet.UpdateRequestId==1)updateAllowed.TrySetResult(current());
+            return Task.CompletedTask;
+        });
     var received=await viewer.ReceiveAsync(deadline.Token);
     Check(viewer.Open(received!.Value.Data) is {Type:"desktopState",DesktopState:{Available:false,Epoch:1}}&&
         !run.IsCompleted,"host announces protected desktop and keeps the direct session open");
+    await viewer.SendAsync(new Packet("appUpdateRequest",DesktopEpoch:1,UpdateRequestId:1));
+    Check(!await updateAllowed.Task.WaitAsync(deadline.Token),"protected desktop blocks remote application update");
     Volatile.Write(ref failProbe,1);
     try {
         await run.WaitAsync(deadline.Token);
@@ -941,9 +951,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     Check(inputs.Count(b=>b.ReadOnly)==1&&inputs.Count(b=>b.UseSystemPasswordChar)==1,
         "read-only device ID and masked password");
     var connectionForm=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="ConnectionForm");
-    var relayToggle=controls.OfType<CheckBox>().Single(c=>c.Name=="RelayOnly");
-    Check(relayToggle.Visible&&!relayToggle.Checked&&connectionForm.ClientRectangle.Contains(relayToggle.Bounds),
-        "the optional relay route is reachable at window sizes and defaults to automatic transport");
+    Check(!controls.OfType<CheckBox>().Any(c=>c.Name=="RelayOnly"),"the relay override is hidden from the connection form");
     var devicePanel=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="DevicePanel");
     var workspace=(TableLayoutPanel)connectionForm.Parent!;
     var connectCell=workspace.GetCellPosition(connectionForm);
@@ -964,6 +972,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
     var settingsButton=controls.OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
     var systemButton=controls.OfType<Button>().Single(b=>b.Name=="SessionSystemActions");
+    var remoteUpdate=controls.OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
     var disconnectButton=controls.OfType<Button>().Single(b=>b.Name=="SessionDisconnect");
     var fullscreenButton=controls.OfType<Button>().Single(b=>b.Name=="SessionFullscreen");
     var toolbarMonitors=controls.OfType<MonitorPicker>().Single(c=>c.Name=="SessionMonitors");
@@ -1078,7 +1087,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             viewport.Height>form.ClientSize.Height*0.8,
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         var details=(TableLayoutPanel)sessionPeer.Parent!;
-        var toolbarControls=new Control[]{details,toolbarMonitors,fullscreenButton,settingsButton,systemButton,disconnectButton};
+        var toolbarControls=new Control[]{details,toolbarMonitors,fullscreenButton,settingsButton,systemButton,remoteUpdate,disconnectButton};
         var visibleMonitors=toolbarMonitors.Controls.OfType<ActionButton>().Where(b=>b.Visible).ToArray();
         Check(visibleMonitors.Select(b=>b.Text).SequenceEqual(["A","B"])&&
             visibleMonitors.All(b=>b.TabStop&&b.Glyph==ButtonGlyph.Monitor&&toolbarMonitors.ClientRectangle.Contains(b.Bounds))&&
@@ -1086,6 +1095,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             toolbarControls.All(c=>c.Visible&&c.Width>0&&sessionToolbar.ClientRectangle.Contains(c.Bounds))&&
             toolbarControls.Zip(toolbarControls.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
             "peer, status and all toolbar actions fit in a single row even at minimum width");
+        Check(remoteUpdate.AccessibleName=="Ενημέρωση απομακρυσμένου υπολογιστή"&&
+            remoteUpdate.Text==(width==wideWidth?"Ενημέρωση απομακρυσμένου υπολογιστή":"Ενημέρωση"),
+            "remote updater is labeled and fits the session toolbar at both widths");
         Check(sessionStatus.Width>=TextRenderer.MeasureText(sessionStatus.Text,sessionStatus.Font,Size.Empty,TextFormatFlags.SingleLine).Width&&
             sessionPeer.Width-sessionPeer.Padding.Left>=TextRenderer.MeasureText(sessionPeer.Text,sessionPeer.Font,Size.Empty,TextFormatFlags.SingleLine).Width,
             "the full peer ID and frame status are readable beside the actions");
@@ -1113,7 +1125,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
 
 }
 // Exercise the actual toolbar, fullscreen key handler and monitor records over loopback.
-using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(7)))
+using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12)))
 using(var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0))
 using(var viewer=new Session("fullscreen-shortcut-test",false){Authenticated=true,MultiMonitor=true})
 using(var host=new Session("fullscreen-shortcut-test",true)){
@@ -1124,9 +1136,13 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
     client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint,timeout.Token).GetAwaiter().GetResult();
     using var receiver=pending.GetAwaiter().GetResult();
     typeof(Session).GetField("directClient",ports)!.SetValue(viewer,client);
+    typeof(Session).GetField("directClient",ports)!.SetValue(host,receiver);
     var key=System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
     typeof(Session).GetField("sendKey",ports)!.SetValue(viewer,key);
     typeof(Session).GetField("receiveKey",ports)!.SetValue(host,(byte[])key.Clone());
+    var returnKey=System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+    typeof(Session).GetField("sendKey",ports)!.SetValue(host,returnKey);
+    typeof(Session).GetField("receiveKey",ports)!.SetValue(viewer,(byte[])returnKey.Clone());
     var formType=typeof(RemoteForm);
     formType.GetField("session",ports)!.SetValue(form,viewer);
     formType.GetField("accepted",ports)!.SetValue(form,true);
@@ -1138,6 +1154,14 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
     Packet ReadMonitor(){
         var record=DirectLanTransport.ReadRecordAsync(receiver.GetStream(),timeout.Token).GetAwaiter().GetResult();
         return host.Open(record!);
+    }
+    T Pump<T>(Task<T> task){
+        while(!task.IsCompleted){
+            timeout.Token.ThrowIfCancellationRequested();
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+        return task.GetAwaiter().GetResult();
     }
     try{
         var a=picker.Controls.OfType<ActionButton>().Single(b=>b.Text=="A");
@@ -1156,9 +1180,69 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:0,MonitorEpoch:5},
             "F10 wraps to A after the last monitor");
         Check(form.FormBorderStyle==FormBorderStyle.None,"F10 leaves fullscreen active");
+
+        Check(Press(Keys.F11),"leave fullscreen to use the update toolbar");
+        var updateButton=Children(form).OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
+        formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
+        Check(!updateButton.Enabled,"the toolbar does not send an update request to an older peer");
+        var slot=new LatestDesktopFrame();
+        slot.SetDesktop(new DesktopControlState(1,true));
+        formType.GetField("latestDesktop",ports)!.SetValue(form,slot);
+        formType.GetField("presentedDesktopEpoch",ports)!.SetValue(form,1);
+        viewer.PeerKey="test-pinned-key";
+        viewer.RemoteUpdates=viewer.DesktopStatus=true;
+        formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
+        updateButton.PerformClick();
+        Packet request;
+        do{request=ReadMonitor();}while(request.Type=="release");
+        Check(request is {Type:"appUpdateRequest",DesktopEpoch:1,UpdateRequestId:>0}&&!updateButton.Enabled,
+            "toolbar sends one authenticated update request against the current desktop");
+        var receiveProgress=formType.GetMethod("ReceiveRemoteUpdateAsync",ports)!;
+        var unrelated=new RemoteUpdateProgress(request.UpdateRequestId+1,RemoteUpdateStage.Restarting,"1.0.125");
+        Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,unrelated])!),"unrelated restart notice cannot trigger reconnection");
+        var pump=Task.Run(()=>DesktopViewerStream.RunAsync(viewer,slot,_=>Task.CompletedTask,(_,_)=>Task.FromResult(false),
+            _=>Task.CompletedTask,null,progress=>(Task<bool>)receiveProgress.Invoke(form,[viewer,progress])!));
+        host.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(
+            request.UpdateRequestId,RemoteUpdateStage.Restarting,"1.0.125"))).GetAwaiter().GetResult();
+        Packet? ready;
+        do {
+            var reply=Pump(host.ReceiveAsync(timeout.Token));
+            ready=reply.HasValue?host.Open(reply.Value.Data):null;
+        }while(ready?.Type=="release");
+        Check(ready is {Type:"appUpdateReady"}&&ready.UpdateRequestId==request.UpdateRequestId,
+            "viewer acknowledges restart only after recording the pending reconnect");
+        Check(Press(Keys.F11)&&form.FormBorderStyle==FormBorderStyle.None,"enter fullscreen before the planned interruption");
+        var oldBounds=form.Bounds;
+        formType.GetMethod("End",ports)!.Invoke(form,["Offline",true]);
+        Check(form.Bounds==oldBounds&&form.FormBorderStyle==FormBorderStyle.None&&
+            formType.GetProperty("IsReconnectingAfterUpdate",ports)!.GetValue(form) is true,
+            "a planned interruption keeps the same viewer and fullscreen bounds");
+        Check(Press(Keys.Escape)&&formType.GetProperty("IsReconnectingAfterUpdate",ports)!.GetValue(form) is false,
+            "Escape cancels an automatic reconnect without forwarding input to the host");
+        try{pump.WaitAsync(timeout.Token).GetAwaiter().GetResult();}
+        catch(OperationCanceledException)when(viewer.Token.IsCancellationRequested){}
     }finally{
-        formType.GetMethod("End",ports)!.Invoke(form,["Offline"]);
+        formType.GetMethod("End",ports)!.Invoke(form,["Offline",false]);
     }
+}
+using(var noticeOwner=new RemoteForm(startServices:false))
+using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="123456789"}){
+    const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+    noticeOwner.Show();
+    Application.DoEvents();
+    var formType=typeof(RemoteForm);
+    formType.GetField("session",ports)!.SetValue(noticeOwner,incoming);
+    formType.GetField("accepted",ports)!.SetValue(noticeOwner,true);
+    formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
+    var notice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
+    Check(!notice.Visible,"incoming connection keeps the access notice closed");
+    var audio=(Task)formType.GetMethod("SetAudioNoticeAsync",ports)!.Invoke(noticeOwner,[incoming,true])!;
+    long deadline=Environment.TickCount64+2500;
+    while(!audio.IsCompleted&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(10);}
+    Check(audio.IsCompletedSuccessfully&&!notice.Visible,"audio status changes without opening a window");
+    formType.GetMethod("RestoreAccessNotice",ports)!.Invoke(noticeOwner,null);
+    Check(notice.Visible,"the access notice can be opened from its tray command");
+    formType.GetMethod("End",ports)!.Invoke(noticeOwner,["Offline",false]);
 }
 // Close through the new explicit Exit action rather than hiding to the tray.
 using(var exitForm=new RemoteForm(startServices:false)){

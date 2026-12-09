@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 
+internal enum UpdateStartup { Show, Tray, Paused }
+
 internal static class Updater
 {
     const string Repo="Andrew201456/remoteconnect";
@@ -50,7 +52,7 @@ internal static class Updater
 
     static Process Launch(string path,params string[] args)
     {
-        var info=new ProcessStartInfo(path){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(path)!};
+        var info=new ProcessStartInfo(path){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(path)!};
         foreach(var arg in args)info.ArgumentList.Add(arg);
         return Process.Start(info)??throw new IOException("Αποτυχία εκκίνησης.");
     }
@@ -66,7 +68,8 @@ internal static class Updater
         return Parse(json,Current);
     }
 
-    public static async Task<bool> InstallAsync(Release release,Action<string> report,CancellationToken token)
+    public static async Task<bool> InstallAsync(Release release,Action<string> report,CancellationToken token,
+        UpdateStartup startup=UpdateStartup.Show,Func<Task<bool>>? beforeApply=null)
     {
         token.ThrowIfCancellationRequested();
         string target=Environment.ProcessPath!;
@@ -96,7 +99,9 @@ internal static class Updater
             if(!IsRemoteConnect(info)||new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart)!=release.Version)
                 throw new InvalidDataException("Το αρχείο δεν αντιστοιχεί στην έκδοση.");
             token.ThrowIfCancellationRequested();
-            Launch(stage,"--apply-update",Environment.ProcessId.ToString(),release.Hash).Dispose();
+            if(beforeApply!=null&&!await beforeApply())return false;
+            token.ThrowIfCancellationRequested();
+            LaunchForUpdate(stage,"--apply-update",release.Hash,startup);
             started=true;
             return true;
         }finally{if(created&&!started)TryDelete(stage);}
@@ -147,21 +152,39 @@ internal static class Updater
         catch(Exception ex){StreamTrace.Write("update backup preserved: "+ex.GetType().Name);}
     }
     // Notify Explorer that the executable icon has changed; shortcuts retain their target.
-    static void RefreshIcon(string path){try{SHChangeNotify(0x00002000,0x0005,path,IntPtr.Zero);SHChangeNotify(0x08000000,0, null,IntPtr.Zero);}catch{}}
+    static void RefreshIcon(string path){try{SHChangeNotify(0x00002000,0x0005,path,IntPtr.Zero);}catch{}}
     [System.Runtime.InteropServices.DllImport("shell32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
     static extern void SHChangeNotify(uint eventId,uint flags,string? item,IntPtr other);
-    public static bool Handle(string[] args)
+    static void LaunchForUpdate(string path,string command,string argument,UpdateStartup startup)
     {
+        string pid=Environment.ProcessId.ToString();
+        using var launch=startup==UpdateStartup.Show?Launch(path,command,pid,argument):
+            Launch(path,command,pid,argument,startup==UpdateStartup.Tray?"tray":"paused");
+    }
+
+    static UpdateStartup ParseStartup(string[] args)=>args.Length==3?UpdateStartup.Show:args[3] switch {
+        "tray"=>UpdateStartup.Tray,
+        "paused"=>UpdateStartup.Paused,
+        _=>throw new InvalidDataException("Μη έγκυρη εκκίνηση ενημέρωσης.")
+    };
+
+    public static bool Handle(string[] args,out UpdateStartup? updated)
+    {
+        updated=null;
         string self=Environment.ProcessPath!;
-        if(args.Length==3&&args[0]=="--apply-update"){
+        if(args.Length is 3 or 4&&args[0]=="--apply-update"){
+            var startup=ParseStartup(args);
             int split=self.LastIndexOf(".rc-",StringComparison.Ordinal);
-            if(split<0||!self.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||
-                !Guid.TryParseExact(self[(split+4)..^4],"N",out var id))throw new InvalidDataException();
-            string target=self[..split];
-            if(!target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||!IsRemoteConnect(FileVersionInfo.GetVersionInfo(target)))
-                throw new InvalidDataException();
+            string? target=null;
+            bool parentExited=false;
             try{
+                if(split<0||!self.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||
+                    !Guid.TryParseExact(self[(split+4)..^4],"N",out var id))throw new InvalidDataException();
+                target=self[..split];
+                if(!target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||!IsRemoteConnect(FileVersionInfo.GetVersionInfo(target)))
+                    throw new InvalidDataException();
                 WaitForExit(int.Parse(args[1]));
+                parentExited=true;
                 // Serialize replacement with interactive startup. Do not hold
                 // the mutex when launching the new app.
                 using var mutex=new Mutex(false,@"Local\FlameSupport.Interactive.v1");
@@ -171,19 +194,26 @@ internal static class Updater
                     if(!owned)throw new IOException("Το FlameSupport παραμένει ανοιχτό.");
                     Replace(self,target,args[2],()=>{
                         mutex.ReleaseMutex();owned=false;
-                        Launch(target,"--updated",Environment.ProcessId.ToString(),id.ToString("N")).Dispose();
+                        LaunchForUpdate(target,"--updated",id.ToString("N"),startup);
                     });
                 }finally{if(owned)mutex.ReleaseMutex();}
             }catch(Exception ex){
                 StreamTrace.Write($"update apply failed 0x{ex.HResult:X8}: {ex.Message}");
-                MessageBox.Show("Η ενημέρωση δεν ολοκληρώθηκε. Κλείσε όλες τις διεργασίες FlameSupport και δοκίμασε ξανά.\n\n"+ex.Message,
-                    "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-                // No automatic relaunch on failure: older versions may immediately
-                // retry the same update and create an endless loop.
+                if(startup==UpdateStartup.Tray){
+                    // Replacement rolled back. Bring the listener back without retrying installation.
+                    if(parentExited&&target!=null&&File.Exists(target)){
+                        try{LaunchForUpdate(target,"--updated",self[(split+4)..^4],startup);}
+                        catch(Exception restartError){StreamTrace.Write($"update recovery failed: {restartError.GetType().Name}");}
+                    }
+                }else{
+                    MessageBox.Show("Η ενημέρωση δεν ολοκληρώθηκε. Κλείσε όλες τις διεργασίες FlameSupport και δοκίμασε ξανά.\n\n"+ex.Message,
+                        "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                }
             }
             return true;
         }
-        if(args.Length==3&&args[0]=="--updated"&&int.TryParse(args[1],out int pid)&&Guid.TryParseExact(args[2],"N",out var key)){
+        if(args.Length is 3 or 4&&args[0]=="--updated"&&int.TryParse(args[1],out int pid)&&Guid.TryParseExact(args[2],"N",out var key)){
+            updated=ParseStartup(args);
             _=Task.Run(()=>{try{WaitForExit(pid);TryDelete(self+".rc-"+key.ToString("N")+".exe");}catch{}});
         }
         return false;

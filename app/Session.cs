@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 internal sealed record Packet(string Type, string? PublicKey = null, string? Challenge = null,
     string? Signature = null, string? EphemeralKey = null, int X = 0, int Y = 0,
@@ -13,7 +14,15 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     LiveVideoConfig? VideoConfig = null,LiveHostStats? StreamStats = null,int HardwareEncoders = 0,
     bool DesktopStatus = false, DesktopControlState? DesktopState = null, int DesktopEpoch = 0,
     bool LanTransport = false, string[]? LanAddresses = null, int LanPort = 0,bool SystemActions=false,string? SystemActionError=null,long InputStamp=0,bool RtcTransport=false,string? RtcSignal=null,bool RtcMore=false,bool DirtyTiles=false,string? HostComputer=null,string? HostUser=null,int HostWindowsSession=-1,
-    bool ClipboardImages=false, ClipboardImageReceipt? ClipboardImageResult=null, bool ClipboardFiles=false);
+    bool ClipboardImages=false, ClipboardImageReceipt? ClipboardImageResult=null, bool ClipboardFiles=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    bool RemoteUpdates=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    int UpdateRequestId=0,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    RemoteUpdateProgress? UpdateProgress=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    string? AppVersion=null);
 
 internal sealed class Identity : IDisposable
 {
@@ -74,7 +83,7 @@ internal sealed partial class Session : IDisposable
     public bool Authenticated;
     public bool BinaryFrames;
     public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync, VideoH264, Avc444, UseFfmpeg;
-    public bool LiveTuning,LiveAudio,WindowsEncoder,FfmpegEncoder,DesktopStatus,SystemActions;
+    public bool LiveTuning,LiveAudio,WindowsEncoder,FfmpegEncoder,DesktopStatus,SystemActions,RemoteUpdates;
     public int HardwareEncoders;
     int disposed, closing;
     public Session(string room, bool host)

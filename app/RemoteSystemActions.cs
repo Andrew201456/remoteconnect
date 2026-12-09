@@ -46,7 +46,8 @@ internal sealed partial class RemoteForm
     async Task RequestPowerAsync(string action){
         if(!CanControl||session is not {SystemActions:true} active)return;
         if(!TryDesktopInputEpoch(out int epoch)){
-            MessageBox.Show(this,"Η ενεργή επιφάνεια εργασίας δεν είναι διαθέσιμη. Απαιτείται τοπική ενέργεια στο άλλο PC.","Ενέργεια συστήματος",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;
+            ShowSessionNotice("Η ενεργή επιφάνεια εργασίας δεν είναι διαθέσιμη. Απαιτείται τοπική ενέργεια στο άλλο PC.");
+            return;
         }
         string label=action=="restartPC"?"επανεκκίνηση":"τερματισμό";
         if(MessageBox.Show(this,$"Να γίνει {label} στο απομακρυσμένο PC {DeviceDirectory.Format(active.PeerId??"")} ({active.HostDescription}); Η σύνδεση θα διακοπεί. Αποθήκευσε την εργασία σου πρώτα.",

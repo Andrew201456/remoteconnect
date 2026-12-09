@@ -4,7 +4,8 @@ using System.Net.WebSockets;
 internal static class DesktopViewerStream
 {
     internal static async Task RunAsync(Session s,LatestDesktopFrame slot,Func<string,Task> clipboard,
-        Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<MonitorInfo[],Task> monitors,RemoteAudioPlayback? audio)
+        Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<MonitorInfo[],Task> monitors,RemoteAudioPlayback? audio,
+        Func<RemoteUpdateProgress,Task<bool>>? updateProgress=null)
     {
         using var parts=new ImageParts();
         using var video=new MfVideoDecoder();
@@ -69,6 +70,10 @@ internal static class DesktopViewerStream
                         s.AcknowledgeClipboardImage(receipt);
                     }else if(packet.Type=="clipboardFilesAck"&&s.ClipboardFiles&&packet.ClipboardImageResult is { } fileReceipt){
                         s.AcknowledgeClipboardFiles(fileReceipt);
+                    }else if(packet.Type=="appUpdateProgress"&&s.RemoteUpdates&&s.Authenticated&&
+                        packet.UpdateProgress is {RequestId:>0} progress&&updateProgress!=null){
+                        if(await updateProgress(progress).ConfigureAwait(false))
+                            await s.SendAsync(new Packet("appUpdateReady",UpdateRequestId:progress.RequestId)).ConfigureAwait(false);
                     }else if(packet.Type=="systemActionResult"&&s.SystemActions){
                         slot.SystemActionResult=packet.SystemActionError??"Η εντολή έγινε αποδεκτή.";
                         slot.FrameAvailable?.Invoke();

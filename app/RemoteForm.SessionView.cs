@@ -3,6 +3,15 @@ using System.Diagnostics;
 internal sealed partial class RemoteForm
 {
     bool monitorShortcutDown;
+    string? sessionNotice;
+    long sessionNoticeUntil;
+
+    void ShowSessionNotice(string message)
+    {
+        sessionNotice=message;
+        sessionNoticeUntil=Environment.TickCount64+8000;
+        RefreshSessionStatus();
+    }
 
     void SetMonitors(MonitorInfo[] monitors)
     {
@@ -44,9 +53,7 @@ internal sealed partial class RemoteForm
     {
         if(!CanControl||!Visible||WindowState==FormWindowState.Minimized||latestDesktop is not { } slot)return;
         if(Interlocked.Exchange(ref slot.SystemActionResult,null) is { } result){
-            status.Text=result;
-            if(result=="Η εντολή έγινε αποδεκτή.")monitorTips.Show(result,systemActionsButton,4000);
-            else MessageBox.Show(this,result,"Ενέργεια στο απομακρυσμένο PC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            ShowSessionNotice(result);
         }
         bool tracksDesktop=session?.DesktopStatus==true;
         var pending=slot.Take(out var desktop);
@@ -131,6 +138,7 @@ internal sealed partial class RemoteForm
     {
         long now=Environment.TickCount64, elapsed=now-lastStatsAt;
         if(elapsed<1000)return;
+        RefreshSessionStatus();
         long age=now-lastReceivedAt;
         double fps=receivedFrames*1000.0/elapsed;
         receivedFrames=0;lastStatsAt=now;
@@ -188,6 +196,10 @@ internal sealed partial class RemoteForm
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if(IsReconnectingAfterUpdate&&keyData==Keys.Escape){
+            End("Η επανασύνδεση ακυρώθηκε.");
+            return true;
+        }
         if(CanControl&&keyData==Keys.F9){OpenStreamSettings();return true;}
         if(CanControl&&keyData==Keys.F10){
             monitorShortcutDown=true;
@@ -198,7 +210,7 @@ internal sealed partial class RemoteForm
             }
             return true;
         }
-        if (CanControl && keyData == Keys.F11) { ToggleFullscreen(); return true; }
+        if ((CanControl||IsReconnectingAfterUpdate&&fullscreen) && keyData == Keys.F11) { ToggleFullscreen(); return true; }
         if(CanControl&&keyData==Keys.F8){OpenStreamSettings();return true;}
         if (CanControl && (fullscreen || WindowState == FormWindowState.Maximized) && keyData == (Keys.Control | Keys.Alt | Keys.Escape))
         {
@@ -240,7 +252,7 @@ internal sealed partial class RemoteForm
         DpiChanged+=(_,_)=>railHeight.Height=fullscreen?0:LogicalToDeviceUnits(44);
 
         sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        for(int i=0;i<5;i++)sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        for(int i=1;i<sessionBar.ColumnCount;i++)sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sessionBar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         sessionBar.Font=new Font("Segoe UI",9);
         var details=new TableLayoutPanel{
@@ -255,16 +267,25 @@ internal sealed partial class RemoteForm
         toolbarMonitors.Anchor=AnchorStyles.Right;
         toolbarMonitors.Margin=new Padding(4,0,0,0);
         sessionBar.Controls.Add(toolbarMonitors,1,0);
-        var actions=new[]{fullScreenButton,streamOptionsButton,systemActionsButton,remoteStop};
+        var actions=new[]{fullScreenButton,streamOptionsButton,systemActionsButton,remoteUpdateButton,remoteStop};
         for(int i=0;i<actions.Length;i++){
             var button=actions[i];
+            button.AutoSize=false;
             button.Margin=new Padding(4,0,0,0);
-            button.Padding=new Padding(6,2,6,2);
             button.Anchor=AnchorStyles.Right;
             sessionBar.Controls.Add(button,i+2,0);
         }
         void FitMonitors(){
-            int actionWidth=actions.Sum(button=>(button.AutoSize?button.GetPreferredSize(Size.Empty).Width:button.Width)+button.Margin.Horizontal);
+            bool compact=sessionBar.ClientSize.Width<LogicalToDeviceUnits(880);
+            remoteUpdateButton.Text=compact?"Ενημέρωση":RemoteUpdateLabel;
+            int inset=LogicalToDeviceUnits(compact?10:18);
+            foreach(var button in actions){
+                if(button==fullScreenButton)continue;
+                int textWidth=TextRenderer.MeasureText(button.Text,button.Font,Size.Empty,
+                    TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width;
+                button.Size=new Size(textWidth+inset,LogicalToDeviceUnits(34));
+            }
+            int actionWidth=actions.Sum(button=>button.Width+button.Margin.Horizontal);
             int budget=sessionBar.ClientSize.Width-sessionBar.Padding.Horizontal-actionWidth-LogicalToDeviceUnits(150);
             toolbarMonitors.SetSlots(toolbarMonitors.FitSlots(budget));
         }
@@ -279,11 +300,9 @@ internal sealed partial class RemoteForm
         fullScreenButton.Click+=(_,_)=>ToggleFullscreen();
         monitorTips.SetToolTip(fullScreenButton,"Πλήρης οθόνη (F11)");
         ConfigureSystemActions();
+        remoteUpdateButton.Click+=async (_,_)=>await RequestRemoteUpdateAsync();
         remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
-        status.TextChanged+=(_,_)=>{
-            remoteStats.Text=status.Text;
-            if(CanControl)monitorTips.SetToolTip(remoteStats,status.Text);
-        };
+        status.TextChanged+=(_,_)=>RefreshSessionStatus();
 
         viewport.Controls.Add(screen);
         viewport.Controls.Add(desktopPaused);
@@ -309,7 +328,7 @@ internal sealed partial class RemoteForm
     void ApplyViewerLayout()
     {
         if(homeRoot==null||sessionRoot==null||WindowState==FormWindowState.Minimized)return;
-        bool remote=CanControl;
+        bool remote=CanControl||IsReconnectingAfterUpdate;
         homeRoot.Visible=!remote;
         sessionRoot.Visible=remote;
         if(sessionRoot is TableLayoutPanel layout){

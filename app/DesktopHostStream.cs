@@ -7,7 +7,7 @@ internal static class DesktopHostStream
     internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Task> input,
         Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,
         Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<bool,Task> audioStatus,
-        Func<DesktopAvailability>? probeDesktop=null)
+        Func<DesktopAvailability>? probeDesktop=null,Func<Packet,Func<bool>,Task>? updateApp=null)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
@@ -81,6 +81,11 @@ internal static class DesktopHostStream
                         requestedVideoRestart=true;
                         Interlocked.Exchange(ref videoRestart,1);
                     }
+                }
+                else if(packet.Type is "appUpdateRequest" or "appUpdateReady"){
+                    if(s.RemoteUpdates&&s.Authenticated&&packet.UpdateRequestId>0&&updateApp!=null)
+                        await updateApp(packet,()=>desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)&&
+                            probeDesktop()==DesktopAvailability.Interactive).ConfigureAwait(false);
                 }
                 else if(packet.Type=="streamOptions"&&s.LiveTuning&&packet.StreamOptions is { } requested){
                     var next=requested.Normalize();

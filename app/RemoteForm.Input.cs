@@ -44,8 +44,8 @@ internal sealed partial class RemoteForm
     {
         StreamTrace.Write($"connection {(active.Host?"host":"viewer")} send failed via {active.TransportLabel}: {ex.GetType().Name} 0x{ex.HResult:X8}");
         End(!active.Host&&active.IsDirect
-            ?"Χάθηκε η απευθείας σύνδεση. Αν επαναληφθεί, δοκίμασε «Σύνδεση μέσω relay»."
-            :"Χάθηκε η σύνδεση.");
+            ?"Χάθηκε η απευθείας σύνδεση. Στις Ρυθμίσεις μπορείς να δοκιμάσεις Cloudflare relay."
+            :"Χάθηκε η σύνδεση.",connectionLost:!active.Host);
     }
 
     async Task Pointer(MouseEventArgs e,string type,int? capturedEpoch=null)

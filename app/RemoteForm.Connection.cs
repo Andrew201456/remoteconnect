@@ -7,7 +7,7 @@ internal sealed partial class RemoteForm
 {
     async Task JoinAsync()
     {
-        if(busy||startupCodecCancel!=null||(session!=null&&!listening)||directory.Id==null)return;
+        if(busy||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening)||directory.Id==null)return;
         if(Environment.TickCount64<nextJoinAt){status.Text=$"Προσωρινός περιορισμός · {Math.Ceiling((nextJoinAt-Environment.TickCount64)/1000.0):F0}s";return;}
         var id=Normalize(targetId.Text);
         if(!DeviceDirectory.ValidId(id)||id==directory.Id){status.Text="Γράψε ένα έγκυρο ID άλλου PC.";return;}
@@ -16,21 +16,34 @@ internal sealed partial class RemoteForm
         if(pass.Length<12){ShowWrongPassword();return;}
         if(listening)End("Σύνδεση…");
         remotePassword.Clear();
-        await StartAsync(false,pass,id,relayOnly.Checked);
+        bool relay=preferRelay;
+        var joinRun=new object();
+        viewerJoin=joinRun;
+        try{
+            await StartAsync(false,pass,id,relay);
+            while(ReferenceEquals(viewerJoin,joinRun)&&updateReconnect is {Deadline:>0} reconnect){
+                long remaining=reconnect.Deadline-Environment.TickCount64;
+                if(remaining<=0){End("Το άλλο PC δεν επανήλθε εγκαίρως μετά την ενημέρωση.");break;}
+                await Task.Delay((int)Math.Min(1000,remaining));
+                if(closing||!ReferenceEquals(updateReconnect,reconnect))break;
+                if(Environment.TickCount64<reconnect.Deadline)await StartAsync(false,pass,id,relay,reconnect);
+            }
+        }finally{
+            if(ReferenceEquals(viewerJoin,joinRun))viewerJoin=null;
+        }
     }
     void ShowWrongPassword()
     {
         const string message="Έχεις εισαγάγει λάθος κωδικό πρόσβασης. Δοκίμασε ξανά.";
         status.Text=message;
-        MessageBox.Show(this,message,"Λάθος κωδικός",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         remotePassword.Focus();remotePassword.SelectAll();
     }
     async Task ListenAsync()
     {
-        if(closing||paused||busy||startupCodecCancel!=null||session!=null||directory.Id==null||!Configured||!disconnecting.IsCompleted||Environment.TickCount64<nextListenAt)return;
+        if(closing||paused||busy||IsReconnectingAfterUpdate||startupCodecCancel!=null||session!=null||directory.Id==null||!Configured||!disconnecting.IsCompleted||Environment.TickCount64<nextListenAt)return;
         await StartAsync(true,localPassword,directory.Id);
     }
-    async Task StartAsync(bool asHost,string password,string hostId,bool preferRelay=false)
+    async Task StartAsync(bool asHost,string password,string hostId,bool preferRelay=false,ViewerUpdateReconnect? reconnect=null)
     {
         if(session!=null||busy||closing)return;
         Session? current=null;
@@ -40,7 +53,8 @@ internal sealed partial class RemoteForm
             var previousClose=disconnecting;
             long relayStarted=Stopwatch.GetTimestamp();
             string role=asHost?"host":"viewer";
-            using var relayDeadline=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            int relayMs=reconnect==null?15000:(int)Math.Clamp(reconnect.Deadline-Environment.TickCount64,1,15000);
+            using var relayDeadline=new CancellationTokenSource(relayMs);
             for(int attempt=0;;attempt++){
                 current=new Session("direct/"+hostId,asHost);
                 session=current;accepted=false;listening=asHost;UpdateButtons();
@@ -66,17 +80,18 @@ internal sealed partial class RemoteForm
             if(asHost){hostFailures=0;nextListenAt=0;status.Text=OnlineStatus();RefreshTray();}
             if(!asHost){
                 status.Text="Αναμονή απάντησης από το άλλο PC…";
-                _=ExpirePendingConnection(current,TimeSpan.FromSeconds(25),
+                int pendingMs=reconnect==null?25000:(int)Math.Clamp(reconnect.Deadline-Environment.TickCount64,1,25000);
+                _=ExpirePendingConnection(current,TimeSpan.FromMilliseconds(pendingMs),
                     "Το άλλο PC δεν ολοκλήρωσε τη σύνδεση. Έλεγξε ότι είναι Online.");
             }
-            await ReadLoop(current,password,hostId,preferRelay);
+            await ReadLoop(current,password,hostId,preferRelay,reconnect);
             if(session==current){
                 StreamTrace.Write($"connection {role} reached end of stream via {current.TransportLabel} accepted={accepted}");
                 End(!asHost&&!accepted
                     ?"Το άλλο PC έκλεισε τη σύνδεση. Έλεγξε τον κωδικό και τα επιτρεπόμενα ID."
                     :!asHost&&current.IsDirect
-                        ?"Η απευθείας σύνδεση έκλεισε. Αν επαναληφθεί, δοκίμασε «Σύνδεση μέσω relay»."
-                        :"Η σύνδεση τερματίστηκε.");
+                        ?"Η απευθείας σύνδεση έκλεισε. Στις Ρυθμίσεις μπορείς να δοκιμάσεις Cloudflare relay."
+                        :"Η σύνδεση τερματίστηκε.",connectionLost:!asHost);
             }
         } catch(Exception ex) {
             if(session!=current)return;
@@ -97,7 +112,8 @@ internal sealed partial class RemoteForm
                     ? (asHost?"Αναμονή λήξης παλιάς σύνδεσης…":"Το άλλο PC είναι απασχολημένο ή δεν είναι ακόμη διαθέσιμο.")
                     :!asHost&&ex is OperationCanceledException?"Ο server δεν απάντησε έγκαιρα. Δοκίμασε ξανά."
                     :!asHost&&ex is WebSocketException?"Το PC δεν είναι διαθέσιμο. Έλεγξε το ID ή δοκίμασε αργότερα."
-                    :ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message);
+                    :ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message,
+                    connectionLost:!asHost&&ex is not CryptographicException);
             }
         }
     }
@@ -107,11 +123,11 @@ internal sealed partial class RemoteForm
             await Task.Delay(delay,s.Token);
             if(session==s&&!accepted){
                 StreamTrace.Write($"connection {(s.Host?"host":"viewer")} timed out while waiting for approval");
-                End(message);
+                End(message,connectionLost:!s.Host);
             }
         }catch(OperationCanceledException){}
     }
-    async Task ReadLoop(Session s, string password,string hostId,bool preferRelay)
+    async Task ReadLoop(Session s,string password,string hostId,bool preferRelay,ViewerUpdateReconnect? reconnect)
     {
         bool helloSent = false;
         bool viewerVideoAvailable=false,viewerAvc444Available=false;
@@ -141,6 +157,7 @@ internal sealed partial class RemoteForm
                 if(session!=s)return;
                 StreamTrace.Write($"connect {role} directory_ms={Stopwatch.GetElapsedTime(lookupStarted).TotalMilliseconds:F2}");
                 if(allowedPeers.TryGetValue(peer,out var pinnedKey)&&expectedKey!=pinnedKey)throw new CryptographicException("Η ταυτότητα του PC άλλαξε.");
+                if(reconnect!=null&&expectedKey!=reconnect.PeerKey)throw new CryptographicException("Η ταυτότητα του PC άλλαξε.");
                 s.PeerId=peer;
                 await s.SendHandshakeAsync(new Packet("hello", PublicKey: identity.PublicKey, Challenge: s.Challenge, EphemeralKey: s.EphemeralKey));
                 continue;
@@ -172,7 +189,7 @@ internal sealed partial class RemoteForm
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,ClipboardImages:true,ClipboardFiles:allowClipboardFiles,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -180,7 +197,7 @@ internal sealed partial class RemoteForm
             }
             if(!s.Host&&!s.Authenticated&&s.IsSignedPasswordRejection(msg.Value.Data)){
                 End("Λάθος κωδικός πρόσβασης.");
-                ShowWrongPassword();
+                if(reconnect==null)ShowWrongPassword();
                 return;
             }
             byte[] payload;
@@ -223,6 +240,7 @@ internal sealed partial class RemoteForm
                 s.LanCapable=s.StreamV4&&p.LanTransport;
                 s.RtcCapable=s.StreamV4&&p.RtcTransport;
                 s.SystemActions=s.StreamV4&&p.SystemActions;
+                s.RemoteUpdates=s.DesktopStatus&&p.RemoteUpdates;
                 s.LiveAudio=s.LiveTuning&&p.LiveAudio&&(!s.Host||allowSystemAudio);
                 s.FfmpegEncoder=s.LiveTuning&&(s.Host?s.UseFfmpeg:p.FfmpegEncoder);
                 s.WindowsEncoder=s.LiveTuning&&(s.Host?p.VideoH264&&await windowsProbe:p.WindowsEncoder);
@@ -237,14 +255,15 @@ internal sealed partial class RemoteForm
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?"Απαιτείται ενημερωμένο FlameSupport και στα δύο PC για H.264."
                         :s.Host?(p.VideoH264?"Ο κωδικοποιητής H.264 δεν είναι διαθέσιμος σε αυτό το PC."
                             :"Ο αποκωδικοποιητής H.264 δεν είναι διαθέσιμος στο άλλο PC.")
                         :viewerVideoAvailable?"Στο άλλο PC, πάτησε Ρυθμίσεις → Εγκατάσταση κωδικοποιητή H.264."
-                            :"Ο αποκωδικοποιητής H.264 δεν είναι διαθέσιμος σε αυτό το PC.");
+                            :"Ο αποκωδικοποιητής H.264 δεν είναι διαθέσιμος σε αυτό το PC.",
+                        connectionLost:reconnect!=null&&s.StreamV4);
                     return;
                 }
                 StreamTrace.Write($"connect {role} authenticated_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} video={(s.Avc444?"h264-444":"h264-420")}");
@@ -274,7 +293,8 @@ internal sealed partial class RemoteForm
                         },text=>ReceiveClipboardAsync(s,text),
                             (bitmap,current)=>ReceiveClipboardImageAsync(s,bitmap,current),
                             (paths,sequence)=>ReceiveClipboardFilesAsync(s,paths,sequence),
-                            active=>SetAudioNoticeAsync(s,active)));
+                            active=>SetAudioNoticeAsync(s,active),
+                            updateApp:(packet,current)=>HandleHostUpdateAsync(s,packet,current)));
                         return;
                     }
                 }
@@ -288,17 +308,29 @@ internal sealed partial class RemoteForm
             accepted = true; status.Text = "Αναμονή εικόνας…";
             RememberConnection(s.PeerId??hostId);
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
-            homeSize=Size; Size = new Size(1200,800); screen.Visible = true;
+            if(reconnect==null){
+                homeSize=Size;Size=new Size(1200,800);
+                viewerMode=0;
+            }
+            screen.Visible=true;
             peerLabel.Text="PC "+DeviceDirectory.Format(s.PeerId??hostId);
             monitorTips.SetToolTip(peerLabel,"Κρυπτογραφημένη σύνδεση · "+s.TransportLabel+"\r\n"+s.HostDescription);
-            viewerMode=0;
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
+            if(reconnect!=null){
+                var installed=RemoteUpdateProgress.ParseVersion(p.AppVersion);
+                FinishRemoteUpdate(installed!=null&&installed>=reconnect.Version
+                    ?$"Η ενημέρωση σε v{installed} ολοκληρώθηκε. Η σύνδεση επανήλθε."
+                    :"Η σύνδεση επανήλθε. Η εγκατάσταση της νέας έκδοσης δεν επιβεβαιώθηκε.");
+            }
             StartClipboard(s);
             var slot=new LatestDesktopFrame(); latestDesktop=slot;
             using var audio=s.LiveAudio?new RemoteAudioPlayback():null;
             viewerAudio=audio;
-            viewerVolume=100;
-            streamOptions=s.LiveTuning?LiveStreamOptions.ForAutomatic():new LiveStreamOptions();
+            if(reconnect==null){
+                viewerVolume=100;
+                streamOptions=s.LiveTuning?LiveStreamOptions.ForAutomatic():new LiveStreamOptions();
+            }
+            else audio?.SetVolume(viewerVolume);
             if(s.LiveTuning)await SafeSend(new Packet("streamOptions",StreamOptions:streamOptions));
             if(session!=s)return;
             nint presentationWindow=Handle;
@@ -308,7 +340,11 @@ internal sealed partial class RemoteForm
             };
             try { await Task.Run(()=>DesktopViewerStream.RunAsync(s,slot,text=>ReceiveClipboardAsync(s,text),
                 (paths,sequence)=>ReceiveClipboardFilesAsync(s,paths,sequence),
-                monitors=>InvokeAsync(()=>{if(session==s&&accepted)SetMonitors(monitors);},s.Token),audio)); }
+                monitors=>InvokeAsync(()=>{
+                    if(session!=s||!accepted)return;
+                    SetMonitors(monitors);
+                    if(reconnect is {Monitor:>0}&&reconnect.Monitor<monitors.Length)_=SelectMonitorAsync(reconnect.Monitor);
+                },s.Token),audio,progress=>ReceiveRemoteUpdateAsync(s,progress))); }
             finally { if(ReferenceEquals(viewerAudio,audio))viewerAudio=null;slot.Dispose(); }
             return;
         }
@@ -323,7 +359,8 @@ internal sealed partial class RemoteForm
         ShowAccessNotice();
         StreamTrace.Write($"host windows_client_animations={RemotePointer.ClientAnimationsEnabled() switch {true=>"on",false=>"off",_=>"unknown"}}");
         using var hostProcess=Process.GetCurrentProcess();
-        await SafeSend(new Packet("approved",HostComputer:Environment.MachineName,HostUser:Environment.UserName,HostWindowsSession:hostProcess.SessionId));
+        await SafeSend(new Packet("approved",HostComputer:Environment.MachineName,HostUser:Environment.UserName,
+            HostWindowsSession:hostProcess.SessionId,AppVersion:Updater.Current.ToString(3)));
         if(session==s){StartClipboard(s);_=directory.CreditAuthenticatedAsync(s);}
     }
 
@@ -347,12 +384,25 @@ internal sealed partial class RemoteForm
 
     void ShowClipboardFileMessage(string message)
     {
-        if(CanControl&&screen.ContainsFocus)ShowClipboardImageMessage(message);
-        else appTray?.ShowBalloonTip(3500,"FlameSupport",message,ToolTipIcon.Info);
+        if(CanControl)ShowSessionNotice(message);
+        else status.Text=message;
+        if(clipboardNoticeItem!=null){
+            clipboardNoticeItem.Text=message;
+            clipboardNoticeItem.Available=true;
+        }
     }
 
-    void End(string message)
+    void End(string message,bool connectionLost=false)
     {
+        bool hadViewer=session is {Host:false}||IsReconnectingAfterUpdate;
+        bool keepViewer=connectionLost&&hadViewer&&!closing&&updateReconnect!=null&&
+            (IsReconnectingAfterUpdate||updateReconnect.Source==session);
+        if(keepViewer){
+            if(!IsReconnectingAfterUpdate)updateReconnect!.Begin();
+        }else updateReconnect=null;
+        remoteUpdatePending=0;remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
+        sessionNotice=null;sessionNoticeUntil=0;
+        if(clipboardNoticeItem!=null)clipboardNoticeItem.Available=false;
         var s = session; session = null; accepted = false; listening=false;
         systemActionsMenu.Close();
         CancelClipboardImagePaste();
@@ -366,15 +416,21 @@ internal sealed partial class RemoteForm
         if(s!=null)disconnecting=Task.WhenAll(disconnecting,s.CloseGracefullyAsync());
         latestDesktop?.Dispose(); latestDesktop=null;
         HideAccessNotice();
-        if (fullscreen) ToggleFullscreen();
-        if (s is {Host:false} && WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
-        Text = "FlameSupport"; TopMost = false; listening = false;
-        latestMove=null;if(s is {Host:false}&&!homeSize.IsEmpty){Size=homeSize;homeSize=Size.Empty;}
-        presentedDesktopEpoch=-1;shownDesktopStateEpoch=0;desktopPaused.Hide();
-        screen.Visible = false; UpdateButtons(); ApplyViewerLayout();
+        if(keepViewer){
+            desktopPaused.Text=UpdateReconnectMessage+"\r\nEsc για ακύρωση";desktopPaused.Show();
+        }else{
+            if(fullscreen)ToggleFullscreen();
+            if(hadViewer&&WindowState==FormWindowState.Maximized)WindowState=FormWindowState.Normal;
+            if(hadViewer&&!homeSize.IsEmpty){Size=homeSize;homeSize=Size.Empty;}
+            desktopPaused.Hide();
+        }
+        Text="FlameSupport";TopMost=false;listening=false;
+        latestMove=null;presentedDesktopEpoch=-1;shownDesktopStateEpoch=0;
+        screen.Visible=keepViewer;UpdateButtons();ApplyViewerLayout();
         screen.FrameReadyAt=0;screen.RenderWait=screen.RenderDraw=default;
         var im = screen.Image; screen.Image = null; im?.Dispose();
-        status.Text = message;
+        status.Text=keepViewer?UpdateReconnectMessage:message;
+        RefreshSessionStatus();
         if(s is {Host:true}&&!paused&&!closing&&!busy)_=ReconnectListenerAsync();
     }
 

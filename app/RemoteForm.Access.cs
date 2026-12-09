@@ -10,11 +10,13 @@ internal sealed partial class RemoteForm
         var menu=new ContextMenuStrip();
         Theme.StyleMenu(menu);
         trayStatusItem=menu.Items.Add("FlameSupport");trayStatusItem.Enabled=false;
+        clipboardNoticeItem=menu.Items.Add(string.Empty);
+        clipboardNoticeItem.Enabled=false;clipboardNoticeItem.Available=false;
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Άνοιγμα FlameSupport",null,(_,_)=>RestoreApp());
         activeNoticeItem=menu.Items.Add("Εμφάνιση ενεργής σύνδεσης",null,(_,_)=>RestoreAccessNotice());
         trayDisconnectItem=menu.Items.Add("Αποσύνδεση τώρα",null,(_,_)=>{
-            if(session!=null&&!listening)End("Η σύνδεση τερματίστηκε.");
+            if(IsReconnectingAfterUpdate||(session!=null&&!listening))End("Η σύνδεση τερματίστηκε.");
         });
         trayPauseItem=menu.Items.Add("Παύση εισερχόμενης πρόσβασης",null,(_,_)=>{
             paused=true;if(session is {Host:true})End("Η πρόσβαση διακόπηκε.");UpdateButtons();
@@ -39,10 +41,12 @@ internal sealed partial class RemoteForm
         if(appTray==null||closing)return;
         bool incoming=accepted&&session is {Host:true};
         bool outgoing=CanControl;
-        string state=TrayState(incoming,outgoing,paused,Configured,listening&&session?.Socket.State==WebSocketState.Open);
+        string state=IsReconnectingAfterUpdate?"Επανασύνδεση μετά την ενημέρωση":
+            TrayState(incoming,outgoing,paused,Configured,listening&&session?.Socket.State==WebSocketState.Open);
+        if(incoming&&accessNoticeAudio)state+=" · Ήχος";
         if(trayStatusItem!=null)trayStatusItem.Text=state;
         if(activeNoticeItem!=null)activeNoticeItem.Available=incoming;
-        if(trayDisconnectItem!=null)trayDisconnectItem.Available=session!=null&&!listening;
+        if(trayDisconnectItem!=null)trayDisconnectItem.Available=IsReconnectingAfterUpdate||(session!=null&&!listening);
         if(trayPauseItem!=null)trayPauseItem.Available=Configured&&!paused;
         if(trayResumeItem!=null)trayResumeItem.Available=Configured&&paused;
         var icon=incoming?SystemIcons.Shield:FlameMark.AppIcon;
@@ -52,7 +56,13 @@ internal sealed partial class RemoteForm
     }
     internal void RestoreFromTray()=>RestoreApp();
     void RestoreApp(){if(closing||IsDisposed)return;Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
-    void RestoreAccessNotice(){if(accepted&&session is {Host:true}&&accessNotice is {IsDisposed:false} notice){notice.WindowState=FormWindowState.Normal;notice.Activate();}}
+    void RestoreAccessNotice()
+    {
+        if(!accepted||session is not {Host:true}||accessNotice is not {IsDisposed:false} notice)return;
+        notice.Show();
+        notice.WindowState=FormWindowState.Normal;
+        notice.Activate();
+    }
 
     bool CanControl => session is { Host:false, Authenticated:true } && accepted;
     bool Configured => localPassword.Length is >=12 and <=256;
@@ -60,6 +70,7 @@ internal sealed partial class RemoteForm
     {
         try{allowSystemAudio=Registry.GetValue(RegistryPath,"AllowSystemAudio",0) is 1;}catch{}
         try{allowClipboardFiles=Registry.GetValue(RegistryPath,"AllowClipboardFiles",0) is 1;}catch{}
+        try{preferRelay=Registry.GetValue(RegistryPath,"PreferRelay",0) is 1;}catch{}
         try {
             var stored=Registry.GetValue(RegistryPath,"PrivateSettingsV3",null) as byte[];
             if(stored==null||stored.Length==0)return;
@@ -86,7 +97,7 @@ internal sealed partial class RemoteForm
         ?"Online • Μόνο "+DeviceDirectory.Format(allowedPeers.Keys.First()):$"Online • {allowedPeers.Count} επιτρεπόμενα ID";
     void UpdateButtons()
     {
-        bool idle=!busy&&(session==null||listening);
+        bool idle=!busy&&!IsReconnectingAfterUpdate&&(session==null||listening);
         bool registered=directory.Id!=null;
         retry.Visible=!registered&&!busy; retry.Enabled=idle;
         copy.Enabled=registered;
@@ -98,23 +109,49 @@ internal sealed partial class RemoteForm
         stop.Visible=session!=null&&!listening;
         streamOptionsButton.Enabled=CanControl;
         systemActionsButton.Enabled=CanControl;
+        remoteStop.Enabled=CanControl||IsReconnectingAfterUpdate;
+        RefreshRemoteUpdateButton();
         resume.Visible=paused&&Configured&&session==null&&!busy;
         RefreshTray();
     }
-    async Task RegisterAsync()
+    async Task RegisterAsync(bool afterUpdate=false)
     {
         if(busy||closing||directory.Id!=null)return;
         busy=true; UpdateButtons();
         try {
             status.Text="Σύνδεση στον server…";
-            bool registered=await directory.RegisterAsync();
+            bool registered;
+            for(int attempt=0;;attempt++){
+                try{registered=await directory.RegisterAsync();break;}
+                catch(Exception ex) when(afterUpdate&&attempt<2&&!closing&&
+                    (ex is TaskCanceledException or HttpRequestException {StatusCode:null}||
+                        DeviceDirectory.RetryableStatus(DeviceDirectory.RelayStatus(ex,0)))){
+                    await Task.Delay(DeviceDirectory.RetryDelay(attempt));
+                    if(closing)return;
+                }
+            }
             if(closing||IsDisposed)return;
             if(!registered) { status.Text="Αποτυχία εγγραφής. Πάτα Επανάληψη."; return; }
             ownId.Text=DeviceDirectory.Format(directory.Id!);
-            status.Text=Configured?"Online":"Online • Όρισε πρόσβαση στις Ρυθμίσεις.";
+            status.Text=Configured?(paused?"Online • Εισερχόμενη πρόσβαση σε παύση":"Online"):
+                "Online • Όρισε πρόσβαση στις Ρυθμίσεις.";
         } catch(Exception ex) { if(!closing&&!IsDisposed)status.Text="Αδυναμία σύνδεσης: "+ex.Message; }
         finally { busy=false; if(!closing&&!IsDisposed)UpdateButtons(); }
         _=ListenAsync();
+    }
+
+    internal async Task StartServicesAsync(bool afterUpdate)
+    {
+        if(servicesStarted||closing)return;
+        servicesStarted=true;
+        InitializeAppTray();
+        listener.Start();
+        MfVideo.WarmUp();
+        if(afterUpdate){
+            Avc444.WarmUp();
+            await RegisterAsync(afterUpdate:true);
+        }
+        else await Task.WhenAll(PrepareCodecOnStartupAsync(),RegisterAsync());
     }
     internal void SetUpdateProgress(string? text)
     {
@@ -158,13 +195,14 @@ internal sealed partial class RemoteForm
 
     async Task CheckUpdatesAsync()
     {
-        if(busy||closing||startupCodecCancel!=null||(session!=null&&!listening))return;
+        if(busy||closing||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;
         using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
         updateCancel=cancel;
         busy=true;
         if(listening)End("Προσωρινή παύση πρόσβασης");
         UpdateButtons();
         bool restart=false;
+        string? result=null;
         try{
             SetUpdateProgress("Έλεγχος για νέα έκδοση…");
             // Fail open on an unavailable release service rather than block normal startup.
@@ -173,29 +211,29 @@ internal sealed partial class RemoteForm
             var release=await Updater.CheckAsync(check.Token);
             cancel.Token.ThrowIfCancellationRequested();
             if(release==null){
-                if(!closeAfterCancel)MessageBox.Show(this,"Έχεις την τελευταία έκδοση.","FlameSupport",
-                    MessageBoxButtons.OK,MessageBoxIcon.Information);
+                result="Έχεις την τελευταία έκδοση.";
             }else if(!closeAfterCancel && MessageBox.Show(this,Updater.ConfirmationText(release.Version),
                 "FlameSupport — Ενημέρωση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2)==DialogResult.Yes){
                 cancel.Token.ThrowIfCancellationRequested();
-                restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token);
+                restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token,
+                    paused?UpdateStartup.Paused:UpdateStartup.Show);
             }
         }catch(Exception ex){
             StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);
-            if(!closeAfterCancel)MessageBox.Show(this,"Η ενημέρωση δεν ολοκληρώθηκε. "+ex.Message,
-                "FlameSupport",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            result="Η ενημέρωση δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
         }finally{
-            updateCancel=null;busy=false;SetUpdateProgress(null);UpdateButtons();
+            updateCancel=null;busy=false;SetUpdateProgress(closeAfterCancel?null:result);UpdateButtons();
         }
-        if(restart||closeAfterCancel){exitRequested=true;Close();return;}
+        if(restart){await CloseForUpdateAsync();return;}
+        if(closeAfterCancel){exitRequested=true;Close();return;}
         if(!Configured||paused)status.Text=directory.Id==null?"Εκτός σύνδεσης":"Online • Εισερχόμενη πρόσβαση κλειστή";
         _=ListenAsync();
     }
 
     void OpenSettings()
     {
-        if(busy||startupCodecCancel!=null||(session!=null&&!listening))return;
+        if(busy||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try{
             using var form=new Form{Text="FlameSupport — Ρυθμίσεις",ClientSize=new Size(490,590),
@@ -249,6 +287,20 @@ internal sealed partial class RemoteForm
             };
             box.Controls.Add(save);box.Controls.Add(remove);box.Controls.Add(audioAllowed);
             box.Controls.Add(filesAllowed);box.Controls.Add(fileHint);box.Controls.Add(codec);
+            box.Controls.Add(Theme.Caption("Σύνδεση",12,true));
+            var relay=new CheckBox{Name="RelayOnly",Text="Εξερχόμενες συνδέσεις μόνο μέσω Cloudflare relay",
+                AutoSize=true,Checked=preferRelay};
+            relay.CheckedChanged+=(_,_)=>{
+                if(relay.Checked==preferRelay)return;
+                try{
+                    Registry.SetValue(RegistryPath,"PreferRelay",relay.Checked?1:0,RegistryValueKind.DWord);
+                    preferRelay=relay.Checked;
+                }catch(Exception ex){
+                    relay.Checked=preferRelay;
+                    MessageBox.Show(form,"Η ρύθμιση σύνδεσης δεν αποθηκεύτηκε. "+ex.Message);
+                }
+            };
+            box.Controls.Add(relay);
             form.Controls.Add(box);form.AcceptButton=save;
             bool saving=false;
             CancellationTokenSource? codecDownload=null;
@@ -336,28 +388,27 @@ internal sealed partial class RemoteForm
         var disconnect = new Button { Text = "Διακοπή πρόσβασης", Dock = DockStyle.Bottom, Height = 38,
             BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };
         disconnect.Click += (_,_) => { if(session==active&&accessNotice==notice){paused=true;End("Η πρόσβαση διακόπηκε.");} };
-        notice.FormClosing += (_,e) => { if (accessNotice == notice && !closing) { e.Cancel = true; notice.WindowState=FormWindowState.Minimized; } };
+        notice.FormClosing+=(_,e)=>{if(accessNotice==notice&&!closing){e.Cancel=true;notice.Hide();}};
         accessNoticeText=label;
         notice.Controls.Add(label); notice.Controls.Add(disconnect);
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromControl(this).WorkingArea;
         notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
         accessNotice = notice;
-        // A live window and tray status are tied to the session. Windows toast
-        // notifications may persist in notification history after disconnect.
-        // Do not generate one for transient session state.
-        notice.Show();notice.WindowState=FormWindowState.Minimized;
+        // The tray indicates active access. Show this window only from its tray command.
         RefreshTray();
     }
     Task SetAudioNoticeAsync(Session active,bool on)=>InvokeAsync(()=>{
-        if(session!=active||!accepted||accessNotice is not {IsDisposed:false} notice||accessNoticeText==null)return;
+        if(session!=active||!accepted||accessNotice is not {IsDisposed:false}||accessNoticeText==null)return;
+        accessNoticeAudio=on;
         accessNoticeText.Text="Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: "+DeviceDirectory.Format(active.PeerId!) +
             (on?" · Μετάδοση ήχου":"");
-        if(on)notice.WindowState=FormWindowState.Normal;
+        RefreshTray();
     },active.Token);
 
     void HideAccessNotice()
     {
         var notice=accessNotice;accessNotice=null;accessNoticeText=null;
+        accessNoticeAudio=false;
         if(notice!=null&&!notice.IsDisposed){notice.Close();notice.Dispose();}
         RefreshTray();
     }

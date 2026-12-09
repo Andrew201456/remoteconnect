@@ -1,0 +1,193 @@
+internal enum RemoteUpdateStage { Checking=1, Downloading, Current, Restarting, Unavailable, Failed }
+
+internal sealed record RemoteUpdateProgress(int RequestId,RemoteUpdateStage Stage,string? Version=null)
+{
+    internal static Version? ParseVersion(string? value) =>
+        value is {Length:>=5 and <=20}&&System.Version.TryParse(value,out var version)&&
+        version.Build>=0&&version.Revision<0&&version.ToString(3)==value?version:null;
+}
+
+internal sealed partial class RemoteForm
+{
+    const string RemoteUpdateLabel="Ενημέρωση απομακρυσμένου υπολογιστή";
+    const string UpdateReconnectMessage="Επανασύνδεση μετά την ενημέρωση…";
+    readonly ActionButton remoteUpdateButton=new(){
+        Name="RemoteAppUpdate",Text=RemoteUpdateLabel,AccessibleName=RemoteUpdateLabel,Quiet=true
+    };
+
+    sealed class HostUpdateRequest(Session session,int id)
+    {
+        internal Session Session {get;}=session;
+        internal int Id {get;}=id;
+        internal bool WaitingForViewer;
+        internal TaskCompletionSource Receipt {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    sealed class ViewerUpdateReconnect(Session source,string peerKey,Version version,int monitor)
+    {
+        internal Session? Source {get;private set;}=source;
+        internal string PeerKey {get;}=peerKey;
+        internal Version Version {get;}=version;
+        internal int Monitor {get;}=monitor;
+        internal long Deadline {get;private set;}
+        internal void Begin()
+        {
+            Deadline=Environment.TickCount64+75000;
+            Source=null;
+        }
+    }
+
+    HostUpdateRequest? hostUpdate;
+    ViewerUpdateReconnect? updateReconnect;
+    object? viewerJoin;
+    int updateRequestId,remoteUpdatePending;
+    string? remoteUpdateNotice;
+    long remoteUpdateNoticeUntil;
+
+    bool IsReconnectingAfterUpdate=>updateReconnect is {Deadline:>0};
+
+    void RefreshRemoteUpdateButton()
+    {
+        bool supported=CanControl&&session?.RemoteUpdates==true;
+        remoteUpdateButton.Enabled=supported&&remoteUpdatePending==0;
+        monitorTips.SetToolTip(remoteUpdateButton,CanControl&&!supported
+            ?"Χρειάζεται νεότερο FlameSupport στο άλλο PC.":RemoteUpdateLabel);
+    }
+
+    async Task RequestRemoteUpdateAsync()
+    {
+        if(!CanControl||session is not {RemoteUpdates:true}||remoteUpdatePending!=0)return;
+        if(!TryDesktopInputEpoch(out int epoch)){
+            ShowRemoteUpdateNotice("Η επιφάνεια εργασίας του άλλου PC δεν είναι διαθέσιμη.");
+            return;
+        }
+        remoteUpdatePending=checked(++updateRequestId);
+        ShowRemoteUpdateNotice("Έλεγχος έκδοσης στο άλλο PC…");
+        RefreshRemoteUpdateButton();
+        await SafeSend(new Packet("appUpdateRequest",DesktopEpoch:epoch,UpdateRequestId:remoteUpdatePending));
+        if(CanControl)RestoreViewerFocus();
+    }
+
+    Task HandleHostUpdateAsync(Session active,Packet packet,Func<bool> current) => InvokeAsync(()=>{
+        if(session!=active||!accepted||!active.Host||!active.Authenticated||!active.RemoteUpdates)return;
+        if(packet.Type=="appUpdateReady"){
+            if(hostUpdate is {WaitingForViewer:true} update&&update.Session==active&&update.Id==packet.UpdateRequestId)
+                update.Receipt.TrySetResult();
+            return;
+        }
+        if(hostUpdate is { } pending&&pending.Session==active){
+            // A duplicate request must not overwrite progress for the active request.
+            if(pending.Id!=packet.UpdateRequestId)
+                _=SendRemoteUpdateProgressAsync(active,packet.UpdateRequestId,RemoteUpdateStage.Unavailable);
+            return;
+        }
+        var request=new HostUpdateRequest(active,packet.UpdateRequestId);
+        hostUpdate=request;
+        _=RunHostUpdateAsync(request,current);
+    },active.Token);
+
+    async Task RunHostUpdateAsync(HostUpdateRequest request,Func<bool> current)
+    {
+        var active=request.Session;
+        using var cancel=CancellationTokenSource.CreateLinkedTokenSource(active.Token);
+        cancel.CancelAfter(TimeSpan.FromMinutes(6));
+        bool Allowed()=>session==active&&accepted&&!closing&&!paused&&!active.Token.IsCancellationRequested&&current();
+        async Task<bool> Send(RemoteUpdateStage stage,string? version=null)=>
+            await SendRemoteUpdateProgressAsync(active,request.Id,stage,version);
+        try{
+            if(!Allowed()){await Send(RemoteUpdateStage.Unavailable);return;}
+            if(!await Send(RemoteUpdateStage.Checking))return;
+            using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
+            check.CancelAfter(TimeSpan.FromSeconds(12));
+            var release=await Updater.CheckAsync(check.Token);
+            if(release==null){await Send(RemoteUpdateStage.Current);return;}
+            string version=release.Version.ToString(3);
+            if(!await Send(RemoteUpdateStage.Downloading,version))return;
+            bool restart=await Updater.InstallAsync(release,_=>{},cancel.Token,UpdateStartup.Tray,async ()=>{
+                if(!Allowed())return false;
+                request.WaitingForViewer=true;
+                if(!await Send(RemoteUpdateStage.Restarting,version))return false;
+                await request.Receipt.Task.WaitAsync(TimeSpan.FromSeconds(8),cancel.Token);
+                return Allowed();
+            });
+            if(!restart){await Send(RemoteUpdateStage.Unavailable);return;}
+            await CloseForUpdateAsync();
+        }catch(OperationCanceledException)when(active.Token.IsCancellationRequested){}
+        catch(Exception ex){
+            StreamTrace.Write($"remote app update failed: {ex.GetType().Name} 0x{ex.HResult:X8}");
+            await Send(RemoteUpdateStage.Failed);
+        }finally{
+            if(ReferenceEquals(hostUpdate,request))hostUpdate=null;
+        }
+    }
+
+    static async Task<bool> SendRemoteUpdateProgressAsync(Session active,int id,RemoteUpdateStage stage,string? version=null)
+    {
+        try{
+            await active.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(id,stage,version)))
+                .WaitAsync(TimeSpan.FromSeconds(8),active.Token).ConfigureAwait(false);
+            return true;
+        }catch(Exception){return false;}
+    }
+
+    async Task CloseForUpdateAsync()
+    {
+        busy=true;
+        exitRequested=true;
+        End("Επανεκκίνηση FlameSupport…");
+        await disconnecting;
+        if(!IsDisposed)Close();
+    }
+
+    Task<bool> ReceiveRemoteUpdateAsync(Session active,RemoteUpdateProgress progress) => InvokeAsync(()=>{
+        if(session!=active||!CanControl||remoteUpdatePending==0||remoteUpdatePending!=progress.RequestId)return false;
+        var version=RemoteUpdateProgress.ParseVersion(progress.Version);
+        switch(progress.Stage){
+            case RemoteUpdateStage.Checking:
+                ShowRemoteUpdateNotice("Έλεγχος έκδοσης στο άλλο PC…");
+                break;
+            case RemoteUpdateStage.Downloading when version!=null:
+                ShowRemoteUpdateNotice($"Λήψη v{version} στο άλλο PC…");
+                break;
+            case RemoteUpdateStage.Restarting when version!=null&&active.PeerKey is {Length:>0} key&&updateReconnect==null:
+                updateReconnect=new ViewerUpdateReconnect(active,key,version,requestedMonitor);
+                ShowRemoteUpdateNotice($"Επανεκκίνηση του FlameSupport στο άλλο PC για v{version}…");
+                return true;
+            case RemoteUpdateStage.Current:
+                FinishRemoteUpdate("Το άλλο PC έχει την τελευταία έκδοση.");
+                break;
+            case RemoteUpdateStage.Unavailable:
+                FinishRemoteUpdate("Η ενημέρωση δεν μπορεί να ξεκινήσει ή να συνεχιστεί τώρα στο άλλο PC.");
+                break;
+            case RemoteUpdateStage.Failed:
+                FinishRemoteUpdate("Η ενημέρωση στο άλλο PC απέτυχε.");
+                break;
+        }
+        return false;
+    },active.Token);
+
+    void FinishRemoteUpdate(string message)
+    {
+        remoteUpdatePending=0;
+        updateReconnect=null;
+        ShowRemoteUpdateNotice(message,finished:true);
+        RefreshRemoteUpdateButton();
+    }
+
+    void ShowRemoteUpdateNotice(string message,bool finished=false)
+    {
+        remoteUpdateNotice=message;
+        remoteUpdateNoticeUntil=finished||remoteUpdatePending==0?Environment.TickCount64+8000:long.MaxValue;
+        RefreshSessionStatus();
+    }
+
+    void RefreshSessionStatus()
+    {
+        long now=Environment.TickCount64;
+        string text=now<remoteUpdateNoticeUntil&&remoteUpdateNotice!=null?remoteUpdateNotice:
+            now<sessionNoticeUntil&&sessionNotice!=null?sessionNotice:status.Text;
+        if(remoteStats.Text==text)return;
+        remoteStats.Text=text;
+        if(CanControl||IsReconnectingAfterUpdate)monitorTips.SetToolTip(remoteStats,text);
+    }
+}

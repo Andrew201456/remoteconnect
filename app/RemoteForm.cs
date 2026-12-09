@@ -23,10 +23,7 @@ internal sealed partial class RemoteForm : Form
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
     readonly ActionButton exitButton=new(){Name="ExitApplication",Text="Έξοδος",AccessibleName="Πλήρης έξοδος από το FlameSupport",AutoSize=true,ForeColor=Theme.Error};
     readonly ActionButton join=new() { Text = "Σύνδεση", AutoSize = false };
-    readonly CheckBox relayOnly=new(){
-        Name="RelayOnly",Text="Σύνδεση μέσω relay",AutoSize=true,ForeColor=Theme.Muted,
-        BackColor=Color.Transparent,Margin=new Padding(0,3,0,3)
-    };
+    bool preferRelay;
     readonly ActionButton copy=new(){
         Text="Αντιγραφή",AccessibleName="Αντιγραφή του ID μου",Glyph=ButtonGlyph.Copy,
         AutoSize=false,Size=new Size(38,38),Padding=Padding.Empty,Margin=Padding.Empty
@@ -74,7 +71,7 @@ internal sealed partial class RemoteForm : Form
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly TableLayoutPanel sessionBar=new(){
-        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=6,RowCount=1,Margin=Padding.Empty,
+        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=7,RowCount=1,Margin=Padding.Empty,
         Padding=new Padding(10,3,9,4),BackColor=Theme.Card
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
@@ -103,11 +100,12 @@ internal sealed partial class RemoteForm : Form
     // Keep the existing wire values; mode 0 is adaptive balanced and mode 2 is legacy balanced.
 
     Form? accessNotice;
+    bool accessNoticeAudio,servicesStarted;
     NotifyIcon? appTray;
     ContextMenuStrip? appTrayMenu;
     bool exitRequested;
     int displayedCursor=-1;
-    ToolStripItem? activeNoticeItem,trayStatusItem,trayDisconnectItem,trayPauseItem,trayResumeItem;
+    ToolStripItem? activeNoticeItem,trayStatusItem,clipboardNoticeItem,trayDisconnectItem,trayPauseItem,trayResumeItem;
     bool fullscreen;
     Rectangle windowedBounds;
     FormWindowState windowedState;
@@ -121,9 +119,10 @@ internal sealed partial class RemoteForm : Form
 
     public RemoteForm():this(startServices:true) { }
 
-    internal RemoteForm(bool startServices)
+    internal RemoteForm(bool startServices,UpdateStartup? updated=null)
     {
         directory = new DeviceDirectory(identity);
+        paused=updated==UpdateStartup.Paused;
         Text = "FlameSupport";
         Icon=FlameMark.AppIcon;
         SuspendLayout();
@@ -150,11 +149,7 @@ internal sealed partial class RemoteForm : Form
         VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();};
         LoadSettings();
         UpdateButtons();
-        if(startServices)Shown+=async (_,_)=>{
-            InitializeAppTray();
-            MfVideo.WarmUp();
-            await Task.WhenAll(PrepareCodecOnStartupAsync(),RegisterAsync());
-        };
+        if(startServices)Shown+=async (_,_)=>await StartServicesAsync(updated.HasValue);
         retry.Click += async (_,_) => await RegisterAsync();
         settings.Click += (_,_) => OpenSettings();
         join.Click += async (_,_) => await JoinAsync();
@@ -178,7 +173,6 @@ internal sealed partial class RemoteForm : Form
             lock(inputGate){if(inputSession==null)ReleaseInput();}
             await ListenAsync();
         };
-        if(startServices)listener.Start();
         timer.Tick+=(_,_)=>{if(CanControl&&Visible&&WindowState!=FormWindowState.Minimized)UpdateStreamStats();};
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
         screen.MouseMove += async (_,e)=>{
@@ -239,12 +233,12 @@ internal sealed partial class RemoteForm : Form
             if(e.CloseReason==CloseReason.UserClosing&&!exitRequested){
                 e.Cancel=true;
                 // X ends an active or connecting session, not an idle listener.
-                if(session!=null&&!listening)End("Η σύνδεση τερματίστηκε.");
+                if(IsReconnectingAfterUpdate||(session!=null&&!listening))End("Η σύνδεση τερματίστηκε.");
                 Hide();return;
             }
             closing=true; listener.Stop(); timer.Stop(); clipboardTimer.Stop(); End("Closed");
             if(appTray!=null){appTray.Visible=false;appTray.Dispose();appTray=null;}
-            appTrayMenu?.Dispose();appTrayMenu=null;activeNoticeItem=trayStatusItem=trayDisconnectItem=trayPauseItem=trayResumeItem=null;identity.Dispose(); };
+            appTrayMenu?.Dispose();appTrayMenu=null;activeNoticeItem=trayStatusItem=clipboardNoticeItem=trayDisconnectItem=trayPauseItem=trayResumeItem=null;identity.Dispose(); };
     }
     void RequestAppExit(){exitRequested=true;Close();}
 
