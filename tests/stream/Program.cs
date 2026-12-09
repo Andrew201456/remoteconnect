@@ -972,7 +972,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
     var settingsButton=controls.OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
     var systemButton=controls.OfType<Button>().Single(b=>b.Name=="SessionSystemActions");
-    var remoteUpdate=controls.OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
+    var remoteUpdate=controls.OfType<ActionButton>().Single(b=>b.Name=="RemoteAppUpdate");
     var disconnectButton=controls.OfType<Button>().Single(b=>b.Name=="SessionDisconnect");
     var fullscreenButton=controls.OfType<Button>().Single(b=>b.Name=="SessionFullscreen");
     var toolbarMonitors=controls.OfType<MonitorPicker>().Single(c=>c.Name=="SessionMonitors");
@@ -1095,9 +1095,13 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             toolbarControls.All(c=>c.Visible&&c.Width>0&&sessionToolbar.ClientRectangle.Contains(c.Bounds))&&
             toolbarControls.Zip(toolbarControls.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
             "peer, status and all toolbar actions fit in a single row even at minimum width");
-        Check(remoteUpdate.AccessibleName=="Ενημέρωση απομακρυσμένου υπολογιστή"&&
-            remoteUpdate.Text==(width==wideWidth?"Ενημέρωση απομακρυσμένου υπολογιστή":"Ενημέρωση"),
-            "remote updater is labeled and fits the session toolbar at both widths");
+        var toolTips=(ToolTip)typeof(RemoteForm).GetField("monitorTips",
+            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+        Check(remoteUpdate.Glyph==ButtonGlyph.Update&&remoteUpdate.Size==fullscreenButton.Size&&remoteUpdate.TabStop&&
+            remoteUpdate.AccessibleName=="Ενημέρωση απομακρυσμένου υπολογιστή"&&
+            toolTips.GetToolTip(remoteUpdate)==remoteUpdate.AccessibleName+"\r\n"+remoteUpdate.AccessibleDescription&&
+            remoteUpdate.AccessibleDescription?.Contains("FlameSupport")==true,
+            "remote updater fits the toolbar and explains its action on hover");
         Check(sessionStatus.Width>=TextRenderer.MeasureText(sessionStatus.Text,sessionStatus.Font,Size.Empty,TextFormatFlags.SingleLine).Width&&
             sessionPeer.Width-sessionPeer.Padding.Left>=TextRenderer.MeasureText(sessionPeer.Text,sessionPeer.Font,Size.Empty,TextFormatFlags.SingleLine).Width,
             "the full peer ID and frame status are readable beside the actions");

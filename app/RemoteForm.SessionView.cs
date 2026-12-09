@@ -277,10 +277,9 @@ internal sealed partial class RemoteForm
         }
         void FitMonitors(){
             bool compact=sessionBar.ClientSize.Width<LogicalToDeviceUnits(880);
-            remoteUpdateButton.Text=compact?"Ενημέρωση":RemoteUpdateLabel;
             int inset=LogicalToDeviceUnits(compact?10:18);
             foreach(var button in actions){
-                if(button==fullScreenButton)continue;
+                if(button.Glyph is ButtonGlyph.Fullscreen or ButtonGlyph.Update)continue;
                 int textWidth=TextRenderer.MeasureText(button.Text,button.Font,Size.Empty,
                     TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width;
                 button.Size=new Size(textWidth+inset,LogicalToDeviceUnits(34));

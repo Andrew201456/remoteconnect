@@ -107,7 +107,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update }
 
 internal sealed class ActionButton : Button
 {
@@ -276,6 +276,11 @@ internal sealed class ActionButton : Button
             graphics.DrawLines(stroke,[new(x+11,y+1),new(x+15,y+1),new(x+15,y+5)]);
             graphics.DrawLines(stroke,[new(x+1,y+11),new(x+1,y+15),new(x+5,y+15)]);
             graphics.DrawLines(stroke,[new(x+11,y+15),new(x+15,y+15),new(x+15,y+11)]);
+        }else if(glyph==ButtonGlyph.Update){
+            graphics.DrawArc(stroke,x+2,y+2,12,12,200,140);
+            graphics.DrawLines(stroke,[new(x+14,y+2),new(x+14,y+6),new(x+10,y+6)]);
+            graphics.DrawArc(stroke,x+2,y+2,12,12,20,140);
+            graphics.DrawLines(stroke,[new(x+2,y+14),new(x+2,y+10),new(x+6,y+10)]);
         }else{
             graphics.DrawLines(stroke,new Point[]{new(x+1,y+11),new(x+1,y+1),new(x+11,y+1)});
             using var front=Theme.Round(new Rectangle(x+5,y+5,10,10),2);

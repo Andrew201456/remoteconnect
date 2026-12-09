@@ -10,9 +10,11 @@ internal sealed record RemoteUpdateProgress(int RequestId,RemoteUpdateStage Stag
 internal sealed partial class RemoteForm
 {
     const string RemoteUpdateLabel="Ενημέρωση απομακρυσμένου υπολογιστή";
+    const string RemoteUpdateDescription="Ελέγχει για νέα έκδοση του FlameSupport και την εγκαθιστά στο άλλο PC.";
     const string UpdateReconnectMessage="Επανασύνδεση μετά την ενημέρωση…";
     readonly ActionButton remoteUpdateButton=new(){
-        Name="RemoteAppUpdate",Text=RemoteUpdateLabel,AccessibleName=RemoteUpdateLabel,Quiet=true
+        Name="RemoteAppUpdate",Text="↻",AccessibleName=RemoteUpdateLabel,Size=new Size(36,34),
+        AccessibleDescription=RemoteUpdateDescription,Glyph=ButtonGlyph.Update
     };
 
     sealed class HostUpdateRequest(Session session,int id)
@@ -50,8 +52,8 @@ internal sealed partial class RemoteForm
     {
         bool supported=CanControl&&session?.RemoteUpdates==true;
         remoteUpdateButton.Enabled=supported&&remoteUpdatePending==0;
-        monitorTips.SetToolTip(remoteUpdateButton,CanControl&&!supported
-            ?"Χρειάζεται νεότερο FlameSupport στο άλλο PC.":RemoteUpdateLabel);
+        string description=CanControl&&!supported?"Χρειάζεται νεότερο FlameSupport στο άλλο PC.":RemoteUpdateDescription;
+        monitorTips.SetToolTip(remoteUpdateButton,RemoteUpdateLabel+"\r\n"+description);
     }
 
     async Task RequestRemoteUpdateAsync()
