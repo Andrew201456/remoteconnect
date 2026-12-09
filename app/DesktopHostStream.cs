@@ -283,7 +283,7 @@ internal static class DesktopHostStream
                     ?encoders.Select(activeVideo)
                     :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
                 var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
-                videoSpec=videoSpec with {Bitrate=upload.EncoderBitrate(videoSpec.Bitrate)};
+                videoSpec=upload.FitEncoder(videoSpec,now);
                 int fps=activeVideo.Adaptive||activeVideo.Profile==1?pacer.TargetFps(videoSpec.Fps,now,flow.CongestionDelay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 bool response=activeVideo.IsAutomatic||activeVideo.Profile==1;
@@ -396,6 +396,7 @@ internal static class DesktopHostStream
                 if(s.LiveTuning&&config.Generation!=sentGeneration){
                     await s.SendAsync(new Packet("videoConfig",VideoConfig:config)).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
                     sentGeneration=config.Generation;
+                    StreamTrace.Write($"host encoder {spec.Width}x{spec.Height} fps={spec.Fps} bitrate_kbps={spec.Bitrate/1000} tuning={spec.Tuning}");
                 }
                 if(frames[0].IsTilePatch)Interlocked.Increment(ref tileFrames);
                 for(int i=0;i<frames.Count;i++){

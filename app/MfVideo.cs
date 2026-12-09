@@ -6,7 +6,7 @@ using SharpMediaFoundationInterop.Transforms.H264;
 
 internal sealed record VideoFrame(byte[] Bytes,Size Size,int Generation,bool IsTilePatch=false);
 
-internal enum EncoderTuning { Default, Balanced, Speed }
+internal enum EncoderTuning { Default, Balanced, Speed, Detail }
 
 internal readonly record struct VideoSpec(int Width,int Height,int Fps,int Bitrate,EncoderTuning Tuning=EncoderTuning.Default)
 {
@@ -72,7 +72,7 @@ internal sealed class RealtimeMfEncoder(uint width,uint height,uint fps,uint bit
         TrySet(RealTime,true);
         TrySet(BPictureCount,0u);
         if(tuning!=EncoderTuning.Default)
-            TrySet(QualityVsSpeed,tuning==EncoderTuning.Speed?0u:25u);
+            TrySet(QualityVsSpeed,tuning switch {EncoderTuning.Speed=>0u,EncoderTuning.Detail=>70u,_=>25u});
         if(tuning==EncoderTuning.Speed)TrySet(Cabac,false);
     }
 

@@ -80,6 +80,10 @@ internal static class DesktopViewerStream
                     }else if(packet.Type=="cursor"&&s.CursorSync&&RemoteCursor.Valid(packet.CursorKind)){
                         slot.SetCursor(packet.CursorKind,packet.MonitorEpoch);
                     }else if(packet.Type=="streamStats"&&s.LiveTuning&&packet.StreamStats is { } stats){
+                        var previous=slot.HostStats;
+                        if(previous==null||previous.Width!=stats.Width||previous.Height!=stats.Height||
+                            previous.TargetKbps!=stats.TargetKbps||previous.TargetFps!=stats.TargetFps)
+                            StreamTrace.Write($"viewer remote video {stats.Width}x{stats.Height} target_fps={stats.TargetFps} bitrate_kbps={stats.TargetKbps} upload_limit_kbps={stats.UploadBudgetKbps}");
                         slot.HostStats=stats;
                         Interlocked.Exchange(ref slot.HostStatsAt,Environment.TickCount64);
                     }else if(packet.Type=="streamIdle"&&s.LiveTuning){

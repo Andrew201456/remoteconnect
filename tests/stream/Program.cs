@@ -1,7 +1,12 @@
 using System.Drawing.Imaging;
 
 internal static class StreamChecks {
-[STAThread] public static void Main(){
+[STAThread] public static void Main(string[] args){
+if(args is ["--image-quality"]){
+    try{ScreenQualityChecks.Verify();}
+    catch(Exception ex){Console.Error.WriteLine(ex.Message);Environment.ExitCode=1;}
+    return;
+}
 ApplicationConfiguration.Initialize();
 static void Check(bool ok,string name){
     if(!ok)throw new Exception(name);
@@ -473,6 +478,13 @@ var wanUpload=new ScreenUploadBudget(lan:false);
 var lanUpload=new ScreenUploadBudget(lan:true);
 Check(wanUpload.Kbps==512&&lanUpload.Kbps==1000&&wanUpload.EncoderBitrate(8000000)<=512000,
     "all presets start at a conservative screen upload budget");
+var requestedHd=new VideoSpec(1920,1080,60,8_000_000,EncoderTuning.Balanced);
+var initialHd=wanUpload.FitEncoder(requestedHd,0);
+Check(initialHd.Width==1920&&initialHd.Height==1080&&initialHd.Fps==15&&
+    initialHd.Bitrate==wanUpload.EncoderBitrate(requestedHd.Bitrate)&&initialHd.Tuning==EncoderTuning.Detail,
+    "constrained Full HD keeps its resolution and spends the upload budget on fewer, sharper frames");
+Check(new ScreenUploadBudget(lan:false).FitEncoder(requestedHd with {Width=960,Height=540},0).Fps==30,
+    "a smaller canvas can run faster at the same upload rate");
 long clock=System.Diagnostics.Stopwatch.Frequency;
 wanUpload.RecordWritten(ScreenUploadBudget.RecordBytes,0);
 long recordSpacing=wanUpload.Remaining(0);
@@ -481,12 +493,19 @@ wanUpload.RecordWritten(ScreenUploadBudget.RecordBytes,10*clock);
 Check(wanUpload.Remaining(10*clock)==recordSpacing,"the first write after idle does not start a burst");
 for(long now=0;now<=10000;now+=1000)wanUpload.Acknowledge(now,1024,0);
 Check(wanUpload.Kbps==512,"an idle screen cannot raise the upload budget");
-for(long now=11000;now<=180000;now+=1000)wanUpload.Acknowledge(now,wanUpload.Kbps*125,0);
+for(long now=11000;now<=180000;now+=1000){
+    wanUpload.Acknowledge(now,wanUpload.Kbps*125,0);
+    wanUpload.FitEncoder(requestedHd,now);
+}
 Check(wanUpload.Kbps==2000,"useful steady delivery grows the Internet budget slowly up to its ceiling");
+Check(wanUpload.FitEncoder(requestedHd,180000).Fps==30,"sustained capacity restores a higher Full HD cadence");
 wanUpload.Acknowledge(181000,64000,280);
 Check(wanUpload.Kbps==1000,"a large increase in delivery delay halves the upload budget");
+Check(wanUpload.FitEncoder(requestedHd,181000).Fps==30&&wanUpload.FitEncoder(requestedHd,182000).Fps==30,
+    "a brief rate change does not restart the encoder");
 for(long now=182000;now<=188000;now+=1000)wanUpload.Acknowledge(now,wanUpload.Kbps*125,0);
 Check(wanUpload.Kbps==1000,"the reduced rate is held while a congested path settles");
+Check(wanUpload.FitEncoder(requestedHd,188000).Fps==24,"a sustained lower budget reduces the encoder cadence");
 wanUpload.ObserveAckWait(189000,1600,80);
 wanUpload.ObserveAckWait(190000,2600,80);
 wanUpload.ObserveAckWait(191000,3600,80);
@@ -716,6 +735,7 @@ if(Environment.GetEnvironmentVariable("FLAMESUPPORT_TEST_AVC444")=="1"){
     }
     Check(Avc444.CanEncodeAsync(CancellationToken.None).GetAwaiter().GetResult(),"automatic startup prepares the AVC 4:4:4 encoder");
     Check(Avc444.CanDecodeAsync(CancellationToken.None).GetAwaiter().GetResult(),"automatic startup prepares the AVC 4:4:4 decoder");
+    ScreenQualityChecks.Verify();
     foreach(var backend in H264Backends.Hardware)
         Check(Avc444.IsEncoderInAddon(backend),$"{H264Backends.Name(backend)} is registered in the verified FFmpeg add-on");
     var spec=balanced with {Fps=30};

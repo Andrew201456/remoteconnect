@@ -128,6 +128,7 @@ internal static class Avc444
 internal sealed unsafe class Avc444Encoder : IDisposable
 {
     readonly Size size,codedSize;
+    readonly bool detail;
     AVCodecContext* codec;
     AVFrame* rgb;
     AVFrame* yuv;
@@ -139,6 +140,7 @@ internal sealed unsafe class Avc444Encoder : IDisposable
     internal Avc444Encoder(VideoSpec spec,bool chroma444=true,H264Backend backend=H264Backend.X264)
     {
         bool hardware=H264Backends.IsHardware(backend);
+        detail=backend==H264Backend.X264&&spec.Tuning==EncoderTuning.Detail;
         if(hardware&&chroma444)throw new ArgumentException("GPU encoder requires H264 4:2:0.");
         size=new Size(spec.Width,spec.Height);
         // Keep the full macroblock surface for the Windows NV12 decoder.
@@ -189,7 +191,9 @@ internal sealed unsafe class Avc444Encoder : IDisposable
                 Set("frame_skipping","0");
                 break;
             default:
-                Set("preset",tuning switch {EncoderTuning.Speed=>"ultrafast",EncoderTuning.Balanced=>"superfast",_=>"veryfast"});Set("tune","zerolatency");Set("profile",chroma444?"high444":"baseline");
+                Set("preset",tuning switch {EncoderTuning.Speed=>"ultrafast",EncoderTuning.Balanced=>"superfast",_=>"veryfast"});Set("tune","zerolatency");
+                Set("profile",chroma444?"high444":detail?"high":"baseline");
+                if(detail)Set("crf","22");
                 Set("x264-params","repeat-headers=1:scenecut=0:sliced-threads=1");
                 break;
         }
@@ -200,7 +204,10 @@ internal sealed unsafe class Avc444Encoder : IDisposable
     {
         codec->bit_rate=bitrate;
         codec->rc_max_rate=bitrate;
-        codec->rc_buffer_size=Math.Max(1,bitrate/4);
+        // Give the first desktop image room for text. The sender still paces its records.
+        int buffer=bitrate/4;
+        if(detail)buffer=Math.Max(buffer,Math.Min(420_000,bitrate));
+        codec->rc_buffer_size=Math.Max(1,buffer);
         return true;
     }
 
