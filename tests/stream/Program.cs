@@ -108,7 +108,7 @@ Task.Run(async ()=>{
     var error=new IOException("Simulated desktop capture failure.");
     var run=DesktopHostStream.RunAsync(host,[new Rectangle(0,0,640,480)],0,
         (_,_)=>throw new Exception("Protected desktop accepted input."),
-        _=>Task.CompletedTask,(_,_)=>Task.FromResult(false),_=>Task.CompletedTask,
+        _=>Task.CompletedTask,(_,_)=>Task.FromResult(false),(_,_)=>Task.FromResult(false),_=>Task.CompletedTask,
         ()=>Volatile.Read(ref failProbe)==0?DesktopAvailability.Protected:throw error);
     var received=await viewer.ReceiveAsync(deadline.Token);
     Check(viewer.Open(received!.Value.Data) is {Type:"desktopState",DesktopState:{Available:false,Epoch:1}}&&
@@ -328,6 +328,76 @@ Task.Run(async ()=>{
     var uploaded=source.SendClipboardImageAsync(screenshot,1,0,timeout.Token);
     await Task.WhenAll(uploaded,assemble,receiveReceipts);
     Check(await uploaded,"clipboard image sender completes after the final receipt");
+
+    var fileFolder=Directory.CreateTempSubdirectory("flamesupport-file-test-");
+    string samplePath=Path.Combine(fileFolder.FullName,"δοκιμή.bin");
+    string emptyPath=Path.Combine(fileFolder.FullName,"κενό.txt");
+    string largePath=Path.Combine(fileFolder.FullName,"large.bin");
+    try {
+        File.WriteAllBytes(samplePath,screenshot);
+        File.WriteAllBytes(emptyPath,[]);
+        using (var large=File.Create(largePath)) large.SetLength(ClipboardFileBundle.MaxBytes+1L);
+        try {
+            ClipboardFileBundle.Pack([largePath],timeout.Token);
+            throw new Exception("Oversized file accepted.");
+        } catch (InvalidDataException) {}
+        foreach (string name in new[]{@"..\escape","C:evil","NUL.txt","file.txt."}) {
+            using var invalid=new MemoryStream();
+            using var writer=new BinaryWriter(invalid);
+            writer.Write((byte)1);writer.Write(name);writer.Write(0);
+            try {
+                using var unexpected=ClipboardFileBundle.Stage(invalid.ToArray(),timeout.Token);
+                throw new Exception("Unsafe file name accepted.");
+            } catch (InvalidDataException) {}
+        }
+        byte[] bundle=ClipboardFileBundle.Pack([samplePath,emptyPath],timeout.Token);
+        Check(!await source.SendClipboardFilesAsync(bundle,timeout.Token),"file sender requires negotiated capability");
+        source.ClipboardFiles=target.ClipboardFiles=true;
+        using var fileTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        foreach(var (sender,recipient) in new[]{(source,target),(target,source)}){
+            IReadOnlyList<string>? stagedPaths=null;
+            using var inbox=new ClipboardFileInbox(recipient,(paths,_)=>{
+                stagedPaths=paths;
+                return Task.FromResult(true);
+            },fileTimeout.Token);
+            try {
+                var send=sender.SendClipboardFilesAsync(bundle,fileTimeout.Token);
+                int receipts=0;
+                while(true){
+                    while(true){
+                        var message=await recipient.ReceiveAsync(fileTimeout.Token);
+                        var payload=recipient.OpenPayload(message!.Value.Data);
+                        await inbox.AcceptAsync(payload);
+                        if(ClipboardImagePart.Read(payload,true,ClipboardImagePart.FileMarker).WantsReceipt)break;
+                    }
+                    var reply=await sender.ReceiveAsync(fileTimeout.Token);
+                    var packet=sender.Open(reply!.Value.Data);
+                    Check(packet.Type=="clipboardFilesAck"&&packet.ClipboardImageResult!=null,"file receipt uses encrypted return channel");
+                    var receipt=packet.ClipboardImageResult!;
+                    sender.AcknowledgeClipboardFiles(receipt);
+                    receipts++;
+                    if(receipt.ReceivedBytes==bundle.Length||receipt.ReceivedBytes==-1)break;
+                }
+                Check(await send&&receipts>1&&stagedPaths is {Count:2}&&
+                    Path.GetFileName(stagedPaths[0])=="δοκιμή.bin"&&File.ReadAllBytes(stagedPaths[0]).SequenceEqual(screenshot)&&
+                    Path.GetFileName(stagedPaths[1])=="κενό.txt"&&new FileInfo(stagedPaths[1]).Length==0,
+                    sender.Host?"host can send clipboard files to viewer":"viewer can send clipboard files to host");
+            } finally {
+                if(stagedPaths is {Count:>0}){
+                    foreach(string path in stagedPaths){
+                        File.Delete(path);
+                        Directory.Delete(Path.GetDirectoryName(path)!);
+                    }
+                    Directory.Delete(Path.GetDirectoryName(Path.GetDirectoryName(stagedPaths[0]))!);
+                }
+            }
+        }
+    } finally {
+        File.Delete(largePath);
+        File.Delete(emptyPath);
+        File.Delete(samplePath);
+        fileFolder.Delete();
+    }
 }).GetAwaiter().GetResult();
 
 

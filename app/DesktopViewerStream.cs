@@ -3,12 +3,14 @@ using System.Net.WebSockets;
 
 internal static class DesktopViewerStream
 {
-    internal static async Task RunAsync(Session s,LatestDesktopFrame slot,Func<string,Task> clipboard,Func<MonitorInfo[],Task> monitors,RemoteAudioPlayback? audio)
+    internal static async Task RunAsync(Session s,LatestDesktopFrame slot,Func<string,Task> clipboard,
+        Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<MonitorInfo[],Task> monitors,RemoteAudioPlayback? audio)
     {
         using var parts=new ImageParts();
         using var video=new MfVideoDecoder();
         await using var incoming=new ViewerReceiveAhead(s.ReceiveAsync,s.Token);
         using var clipboardUpdates=new LatestViewerClipboard(clipboard,s.Token);
+        using var files=new ClipboardFileInbox(s,pasteFiles,s.Token);
         Avc444Decoder? avc=null;
         Bitmap? tileCanvas=null;
         int lastFullGeneration=-1;
@@ -41,6 +43,10 @@ internal static class DesktopViewerStream
                     var text=clip.Add(data);if(text!=null)clipboardUpdates.Post(text);
                     continue;
                 }
+                if(data[0]==ClipboardImagePart.FileMarker){
+                    await files.AcceptAsync(data).ConfigureAwait(false);
+                    continue;
+                }
                 if(data[0]==RemoteAudioWire.Marker){
                     if(!s.LiveAudio||audio==null||!RemoteAudioWire.IsFrame(data))throw new InvalidDataException("Invalid audio frame.");
                     audio.Accept(data);
@@ -61,6 +67,8 @@ internal static class DesktopViewerStream
                         slot.RecordInputEcho(packet.InputStamp,Stopwatch.GetTimestamp());
                     }else if(packet.Type=="clipboardImageAck"&&s.ClipboardImages&&packet.ClipboardImageResult is { } receipt){
                         s.AcknowledgeClipboardImage(receipt);
+                    }else if(packet.Type=="clipboardFilesAck"&&s.ClipboardFiles&&packet.ClipboardImageResult is { } fileReceipt){
+                        s.AcknowledgeClipboardFiles(fileReceipt);
                     }else if(packet.Type=="systemActionResult"&&s.SystemActions){
                         slot.SystemActionResult=packet.SystemActionError??"Η εντολή έγινε αποδεκτή.";
                         slot.FrameAvailable?.Invoke();

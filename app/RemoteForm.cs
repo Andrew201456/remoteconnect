@@ -66,7 +66,7 @@ internal sealed partial class RemoteForm : Form
     RemoteAudioPlayback? viewerAudio;
     int viewerVolume=100;
     Label? accessNoticeText;
-    bool allowSystemAudio;
+    bool allowSystemAudio,allowClipboardFiles;
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
     WindowsKeyCapture? windowsKeyCapture;
@@ -206,16 +206,16 @@ internal sealed partial class RemoteForm : Form
         screen.KeyDown += (_,e) => {
             if(!CanControl)return;
             e.Handled=true;
-            if(e.KeyCode==Keys.V&&(clipboardImageKeyDown||
-                (e.Modifiers==Keys.Control&&TryStartClipboardImagePaste()))){
-                clipboardImageKeyDown=true;
+            if(e.KeyCode==Keys.V&&(clipboardPasteKeyDown||
+                (e.Modifiers==Keys.Control&&TryHandleSpecialClipboardPaste()))){
+                clipboardPasteKeyDown=true;
                 return;
             }
             QueueKeyboard("keyDown",e.KeyValue,e.Control&&e.KeyCode==Keys.V);
         };
         screen.KeyUp += (_,e) => {
-            if(e.KeyCode==Keys.V&&clipboardImageKeyDown){
-                clipboardImageKeyDown=false;
+            if(e.KeyCode==Keys.V&&clipboardPasteKeyDown){
+                clipboardPasteKeyDown=false;
                 e.Handled=true;
                 return;
             }

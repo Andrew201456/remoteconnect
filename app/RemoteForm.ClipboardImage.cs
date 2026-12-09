@@ -3,16 +3,18 @@ using System.Runtime.InteropServices;
 internal sealed partial class RemoteForm
 {
     CancellationTokenSource? clipboardImagePaste;
-    bool clipboardImageKeyDown;
+    bool clipboardPasteKeyDown;
 
     // Called only for an explicit Ctrl+V in the viewer, on the STA thread.
-    bool TryStartClipboardImagePaste()
+    bool TryHandleSpecialClipboardPaste()
     {
         if (clipboardImagePaste != null)
             return true;
         if (session is not { Host: false } active || !CanControl)
             return false;
         try {
+            if (Clipboard.ContainsFileDropList())
+                return clipboardBridge?.FilePasteBlocked() == true;
             if (!Clipboard.ContainsImage())
                 return false;
         } catch (ExternalException) {
@@ -68,7 +70,7 @@ internal sealed partial class RemoteForm
 
     void CancelClipboardImagePaste()
     {
-        clipboardImageKeyDown = false;
+        clipboardPasteKeyDown = false;
         var pending = clipboardImagePaste;
         clipboardImagePaste = null;
         pending?.Cancel();

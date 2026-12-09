@@ -5,7 +5,8 @@ internal static class DesktopHostStream
 {
     // All capture, encoding, socket I/O and ACK bookkeeping happen on background threads.
     internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Task> input,
-        Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,Func<bool,Task> audioStatus,
+        Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,
+        Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<bool,Task> audioStatus,
         Func<DesktopAvailability>? probeDesktop=null)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
@@ -24,6 +25,8 @@ internal static class DesktopHostStream
             TimingSamples acknowledgments=default;
             using var clip=new ClipboardWire();
             using var images=new ClipboardImageReceiver();
+            using var files=new ClipboardFileInbox(s,(paths,sequence)=>desktopGate.State.Available
+                ?pasteFiles(paths,sequence):Task.FromResult(false),token);
             // Clipboard/OLE may stall the STA. Never gate input or frame ACKs on it.
             using var clipboardUpdates=new LatestViewerClipboard(clipboard,token);
             Task? inputEcho=null, imagePaste=null;
@@ -38,6 +41,10 @@ internal static class DesktopHostStream
                 if(payload[0]==ClipboardWire.Marker){
                     if(!s.ClipboardText)throw new InvalidDataException();
                     var text=clip.Add(payload);if(text!=null)clipboardUpdates.Post(text);
+                    continue;
+                }
+                if(payload[0]==ClipboardImagePart.FileMarker){
+                    await files.AcceptAsync(payload).ConfigureAwait(false);
                     continue;
                 }
                 if(payload[0]==ClipboardImagePart.Marker){
@@ -55,7 +62,10 @@ internal static class DesktopHostStream
                     continue;
                 }
                 var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(payload)??throw new InvalidDataException();
-                if(packet.Type=="frameAck"){
+                if(packet.Type=="clipboardFilesAck"){
+                    if(!s.ClipboardFiles||packet.ClipboardImageResult is not { } receipt)throw new InvalidDataException();
+                    s.AcknowledgeClipboardFiles(receipt);
+                }else if(packet.Type=="frameAck"){
                     long now=Environment.TickCount64;
                     flow.Ack(now,out long sentAt);
                     acknowledgments.Add(Stopwatch.GetElapsedTime(sentAt).TotalMilliseconds);

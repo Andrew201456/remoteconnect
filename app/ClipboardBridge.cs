@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Collections.Specialized;
 using System.Text;
 
 // Text-only encrypted packets fit the viewer's existing 4096-byte relay limit.
@@ -41,11 +42,15 @@ internal sealed class ClipboardWire : IDisposable
 internal sealed class ClipboardBridge : IDisposable
 {
     readonly Session session;
+    readonly Action<string> fileNotice;
     uint sequence=GetClipboardSequenceNumber();
     string? pendingRemote;
     Task? sending;
+    Task<bool>? sendingFiles;
+    uint fileSequence, remoteFileSequence;
     bool closed;
-    internal ClipboardBridge(Session session){this.session=session;}
+    internal ClipboardBridge(Session session,Action<string> fileNotice)
+    {this.session=session;this.fileNotice=fileNotice;}
 
     internal void ApplyRemote(string text)
     {
@@ -76,6 +81,39 @@ internal sealed class ClipboardBridge : IDisposable
         }catch(ExternalException){return false;}
     }
 
+    internal bool TryApplyRemoteFiles(IReadOnlyList<string> paths,uint before)
+    {
+        if(closed||session.Token.IsCancellationRequested||GetClipboardSequenceNumber()!=before)return false;
+        try{
+            var list=new StringCollection();
+            list.AddRange(paths.ToArray());
+            var data=new DataObject();
+            data.SetFileDropList(list);
+            Clipboard.SetDataObject(data,copy:true,retryTimes:1,retryDelay:0);
+            sequence=remoteFileSequence=GetClipboardSequenceNumber();
+            pendingRemote=null;
+            return true;
+        }catch(ExternalException){return false;}
+    }
+
+    // Keep keyboard forwarding responsive while network transfer is still running.
+    internal bool FilePasteBlocked()
+    {
+        if(!session.ClipboardFiles)return false;
+        _=FlushAsync();
+        uint current=GetClipboardSequenceNumber();
+        if(current!=0&&current==remoteFileSequence)return false;
+        if(current==fileSequence&&sendingFiles is { } transfer){
+            if(transfer.IsCompletedSuccessfully&&transfer.Result)return false;
+            fileNotice(transfer.IsCompleted
+                ?"Τα αρχεία δεν μεταφέρθηκαν. Κάνε ξανά αντιγραφή."
+                :"Η μεταφορά αρχείων συνεχίζεται. Δοκίμασε ξανά μόλις ολοκληρωθεί.");
+        }else{
+            fileNotice("Αντέγραψε ξανά τα αρχεία όσο η σύνδεση είναι ενεργή.");
+        }
+        return true;
+    }
+
     internal async Task FlushAsync()
     {
         if(closed||session.Token.IsCancellationRequested)return;
@@ -87,6 +125,14 @@ internal sealed class ClipboardBridge : IDisposable
         uint current=GetClipboardSequenceNumber();
         if(current==sequence)return;
         try{
+            if(session.ClipboardFiles&&Clipboard.ContainsFileDropList()){
+                if(sendingFiles is {IsCompleted:false})return;
+                string[] paths=Clipboard.GetFileDropList().Cast<string>().ToArray();
+                if(current!=GetClipboardSequenceNumber())return;
+                sequence=fileSequence=current;
+                sendingFiles=SendFilesAsync(paths,current);
+                return;
+            }
             string? text=Clipboard.ContainsText(TextDataFormat.UnicodeText)?Clipboard.GetText(TextDataFormat.UnicodeText):null;
             if(current!=GetClipboardSequenceNumber())return;
             sequence=current;
@@ -95,11 +141,30 @@ internal sealed class ClipboardBridge : IDisposable
             await sending;
         }catch(ExternalException){}catch(ArgumentException){}
     }
+
+    async Task<bool> SendFilesAsync(string[] paths,uint current)
+    {
+        string message;
+        bool ready=false;
+        try{
+            if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return false;
+            var files=await Task.Run(()=>ClipboardFileBundle.Pack(paths,session.Token),session.Token);
+            if(closed||GetClipboardSequenceNumber()!=current||
+                DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return false;
+            ready=await session.SendClipboardFilesAsync(files,session.Token);
+            message=ready?"Τα αρχεία είναι έτοιμα για επικόλληση στο άλλο PC."
+                :"Τα αρχεία δεν μεταφέρθηκαν. Κάνε ξανά αντιγραφή.";
+        }catch(OperationCanceledException)when(session.Token.IsCancellationRequested){return false;}
+        catch(InvalidDataException){message="Επίλεξε έως 16 αρχεία από τοπικό δίσκο, έως 12 MB συνολικά.";}
+        catch(Exception){message="Τα αρχεία δεν μεταφέρθηκαν. Κάνε ξανά αντιγραφή.";}
+        if(!closed&&current==GetClipboardSequenceNumber())fileNotice(message);
+        return ready;
+    }
     async Task SendAsync(string text)
     {
         try{await session.SendClipboardAsync(text);}catch(OperationCanceledException){}
         catch(Exception){/* Clipboard failure must not end screen streaming. */}
     }
     public void Dispose(){closed=true;pendingRemote=null;}
-    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] internal static extern uint GetClipboardSequenceNumber();
 }

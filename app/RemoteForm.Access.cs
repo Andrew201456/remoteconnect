@@ -59,6 +59,7 @@ internal sealed partial class RemoteForm
     void LoadSettings()
     {
         try{allowSystemAudio=Registry.GetValue(RegistryPath,"AllowSystemAudio",0) is 1;}catch{}
+        try{allowClipboardFiles=Registry.GetValue(RegistryPath,"AllowClipboardFiles",0) is 1;}catch{}
         try {
             var stored=Registry.GetValue(RegistryPath,"PrivateSettingsV3",null) as byte[];
             if(stored==null||stored.Length==0)return;
@@ -232,7 +233,22 @@ internal sealed partial class RemoteForm
                     MessageBox.Show(form,"Η ρύθμιση ήχου δεν αποθηκεύτηκε. "+ex.Message);
                 }
             };
-            box.Controls.Add(save);box.Controls.Add(remove);box.Controls.Add(audioAllowed);box.Controls.Add(codec);
+            var filesAllowed=new CheckBox{Text="Μεταφορά αρχείων με αντιγραφή και επικόλληση",
+                AutoSize=true,Checked=allowClipboardFiles};
+            var fileHint=new Label{Text="Ενεργοποίησέ το και στα δύο PC. Η αποστολή αρχίζει με την αντιγραφή κατά τη σύνδεση.",
+                AutoSize=true,MaximumSize=new Size(420,0),ForeColor=Theme.Muted};
+            filesAllowed.CheckedChanged+=(_,_)=>{
+                if(filesAllowed.Checked==allowClipboardFiles)return;
+                try{
+                    Registry.SetValue(RegistryPath,"AllowClipboardFiles",filesAllowed.Checked?1:0,RegistryValueKind.DWord);
+                    allowClipboardFiles=filesAllowed.Checked;
+                }catch(Exception ex){
+                    filesAllowed.Checked=allowClipboardFiles;
+                    MessageBox.Show(form,"Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε. "+ex.Message);
+                }
+            };
+            box.Controls.Add(save);box.Controls.Add(remove);box.Controls.Add(audioAllowed);
+            box.Controls.Add(filesAllowed);box.Controls.Add(fileHint);box.Controls.Add(codec);
             form.Controls.Add(box);form.AcceptButton=save;
             bool saving=false;
             CancellationTokenSource? codecDownload=null;
