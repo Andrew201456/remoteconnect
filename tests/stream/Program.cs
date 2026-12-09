@@ -1330,6 +1330,10 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         var delayedProgress=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",21);
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,delayedProgress])!)&&updateButton.Text=="42%",
             "out-of-order updates cannot move the percentage backwards");
+        var completedDownload=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",100);
+        Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,completedDownload])!)&&updateButton.Text=="100%"&&
+            TextRenderer.MeasureText(updateButton.Text,updateButton.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix)
+                .Width<=updateButton.ClientSize.Width,"the full 100 percent fits on the update icon");
         host.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(
             request.UpdateRequestId,RemoteUpdateStage.Restarting,"1.0.125"))).GetAwaiter().GetResult();
         Packet? ready;

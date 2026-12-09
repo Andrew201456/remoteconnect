@@ -280,11 +280,7 @@ internal sealed partial class RemoteForm
             bool compact=sessionBar.ClientSize.Width<LogicalToDeviceUnits(880);
             int inset=LogicalToDeviceUnits(compact?10:18);
             foreach(var button in actions){
-                if(button==fullScreenButton)continue;
-                if(button==remoteUpdateButton){
-                    button.Size=LogicalToDeviceUnits(new Size(44,34));
-                    continue;
-                }
+                if(button==fullScreenButton||button==remoteUpdateButton)continue;
                 int textWidth=TextRenderer.MeasureText(button.Text,button.Font,Size.Empty,
                     TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width;
                 button.Size=new Size(textWidth+inset,LogicalToDeviceUnits(34));

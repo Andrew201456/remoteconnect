@@ -42,7 +42,9 @@ internal static class ScreenQualityChecks
                 Console.WriteLine("PASS Windows H.264 decodes the low-bandwidth detail profile");
             }
         }
-        VerifyStillImage(current with {Bitrate=upload.EncoderBitrate(ScreenUploadBudget.MinimumKbps*1000)},source);
+        upload.Acknowledge(0,1040,3721);
+        upload.Acknowledge(1000,1040,2846);
+        VerifyStillImage(upload.FitEncoder(previous,1000),source);
     }
 
     static void VerifyStillImage(VideoSpec spec,byte[] source)
