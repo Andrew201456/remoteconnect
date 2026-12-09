@@ -5,10 +5,12 @@ internal static class DesktopHostStream
 {
     // All capture, encoding, socket I/O and ACK bookkeeping happen on background threads.
     internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Task> input,
-        Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,Func<bool,Task> audioStatus)
+        Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,Func<bool,Task> audioStatus,
+        Func<DesktopAvailability>? probeDesktop=null)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
+        probeDesktop??=DesktopAvailabilityCheck.Read;
         var flow=new DesktopFrameWindow();
         var desktopGate=new DesktopSessionGate();
         int mode=initialMode,videoRestart=0;
@@ -29,7 +31,7 @@ internal static class DesktopHostStream
             bool requestedVideoRestart=false;
             while(!token.IsCancellationRequested){
                 if(inputEcho is {IsCompleted:true}){await inputEcho.ConfigureAwait(false);inputEcho=null;}
-                var message=await s.ReceiveAsync().ConfigureAwait(false);
+                var message=await s.ReceiveAsync(token).ConfigureAwait(false);
                 if(message==null)return;
                 if(message.Value.Type!=WebSocketMessageType.Binary)throw new InvalidDataException();
                 var payload=s.OpenPayload(message.Value.Data);
@@ -75,7 +77,7 @@ internal static class DesktopHostStream
                     Volatile.Write(ref options,next with {Audio=s.LiveAudio&&next.Audio});
                 }
                 else if(s.SystemActions&&RemoteSystemActions.IsPowerAction(packet.Type)){
-                    if(!desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)||DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
+                    if(!desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)||probeDesktop()!=DesktopAvailability.Interactive){
                         await s.SendAsync(new Packet("systemActionResult",SystemActionError:"Η επιφάνεια εργασίας δεν είναι διαθέσιμη.")).ConfigureAwait(false);
                         continue;
                     }
@@ -166,6 +168,32 @@ internal static class DesktopHostStream
             long lastCursorPoll=0,nextDesktopProbe=0;
             LiveHostStats? latestStats=null;
             Task? statsOutgoing=null;
+            async Task ObserveDesktop(DesktopAvailability availability,long now){
+                nextDesktopProbe=now+120;
+                if(desktopGate.Observe(availability,now) is not { } desktopState)return;
+                flow.SetDesktopAvailable(desktopState.Available,now);
+                if(outgoing!=null){await outgoing.ConfigureAwait(false);outgoing=null;}
+                video.Reset();
+                Interlocked.Exchange(ref latestStats,null);
+                sentEpoch=-1;
+                lastVideo=lastIdle=0;
+                lastCursor=lastCursorEpoch=-1;
+                if(desktopState.Available){
+                    var currentDisplay=Volatile.Read(ref selection);
+                    await input(new Packet("release"),displays[currentDisplay.Index]).ConfigureAwait(false);
+                }else if(audio!=null){
+                    audio.SetEnabled(false);
+                    audioWanted=false;
+                }
+                if(s.DesktopStatus)
+                    await s.SendAsync(new Packet("desktopState",DesktopState:desktopState))
+                        .WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
+                if(!desktopState.Available&&audioActive){
+                    audioActive=false;
+                    await audioStatus(false).ConfigureAwait(false);
+                }
+                StreamTrace.Write($"host desktop available={desktopState.Available} epoch={desktopState.Epoch} probe={availability}");
+            }
             StreamTrace.Write("v3 background host started");
             while(!token.IsCancellationRequested){
                 if(outgoing is {IsCompleted:true}){await outgoing.ConfigureAwait(false);outgoing=null;}
@@ -173,32 +201,8 @@ internal static class DesktopHostStream
                 if(audioOutgoing is {IsCompleted:true}){await audioOutgoing.ConfigureAwait(false);audioOutgoing=null;}
                 if(statsOutgoing is {IsCompleted:true}){await statsOutgoing.ConfigureAwait(false);statsOutgoing=null;}
                 long now=Environment.TickCount64;
-                if(now>=nextDesktopProbe){
-                    nextDesktopProbe=now+120;
-                    if(desktopGate.Observe(DesktopAvailabilityCheck.Read()) is { } desktopState){
-                        if(outgoing!=null){await outgoing.ConfigureAwait(false);outgoing=null;}
-                        video.Reset();
-                        Interlocked.Exchange(ref latestStats,null);
-                        sentEpoch=-1;
-                        lastVideo=lastIdle=0;
-                        lastCursor=lastCursorEpoch=-1;
-                        if(desktopState.Available){
-                            var currentDisplay=Volatile.Read(ref selection);
-                            await input(new Packet("release"),displays[currentDisplay.Index]).ConfigureAwait(false);
-                        }else if(audio!=null){
-                            audio.SetEnabled(false);
-                            audioWanted=false;
-                        }
-                        if(s.DesktopStatus)
-                            await s.SendAsync(new Packet("desktopState",DesktopState:desktopState))
-                                .WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
-                        if(!desktopState.Available&&audioActive){
-                            audioActive=false;
-                            await audioStatus(false).ConfigureAwait(false);
-                        }
-                        StreamTrace.Write($"host desktop available={desktopState.Available} epoch={desktopState.Epoch}");
-                    }
-                }
+                if(now>=nextDesktopProbe||flow.Expired(now))
+                    await ObserveDesktop(probeDesktop(),now).ConfigureAwait(false);
                 if(flow.Expired(now))throw new IOException("Δεν επιβεβαιώνονται τα frames.");
                 if(!desktopGate.State.Available){
                     await Task.Delay(TimeSpan.FromMilliseconds(120),token).ConfigureAwait(false);
@@ -276,19 +280,21 @@ internal static class DesktopHostStream
                 if(!pacer.TryStart(captureStarted,period)){
                     await captureWait.WaitAsync(pacer.Remaining(captureStarted)).ConfigureAwait(false);continue;
                 }
-                if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
-                    nextDesktopProbe=0;
+                var beforeCapture=probeDesktop();
+                if(beforeCapture!=DesktopAvailability.Interactive){
+                    await ObserveDesktop(beforeCapture,Environment.TickCount64).ConfigureAwait(false);
                     continue;
                 }
                 bool switched=current.Epoch!=sentEpoch;
                 long lastInput=Interlocked.Read(ref lastInputAt);
                 bool interacting=lastInput!=0&&now-lastInput<750;
                 List<VideoFrame>? frames;
+                DesktopAvailability failedDesktop=DesktopAvailability.Interactive;
                 try{
                     frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444,interacting,tilesEnabled&&backend!=H264Backend.Windows);
                     if(video.UsedGdiProbe)Interlocked.Increment(ref gdiProbes);
-                }catch(Exception) when(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
-                    nextDesktopProbe=0;
+                }catch(Exception) when((failedDesktop=probeDesktop())!=DesktopAvailability.Interactive){
+                    await ObserveDesktop(failedDesktop,Environment.TickCount64).ConfigureAwait(false);
                     continue;
                 }catch(Exception ex) when(videoSpec.Fps>VideoWire.RetryFps){
                     StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
@@ -332,23 +338,24 @@ internal static class DesktopHostStream
                 // All batches are sent in capture order, so patch dependencies stay intact.
                 if(outgoing!=null)await outgoing.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                bool desktopInterrupted=false;
+                DesktopAvailability? interrupted=null;
                 while(!flow.CanCaptureFor(response,fps)){
                     long blockedAt=Environment.TickCount64;
-                    if(flow.Expired(blockedAt))throw new IOException("Frame acknowledgment timeout.");
-                    if(blockedAt>=nextDesktopProbe){
-                        desktopInterrupted=DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive;
-                        if(desktopInterrupted)break;
+                    bool expired=flow.Expired(blockedAt);
+                    if(blockedAt>=nextDesktopProbe||expired){
+                        var availability=probeDesktop();
+                        if(availability!=DesktopAvailability.Interactive){interrupted=availability;break;}
                         nextDesktopProbe=blockedAt+120;
                     }
+                    if(expired)throw new IOException("Frame acknowledgment timeout.");
                     long blocked=Stopwatch.GetTimestamp();
                     await captureWait.WaitAsync().ConfigureAwait(false);
                     Interlocked.Add(ref flowWaitTicks,Stopwatch.GetTimestamp()-blocked);
                 }
-                if(desktopInterrupted||DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
+                var afterCapture=interrupted??probeDesktop();
+                if(afterCapture!=DesktopAvailability.Interactive){
                     // The discarded batch can be a reference for later H.264 frames.
-                    video.Reset();
-                    nextDesktopProbe=0;
+                    await ObserveDesktop(afterCapture,Environment.TickCount64).ConfigureAwait(false);
                     continue;
                 }
                 int size=frames.Sum(f=>f.Bytes.Length);
@@ -424,6 +431,10 @@ internal static class DesktopHostStream
         stop.Cancel();
         try{s.Socket.Abort();}catch{}
         try{await first.ConfigureAwait(false);}
+        catch(Exception ex) when(!s.Token.IsCancellationRequested){
+            StreamTrace.Write($"host stream {((first==sender)?"send":"receive")} failed via {s.TransportLabel}: {ex.GetType().Name} 0x{ex.HResult:X8}");
+            throw;
+        }
         finally{try{await Task.WhenAll(reader,sender).ConfigureAwait(false);}catch{}}
     }
 }

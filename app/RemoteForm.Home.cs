@@ -205,11 +205,11 @@ internal sealed partial class RemoteForm
     Surface CreateConnectionPanel()
     {
         var connect=new Surface(1){
-            Name="ConnectionForm",AutoSize=false,RowCount=7,Padding=new Padding(15,16,15,15),
+            Name="ConnectionForm",AutoSize=false,RowCount=8,Padding=new Padding(15,16,15,15),
             BackColor=Color.FromArgb(29,31,49),GradientEnd=HomePanel,
             BorderTint=Color.FromArgb(84,62,116),CornerRadius=15
         };
-        for(int i=0;i<5;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for(int i=0;i<6;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         connect.RowStyles.Add(new RowStyle(SizeType.Absolute,45));
         connect.Controls.Add(CreateCardHeading("ConnectionHeading","Σύνδεση σε άλλο PC",HomeSymbol.Connect),0,0);
@@ -217,6 +217,8 @@ internal sealed partial class RemoteForm
         connect.Controls.Add(Theme.Input(targetId,"ID υπολογιστή"),0,2);
         connect.Controls.Add(Theme.Caption("Κωδικός πρόσβασης",9,true),0,3);
         connect.Controls.Add(Theme.Input(remotePassword,"Κωδικός πρόσβασης"),0,4);
+        connect.Controls.Add(relayOnly,0,5);
+        monitorTips.SetToolTip(relayOnly,"Χρήση της κρυπτογραφημένης διαδρομής Cloudflare όταν είναι επιλεγμένο.");
 
         join.BackColor=Theme.Accent;
         join.VioletAccent=true;
@@ -227,7 +229,7 @@ internal sealed partial class RemoteForm
         join.Height=44;
         join.MinimumSize=new Size(0,44);
         join.MaximumSize=new Size(0,44);
-        connect.Controls.Add(join,0,6);
+        connect.Controls.Add(join,0,7);
         return connect;
     }
 

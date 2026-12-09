@@ -23,6 +23,10 @@ internal sealed partial class RemoteForm : Form
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };
     readonly ActionButton exitButton=new(){Name="ExitApplication",Text="Έξοδος",AccessibleName="Πλήρης έξοδος από το FlameSupport",AutoSize=true,ForeColor=Theme.Error};
     readonly ActionButton join=new() { Text = "Σύνδεση", AutoSize = false };
+    readonly CheckBox relayOnly=new(){
+        Name="RelayOnly",Text="Σύνδεση μέσω relay",AutoSize=true,ForeColor=Theme.Muted,
+        BackColor=Color.Transparent,Margin=new Padding(0,3,0,3)
+    };
     readonly ActionButton copy=new(){
         Text="Αντιγραφή",AccessibleName="Αντιγραφή του ID μου",Glyph=ButtonGlyph.Copy,
         AutoSize=false,Size=new Size(38,38),Padding=Padding.Empty,Margin=Padding.Empty
@@ -34,7 +38,7 @@ internal sealed partial class RemoteForm : Form
     readonly ViewerBox screen=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Visible=false};
     const int PresentFrameMessage=0x8047;
     int presentationPosted;
-    const string DesktopPausedMessage="Η απομακρυσμένη επιφάνεια εργασίας δεν είναι διαθέσιμη.\r\nΑν εμφανίζεται προτροπή των Windows, απάντησε τοπικά στο άλλο PC.";
+    const string DesktopPausedMessage="Η σύνδεση περιμένει όσο εμφανίζεται η προστατευμένη οθόνη των Windows.\r\nΗ εικόνα επανέρχεται όταν ξεκλειδωθεί το άλλο PC ή κλείσει η προτροπή.";
     readonly Label desktopPaused=new(){Dock=DockStyle.Fill,Visible=false,TextAlign=ContentAlignment.MiddleCenter,
         ForeColor=Theme.Text,BackColor=Theme.Viewer,Text=DesktopPausedMessage};
     int presentedDesktopEpoch=-1,shownDesktopStateEpoch;

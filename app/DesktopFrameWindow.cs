@@ -6,6 +6,9 @@ internal sealed class DesktopFrameWindow
     int bytes;
     long delay,baseDelay;
     int samples;
+    const int AckTimeoutMs=10000;
+    bool desktopPaused;
+    long ackGraceUntil;
     const int MaxInFlight=12,MaxBytes=420000;
     // ACK includes network transit plus decode. Compare against the fastest observed
     // ACK rather than treating a stable long route as congestion.
@@ -54,8 +57,17 @@ internal sealed class DesktopFrameWindow
             return sample;
         }
     }
+    internal void SetDesktopAvailable(bool available,long now)
+    {
+        lock(gate){
+            // Keep the FIFO for old ACKs, which can still arrive after resume.
+            if(available&&desktopPaused)ackGraceUntil=now+AckTimeoutMs;
+            desktopPaused=!available;
+        }
+    }
+
     internal bool Expired(long now)
     {
-        lock(gate)return queue.TryPeek(out var oldest)&&now-oldest.At>10000;
+        lock(gate)return !desktopPaused&&now>=ackGraceUntil&&queue.TryPeek(out var oldest)&&now-oldest.At>AckTimeoutMs;
     }
 }

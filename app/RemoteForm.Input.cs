@@ -28,7 +28,7 @@ internal sealed partial class RemoteForm
                 if(session==active&&TryDesktopInputEpoch(out currentEpoch)&&currentEpoch==desktopEpoch&&
                     (type=="release"||!active.MultiMonitor||epoch==requestedMonitorEpoch))
                     await SafeSend(new Packet(type,Key:key,MonitorEpoch:epoch,DesktopEpoch:desktopEpoch));
-            }catch(OperationCanceledException){}catch{if(session==active)End("Connection lost");}
+            }catch(OperationCanceledException){}catch(Exception ex){if(session==active)EndAfterSendFailure(active,ex);}
         }
     }
 
@@ -37,7 +37,15 @@ internal sealed partial class RemoteForm
         var s = session;
         if (s == null) return;
         try { await s.SendAsync(p); }
-        catch { if (session == s) End("Connection lost"); }
+        catch(Exception ex){if(session==s)EndAfterSendFailure(s,ex);}
+    }
+
+    void EndAfterSendFailure(Session active,Exception ex)
+    {
+        StreamTrace.Write($"connection {(active.Host?"host":"viewer")} send failed via {active.TransportLabel}: {ex.GetType().Name} 0x{ex.HResult:X8}");
+        End(!active.Host&&active.IsDirect
+            ?"Χάθηκε η απευθείας σύνδεση. Αν επαναληφθεί, δοκίμασε «Σύνδεση μέσω relay»."
+            :"Χάθηκε η σύνδεση.");
     }
 
     async Task Pointer(MouseEventArgs e,string type,int? capturedEpoch=null)

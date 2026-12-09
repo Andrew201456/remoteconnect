@@ -16,7 +16,7 @@ internal sealed partial class RemoteForm
         if(pass.Length<12){ShowWrongPassword();return;}
         if(listening)End("Σύνδεση…");
         remotePassword.Clear();
-        await StartAsync(false,pass,id);
+        await StartAsync(false,pass,id,relayOnly.Checked);
     }
     void ShowWrongPassword()
     {
@@ -30,7 +30,7 @@ internal sealed partial class RemoteForm
         if(closing||paused||busy||startupCodecCancel!=null||session!=null||directory.Id==null||!Configured||!disconnecting.IsCompleted||Environment.TickCount64<nextListenAt)return;
         await StartAsync(true,localPassword,directory.Id);
     }
-    async Task StartAsync(bool asHost,string password,string hostId)
+    async Task StartAsync(bool asHost,string password,string hostId,bool preferRelay=false)
     {
         if(session!=null||busy||closing)return;
         Session? current=null;
@@ -69,10 +69,15 @@ internal sealed partial class RemoteForm
                 _=ExpirePendingConnection(current,TimeSpan.FromSeconds(25),
                     "Το άλλο PC δεν ολοκλήρωσε τη σύνδεση. Έλεγξε ότι είναι Online.");
             }
-            await ReadLoop(current,password,hostId);
-            if(session==current)End(!asHost&&!accepted
-                ?"Το άλλο PC έκλεισε τη σύνδεση. Έλεγξε τον κωδικό και τα επιτρεπόμενα ID."
-                :"Η σύνδεση τερματίστηκε.");
+            await ReadLoop(current,password,hostId,preferRelay);
+            if(session==current){
+                StreamTrace.Write($"connection {role} reached end of stream via {current.TransportLabel} accepted={accepted}");
+                End(!asHost&&!accepted
+                    ?"Το άλλο PC έκλεισε τη σύνδεση. Έλεγξε τον κωδικό και τα επιτρεπόμενα ID."
+                    :!asHost&&current.IsDirect
+                        ?"Η απευθείας σύνδεση έκλεισε. Αν επαναληφθεί, δοκίμασε «Σύνδεση μέσω relay»."
+                        :"Η σύνδεση τερματίστηκε.");
+            }
         } catch(Exception ex) {
             if(session!=current)return;
             var code=DeviceDirectory.RelayStatus(ex,current?.Socket.HttpStatusCode??0);
@@ -106,7 +111,7 @@ internal sealed partial class RemoteForm
             }
         }catch(OperationCanceledException){}
     }
-    async Task ReadLoop(Session s, string password,string hostId)
+    async Task ReadLoop(Session s, string password,string hostId,bool preferRelay)
     {
         bool helloSent = false;
         bool viewerVideoAvailable=false,viewerAvc444Available=false;
@@ -167,7 +172,7 @@ internal sealed partial class RemoteForm
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,ClipboardImages:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:true,SystemActions:true,RtcTransport:true,DirtyTiles:viewerAvc444Available));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");

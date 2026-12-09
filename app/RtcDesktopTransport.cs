@@ -12,8 +12,7 @@ internal sealed class RtcDesktopTransport : IDisposable
     internal const int MaxRecord=500036,ChunkSize=16384;
     readonly RTCPeerConnection peer;
     readonly TaskCompletionSource<bool> opened=new(TaskCreationOptions.RunContinuationsAsynchronously);
-    readonly Channel<byte[]> incoming=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(32){
-        SingleReader=true,FullMode=BoundedChannelFullMode.Wait});
+    readonly RtcReceiveQueue incoming=new();
     readonly object gate=new();
     readonly RtcRecordAssembler assembler=new();
     RTCDataChannel? channel;
@@ -24,28 +23,30 @@ internal sealed class RtcDesktopTransport : IDisposable
         });
         peer.ondatachannel+=Attach;
         peer.onconnectionstatechange+=state=>{
-            if(state is RTCPeerConnectionState.failed or RTCPeerConnectionState.closed)Fail();
+            if(state==RTCPeerConnectionState.failed)Fail("peer-failed");
+            else if(state==RTCPeerConnectionState.closed)Fail("peer-closed");
         };
     }
-    void Fail(){
-        Interlocked.Exchange(ref failed,1);
+    void Fail(string reason){
+        if(Interlocked.Exchange(ref failed,1)!=0)return;
+        if(reason!="disposed")StreamTrace.Write($"WebRTC transport ended reason={reason}");
         opened.TrySetResult(false);
-        incoming.Writer.TryComplete();
+        incoming.Complete();
     }
     void Attach(RTCDataChannel next){
         if(next.label!="flamesupport-records"||Interlocked.CompareExchange(ref channel,next,null)!=null){
             next.close();return;
         }
         next.onopen+=()=>opened.TrySetResult(true);
-        next.onclose+=Fail;
-        next.onerror+=_=>Fail();
+        next.onclose+=()=>Fail("data-channel-closed");
+        next.onerror+=_=>Fail("data-channel-error");
         next.onmessage+=(_,_,bytes)=>{
             lock(gate){
                 if(Volatile.Read(ref failed)!=0)return;
                 try{
                     var record=assembler.Add(bytes);
-                    if(record!=null&&!incoming.Writer.TryWrite(record))Fail();
-                }catch(InvalidDataException){Fail();}
+                    if(record!=null&&!incoming.TryWrite(record))Fail("receive-backlog-limit");
+                }catch(InvalidDataException){Fail("invalid-record");}
             }
         };
         if(next.readyState==RTCDataChannelState.open)opened.TrySetResult(true);
@@ -101,15 +102,38 @@ internal sealed class RtcDesktopTransport : IDisposable
             offset+=count;
         }
     }
-    internal async Task<byte[]?> ReadAsync(CancellationToken token){
-        try{return await incoming.Reader.ReadAsync(token).ConfigureAwait(false);}
-        catch(ChannelClosedException){return null;}
-    }
+    internal Task<byte[]?> ReadAsync(CancellationToken token)=>incoming.ReadAsync(token);
     public void Dispose(){
         if(Interlocked.Exchange(ref disposed,1)!=0)return;
-        Fail();
+        Fail("disposed");
         try{peer.Dispose();}catch(Exception ex){StreamTrace.Write("WebRTC close: "+ex.GetType().Name);}
     }
+}
+
+// SCTP callbacks cannot wait for the UI or decoder. Buffer bursts in order,
+// with separate bounds for many small records and a few large video records.
+internal sealed class RtcReceiveQueue
+{
+    internal const int RecordLimit = 96, ByteLimit = 4 * 1024 * 1024;
+    readonly Channel<byte[]> channel=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(RecordLimit){
+        SingleReader=true,FullMode=BoundedChannelFullMode.Wait});
+    int bytes;
+
+    internal bool TryWrite(byte[] record){
+        if(Interlocked.Add(ref bytes,record.Length)<=ByteLimit&&channel.Writer.TryWrite(record))return true;
+        Interlocked.Add(ref bytes,-record.Length);
+        return false;
+    }
+
+    internal async Task<byte[]?> ReadAsync(CancellationToken token){
+        try{
+            var record=await channel.Reader.ReadAsync(token).ConfigureAwait(false);
+            Interlocked.Add(ref bytes,-record.Length);
+            return record;
+        }catch(ChannelClosedException){return null;}
+    }
+
+    internal void Complete()=>channel.Writer.TryComplete();
 }
 
 internal sealed class RtcRecordAssembler

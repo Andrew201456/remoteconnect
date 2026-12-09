@@ -45,14 +45,20 @@ using(var viewer=new Session("test",false)){
 }
 var desktopGate=new DesktopSessionGate();
 Check(!desktopGate.AllowsInput(0,false)&&!desktopGate.AllowsInput(0,true),"desktop input starts blocked");
-var firstDesktop=desktopGate.Observe(DesktopAvailability.Interactive);
+var firstDesktop=desktopGate.Observe(DesktopAvailability.Interactive,1000);
 Check(firstDesktop is {Epoch:1,Available:true}&&desktopGate.AllowsInput(1,true)&&
     !desktopGate.AllowsInput(0,true)&&desktopGate.AllowsInput(0,false),"desktop capability requires matching epoch");
-var pausedDesktop=desktopGate.Observe(DesktopAvailability.Protected);
+var pausedDesktop=desktopGate.Observe(DesktopAvailability.Protected,1100);
 Check(pausedDesktop is {Epoch:2,Available:false}&&!desktopGate.AllowsInput(1,true)&&
-    !desktopGate.AllowsInput(0,false)&&desktopGate.Observe(DesktopAvailability.Unknown)==null,
+    !desktopGate.AllowsInput(0,false)&&desktopGate.Observe(DesktopAvailability.Unknown,1200)==null,
     "protected or unknown desktop blocks both new and legacy input");
-var restoredDesktop=desktopGate.Observe(DesktopAvailability.Interactive);
+Check(desktopGate.Observe(DesktopAvailability.Interactive,1300)==null&&
+    desktopGate.Observe(DesktopAvailability.Interactive,1420)==null&&
+    desktopGate.Observe(DesktopAvailability.Protected,1490)==null&&
+    desktopGate.Observe(DesktopAvailability.Interactive,1500)==null&&
+    desktopGate.Observe(DesktopAvailability.Interactive,1739)==null&&
+    !desktopGate.AllowsInput(2,true),"brief interactive readings during Windows sign-in never reopen remote input");
+var restoredDesktop=desktopGate.Observe(DesktopAvailability.Interactive,1500+DesktopSessionGate.ResumeStableMs);
 Check(restoredDesktop is {Epoch:3,Available:true}&&!desktopGate.AllowsInput(1,true)&&
     desktopGate.AllowsInput(3,true),"desktop resume rejects previously queued input");
 var statusPacket=new Packet("desktopState",DesktopStatus:true,DesktopState:restoredDesktop,DesktopEpoch:3);
@@ -69,6 +75,52 @@ using(var desktopFrames=new LatestDesktopFrame()){
     var resumedFrame=desktopFrames.Take(out var resumedSnapshot)!.Value;
     using(resumedFrame.Image)Check(resumedFrame.DesktopEpoch==3&&resumedSnapshot==restoredDesktop,"resumed frame is stamped with the current desktop epoch");
 }
+var lockedWindow=new DesktopFrameWindow();
+lockedWindow.Add(1000,4000,42);
+lockedWindow.SetDesktopAvailable(false,2000);
+Check(!lockedWindow.Expired(25000),"waiting on protected Windows desktop suspends the frame watchdog");
+lockedWindow.SetDesktopAvailable(true,30000);
+Check(!lockedWindow.Expired(39999)&&lockedWindow.Expired(40001),
+    "resume gives old frame acknowledgments time to arrive and restores timeout");
+lockedWindow.Add(30100,3000,54);
+lockedWindow.Ack(30200,out long beforeLockStamp);
+lockedWindow.Ack(30300,out long afterUnlockStamp);
+Check(beforeLockStamp==42&&afterUnlockStamp==54,"late acknowledgments still match their original frames after resume");
+Task.Run(async ()=>{
+    // Keep an idle direct connection open; a failed capture pump must cancel
+    // its sibling read instead of waiting for the peer or dormant relay.
+    using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    using var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
+    listener.Start();
+    var pending=listener.AcceptTcpClientAsync(deadline.Token);
+    using var client=new System.Net.Sockets.TcpClient();
+    await client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint,deadline.Token);
+    using var receiver=await pending;
+    using var host=new Session("protected-desktop-test",true){Authenticated=true,DesktopStatus=true};
+    using var viewer=new Session("protected-desktop-test",false){Authenticated=true,DesktopStatus=true};
+    const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+    typeof(Session).GetField("directClient",ports)!.SetValue(host,client);
+    typeof(Session).GetField("directClient",ports)!.SetValue(viewer,receiver);
+    var key=System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+    typeof(Session).GetField("sendKey",ports)!.SetValue(host,key);
+    typeof(Session).GetField("receiveKey",ports)!.SetValue(viewer,(byte[])key.Clone());
+    int failProbe=0;
+    var error=new IOException("Simulated desktop capture failure.");
+    var run=DesktopHostStream.RunAsync(host,[new Rectangle(0,0,640,480)],0,
+        (_,_)=>throw new Exception("Protected desktop accepted input."),
+        _=>Task.CompletedTask,(_,_)=>Task.FromResult(false),_=>Task.CompletedTask,
+        ()=>Volatile.Read(ref failProbe)==0?DesktopAvailability.Protected:throw error);
+    var received=await viewer.ReceiveAsync(deadline.Token);
+    Check(viewer.Open(received!.Value.Data) is {Type:"desktopState",DesktopState:{Available:false,Epoch:1}}&&
+        !run.IsCompleted,"host announces protected desktop and keeps the direct session open");
+    Volatile.Write(ref failProbe,1);
+    try {
+        await run.WaitAsync(deadline.Token);
+        throw new Exception("Capture failure was lost.");
+    } catch (IOException ex) when (ReferenceEquals(ex,error)) {
+        Check(run.IsCompleted,"a capture failure cancels an outstanding receive on the direct connection");
+    }
+}).GetAwaiter().GetResult();
 using(var started=new ManualResetEventSlim())
 using(var completed=new ManualResetEventSlim()){
     var resumeClipboard=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -175,6 +227,23 @@ using(var target=new Bitmap(40,40,PixelFormat.Format32bppRgb)){
 }
 
 var rtcAssembler=new RtcRecordAssembler();
+Task.Run(async ()=>{
+    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    var burst=new RtcReceiveQueue();
+    var sample=Enumerable.Range(0,48).Select(i=>new byte[]{(byte)i}).ToArray();
+    Check(sample.All(burst.TryWrite),"WebRTC buffers a 48-record burst that exceeded the old 32-record limit");
+    burst.Complete();
+    foreach(var item in sample)
+        if(!ReferenceEquals(item,await burst.ReadAsync(timeout.Token)))throw new Exception("WebRTC reordered a burst");
+    Check(await burst.ReadAsync(timeout.Token)==null,"buffered WebRTC records drain in order at EOF");
+    var large=new RtcReceiveQueue();
+    var record=new byte[RtcDesktopTransport.MaxRecord];
+    for(int i=0;i<RtcReceiveQueue.ByteLimit/record.Length;i++)
+        if(!large.TryWrite(record))throw new Exception("WebRTC rejected a record inside the byte budget");
+    Check(!large.TryWrite(record),"WebRTC burst storage has a hard byte limit");
+    await large.ReadAsync(timeout.Token);
+    Check(large.TryWrite(record),"draining a record returns its capacity");
+}).GetAwaiter().GetResult();
 var rtcRecord=System.Security.Cryptography.RandomNumberGenerator.GetBytes(34000);
 byte[]? rtcReassembled=null;
 for(int offset=0;offset<rtcRecord.Length;offset+=RtcDesktopTransport.ChunkSize){
@@ -802,6 +871,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     Check(inputs.Count(b=>b.ReadOnly)==1&&inputs.Count(b=>b.UseSystemPasswordChar)==1,
         "read-only device ID and masked password");
     var connectionForm=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="ConnectionForm");
+    var relayToggle=controls.OfType<CheckBox>().Single(c=>c.Name=="RelayOnly");
+    Check(relayToggle.Visible&&!relayToggle.Checked&&connectionForm.ClientRectangle.Contains(relayToggle.Bounds),
+        "the optional relay route is reachable at window sizes and defaults to automatic transport");
     var devicePanel=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="DevicePanel");
     var workspace=(TableLayoutPanel)connectionForm.Parent!;
     var connectCell=workspace.GetCellPosition(connectionForm);
