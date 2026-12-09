@@ -408,6 +408,40 @@ Task.Run(async ()=>{
         File.Delete(samplePath);
         fileFolder.Delete();
     }
+
+    // A real encrypted WebRTC stream must still deliver control while a keyframe is paced.
+    using var paceTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    var rate=new ScreenUploadBudget(lan:false);
+    byte[] frameData=screenshot.AsSpan(0,64000).ToArray();
+    target.VideoH264=true;
+    int marked=0;
+    long began=System.Diagnostics.Stopwatch.GetTimestamp();
+    var videoSend=target.SendVideoAsync(new VideoFrame(frameData,bitmap.Size,1),false,rate,paceTimeout.Token,
+        ()=>Interlocked.Increment(ref marked));
+    using var imageParts=new ImageParts();
+    var firstRecord=await source.ReceiveAsync(paceTimeout.Token);
+    var firstPart=source.OpenPayload(firstRecord!.Value.Data);
+    Check(firstPart.Length<=ScreenUploadBudget.RecordBytes&&firstPart[0]==0xF4&&imageParts.Add(firstPart)==null,
+        "screen frames begin with one small encrypted record");
+    await target.SendAsync(new Packet("inputAck",InputStamp:123));
+    bool sawControl=false;
+    byte[]? rebuilt=null;
+    while(!sawControl||rebuilt==null){
+        var message=await source.ReceiveAsync(paceTimeout.Token);
+        var payload=source.OpenPayload(message!.Value.Data);
+        if(payload[0]==(byte)'{'){
+            var control=System.Text.Json.JsonSerializer.Deserialize<Packet>(payload);
+            Check(control is {Type:"inputAck",InputStamp:123}&&rebuilt==null,"control can pass between paced video records");
+            sawControl=true;
+        }else{
+            if(payload.Length>ScreenUploadBudget.RecordBytes)throw new Exception("Oversized screen record");
+            rebuilt=imageParts.Add(payload);
+        }
+    }
+    await videoSend.WaitAsync(paceTimeout.Token);
+    Check(rebuilt.SequenceEqual(VideoWire.Pack(frameData,bitmap.Size,1))&&marked==1&&
+        System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds>=800,
+        "paced WebRTC fragments reassemble and only the final record starts the ACK clock");
 }).GetAwaiter().GetResult();
 
 
@@ -429,6 +463,34 @@ var ackTimings=new DesktopFrameWindow();
 ackTimings.Add(100,50,1000);ackTimings.Add(120,50,1200);
 Check(ackTimings.Ack(130,out long firstStamp)==30&&firstStamp==1000
     &&ackTimings.Ack(140,out long secondStamp)==20&&secondStamp==1200,"ACK timing preserves send order");
+var pacedWindow=new DesktopFrameWindow();
+var pendingPaced=pacedWindow.Add(1000,64000,paced:true);
+Check(!pacedWindow.Expired(20000)&&pacedWindow.AckAge(20000)==0,"intentional pacing does not trigger an ACK timeout");
+pacedWindow.MarkTail(pendingPaced,20000,12345);
+Check(pacedWindow.Expired(30001)&&pacedWindow.Ack(20120,out long tailStamp,out int acknowledged)==120&&
+    tailStamp==12345&&acknowledged==64000,"ACK and timeout are measured from the paced frame's final record");
+var wanUpload=new ScreenUploadBudget(lan:false);
+var lanUpload=new ScreenUploadBudget(lan:true);
+Check(wanUpload.Kbps==512&&lanUpload.Kbps==1000&&wanUpload.EncoderBitrate(8000000)<=512000,
+    "all presets start at a conservative screen upload budget");
+long clock=System.Diagnostics.Stopwatch.Frequency;
+wanUpload.RecordWritten(ScreenUploadBudget.RecordBytes,0);
+long recordSpacing=wanUpload.Remaining(0);
+Check(recordSpacing>=clock/8&&wanUpload.Remaining(10*clock)==0,"a data record consumes budget without accumulating idle credit");
+wanUpload.RecordWritten(ScreenUploadBudget.RecordBytes,10*clock);
+Check(wanUpload.Remaining(10*clock)==recordSpacing,"the first write after idle does not start a burst");
+for(long now=0;now<=10000;now+=1000)wanUpload.Acknowledge(now,1024,0);
+Check(wanUpload.Kbps==512,"an idle screen cannot raise the upload budget");
+for(long now=11000;now<=180000;now+=1000)wanUpload.Acknowledge(now,wanUpload.Kbps*125,0);
+Check(wanUpload.Kbps==2000,"useful steady delivery grows the Internet budget slowly up to its ceiling");
+wanUpload.Acknowledge(181000,64000,280);
+Check(wanUpload.Kbps==1000,"a large increase in delivery delay halves the upload budget");
+for(long now=182000;now<=188000;now+=1000)wanUpload.Acknowledge(now,wanUpload.Kbps*125,0);
+Check(wanUpload.Kbps==1000,"the reduced rate is held while a congested path settles");
+wanUpload.ObserveAckWait(189000,1600,80);
+wanUpload.ObserveAckWait(190000,2600,80);
+wanUpload.ObserveAckWait(191000,3600,80);
+Check(wanUpload.Kbps==ScreenUploadBudget.MinimumKbps,"stalled acknowledgments trigger backoff even without a new sample");
 const long tickPeriod=333_334;
 var pacer=new CapturePacer();
 int stableStarts=0,previousStarts=0;

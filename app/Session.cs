@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -59,6 +60,7 @@ internal sealed partial class Session : IDisposable
     TcpClient? directClient;
     RtcDesktopTransport? rtcTransport;
     internal bool IsDirect => directClient != null || rtcTransport != null;
+    internal bool IsDirectLan => directClient != null;
     internal bool RtcCapable,DirtyTiles,ClipboardImages,ClipboardFiles;
     internal string? HostComputer,HostUser;
     internal int HostWindowsSession=-1;
@@ -141,23 +143,27 @@ internal sealed partial class Session : IDisposable
         if(!Authenticated||!LiveAudio)throw new InvalidOperationException("Audio not negotiated.");
         return SendPayloadAsync(payload);
     }
-    public Task SendVideoAsync(VideoFrame frame,bool more)
+    internal async Task SendVideoAsync(VideoFrame frame,bool more,ScreenUploadBudget upload,CancellationToken token,
+        Action? markTail=null)
     {
         if(!VideoH264||!Authenticated)throw new InvalidOperationException("Video not negotiated.");
-        if(frame.IsTilePatch){
-            if(!DirtyTiles||more)throw new InvalidOperationException("Tile updates not negotiated.");
-            return SendImageAsync(frame.Bytes);
+        if(frame.IsTilePatch&&(!DirtyTiles||more||frame.Bytes.Length>ScreenUploadBudget.RecordBytes))
+            throw new InvalidOperationException("Invalid tile update.");
+        var image=frame.IsTilePatch?frame.Bytes:VideoWire.Pack(frame.Bytes,frame.Size,frame.Generation,more);
+        foreach(var part in ImageParts.Split(image,ScreenUploadBudget.RecordBytes)){
+            // Wait before taking the shared send lock. Input, clipboard and control can pass.
+            await upload.WaitForRecordAsync(token).ConfigureAwait(false);
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            await SendPayloadAsync(part,deadline.Token,part[0]==0xF4?null:markTail).ConfigureAwait(false);
+            upload.RecordWritten(part.Length,Stopwatch.GetTimestamp());
         }
-        return SendImageAsync(VideoWire.Pack(frame.Bytes,frame.Size,frame.Generation,more));
     }
-    async Task SendImageAsync(byte[] payload)
-    {
-        foreach(var part in ImageParts.Split(payload))await SendPayloadAsync(part).ConfigureAwait(false);
-    }
-    async Task SendPayloadAsync(byte[] plain)
+    async Task SendPayloadAsync(byte[] plain,CancellationToken cancellation=default,Action? beforeWrite=null)
     {
         if(Volatile.Read(ref closing)!=0)throw new OperationCanceledException();
-        await sending.WaitAsync(Token).ConfigureAwait(false);
+        var token=cancellation.CanBeCanceled?cancellation:Token;
+        await sending.WaitAsync(token).ConfigureAwait(false);
         try
         {
             if(Volatile.Read(ref closing)!=0)throw new OperationCanceledException();
@@ -172,11 +178,12 @@ internal sealed partial class Session : IDisposable
                 using var aes=new AesGcm(sendKey??throw new CryptographicException(),16);
                 aes.Encrypt(b.AsSpan(8,12),plain,b.AsSpan(36,plain.Length),b.AsSpan(20,16),b.AsSpan(0,8));
                 if(!Host&&!Authenticated&&sent==1)viewerAuthDigest=SHA256.HashData(b.AsSpan(0,length));
+                beforeWrite?.Invoke();
                 if(rtcTransport is { } rtc)
-                    await rtc.SendAsync(b.AsMemory(0,length),Token).ConfigureAwait(false);
+                    await rtc.SendAsync(b.AsMemory(0,length),token).ConfigureAwait(false);
                 else if(directClient is { } direct)
-                    await DirectLanTransport.WriteRecordAsync(direct.GetStream(),b.AsMemory(0,length),Token).ConfigureAwait(false);
-                else await Socket.SendAsync(new ArraySegment<byte>(b,0,length),WebSocketMessageType.Binary,true,Token).ConfigureAwait(false);
+                    await DirectLanTransport.WriteRecordAsync(direct.GetStream(),b.AsMemory(0,length),token).ConfigureAwait(false);
+                else await Socket.SendAsync(new ArraySegment<byte>(b,0,length),WebSocketMessageType.Binary,true,token).ConfigureAwait(false);
             }finally{ArrayPool<byte>.Shared.Return(b);}
         }
         finally { sending.Release(); }

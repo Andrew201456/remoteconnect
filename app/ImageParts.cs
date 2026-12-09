@@ -3,12 +3,13 @@ internal sealed class ImageParts : IDisposable
 {
     const int Limit=8*1024*1024, Chunk=240000;
     MemoryStream? pending;
-    public static IEnumerable<byte[]> Split(byte[] image)
+    public static IEnumerable<byte[]> Split(byte[] image,int recordLimit=490000)
     {
-        if(image.Length>Limit)throw new InvalidDataException();
-        if(image.Length<=490000){yield return image;yield break;}
-        for(int i=0;i<image.Length;i+=Chunk){
-            int n=Math.Min(Chunk,image.Length-i);
+        if(image.Length>Limit||recordLimit is <=1 or >490000)throw new InvalidDataException();
+        if(image.Length<=recordLimit){yield return image;yield break;}
+        int chunk=Math.Min(Chunk,recordLimit-1);
+        for(int i=0;i<image.Length;i+=chunk){
+            int n=Math.Min(chunk,image.Length-i);
             var part=new byte[n+1];part[0]=(byte)(i+n==image.Length?0xF5:0xF4);
             Buffer.BlockCopy(image,i,part,1,n);
             yield return part;

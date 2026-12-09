@@ -2,7 +2,13 @@
 internal sealed class DesktopFrameWindow
 {
     readonly object gate=new();
-    readonly Queue<(long At,int Bytes,long SentAt)> queue=new();
+    internal sealed class PendingFrame(int bytes,long? tailAt,long sentAt)
+    {
+        internal int Bytes {get;}=bytes;
+        internal long? TailAt=tailAt;
+        internal long SentAt=sentAt;
+    }
+    readonly Queue<PendingFrame> queue=new();
     int bytes;
     long delay,baseDelay;
     int samples;
@@ -36,21 +42,30 @@ internal sealed class DesktopFrameWindow
     internal bool CanPrepare(bool sending,bool response=false){lock(gate)return !sending||
         (Math.Max(0,delay-baseDelay)<(response?50:80)&&bytes<180000); }
     internal long Delay {get{lock(gate)return delay;}}
-    internal void Add(long at,int size,long sentAt=0)
+    internal PendingFrame Add(long at,int size,long sentAt=0,bool paced=false)
     {
         lock(gate){
             if(queue.Count>=MaxInFlight||bytes>=MaxBytes)throw new InvalidOperationException("Frame window full.");
-            queue.Enqueue((at,size,sentAt));bytes+=size;
+            var frame=new PendingFrame(size,paced?null:at,sentAt);
+            queue.Enqueue(frame);bytes+=size;
+            return frame;
         }
     }
+    internal void MarkTail(PendingFrame frame,long at,long stamp)
+    {
+        lock(gate){frame.TailAt=at;frame.SentAt=stamp;}
+    }
     internal long Ack(long now)=>Ack(now,out _);
-    internal long Ack(long now,out long sentAt)
+    internal long Ack(long now,out long sentAt)=>Ack(now,out sentAt,out _);
+    internal long Ack(long now,out long sentAt,out int receivedBytes)
     {
         lock(gate){
-            if(queue.Count==0)throw new InvalidDataException("Unexpected frame acknowledgment.");
-            var frame=queue.Dequeue();bytes-=frame.Bytes;
+            if(!queue.TryPeek(out var frame)||frame.TailAt is not long tail)
+                throw new InvalidDataException("Unexpected frame acknowledgment.");
+            queue.Dequeue();bytes-=frame.Bytes;
             sentAt=frame.SentAt;
-            long sample=Math.Max(0,now-frame.At);
+            receivedBytes=frame.Bytes;
+            long sample=Math.Max(0,now-tail);
             baseDelay=samples==0?Math.Max(1,sample):Math.Min(baseDelay,Math.Max(1,sample));
             delay=samples==0?sample:(delay*3+sample)/4;
             samples=Math.Min(1000,samples+1);
@@ -68,6 +83,12 @@ internal sealed class DesktopFrameWindow
 
     internal bool Expired(long now)
     {
-        lock(gate)return !desktopPaused&&now>=ackGraceUntil&&queue.TryPeek(out var oldest)&&now-oldest.At>AckTimeoutMs;
+        return AckAge(now)>AckTimeoutMs;
+    }
+
+    internal long AckAge(long now)
+    {
+        lock(gate)return !desktopPaused&&now>=ackGraceUntil&&queue.TryPeek(out var oldest)&&oldest.TailAt is long tail
+            ?Math.Max(0,now-tail):0;
     }
 }

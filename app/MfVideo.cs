@@ -314,7 +314,8 @@ internal sealed class MfDesktopCapture:IDisposable
             lastFullEncode!=0&&now-lastFullEncode<1500){
             long patchStarted=Stopwatch.GetTimestamp();
             var patch=DirtyTileWire.TryPack(current!,previous!,size,generation);
-            if(patch!=null){
+            // Older viewers only accept tile patches in a single record.
+            if(patch is {Length:<=ScreenUploadBudget.RecordBytes}){
                 lastEncode=now;
                 (current,previous)=(previous,current);
                 Timing=new CaptureTiming(usedDxgi?"dxgi-tiles":"gdi-tiles",

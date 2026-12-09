@@ -172,6 +172,7 @@ internal sealed partial class RemoteForm
         string source=host==null?"Αναμονή μετρήσεων από το άλλο PC…":
             $"{codec} · {host.Width}×{host.Height} · στόχος {host.TargetFps} FPS\r\n"+
             $"Bitrate στόχος {host.TargetKbps/1000d:F2} Mbps · μέτρηση {host.ActualKbps/1000d:F2} Mbps · ήχος {(host.Audio?"ενεργός":streamOptions.Audio?"αναμονή συσκευής":"κλειστός")}\r\n"+
+            (host.UploadBudgetKbps>0?$"Όριο αποστολής εικόνας {host.UploadBudgetKbps/1000d:F2} Mbps\r\n":"")+
             $"Λήψη οθόνης ({host.Capture}) {host.CaptureMs:F1} ms · προετοιμασία {host.ConvertMs:F1} · encode {host.EncodeMs:F1}\r\n"+
             $"Ουρά {host.QueueMs:F1} ms · αποστολή {host.SendMs:F1} ms · επιβεβαίωση καρέ {host.AckMs} ms · εκκρεμή {host.Pending}\r\n"+
             $"Βασικό ACK {host.BaseAckMs} ms · πρόσθετη καθυστέρηση {host.ExcessAckMs} ms\r\n"+

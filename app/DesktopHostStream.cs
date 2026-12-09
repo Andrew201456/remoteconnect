@@ -13,6 +13,7 @@ internal static class DesktopHostStream
         var token=stop.Token;
         probeDesktop??=DesktopAvailabilityCheck.Read;
         var flow=new DesktopFrameWindow();
+        var upload=new ScreenUploadBudget(s.IsDirectLan);
         var desktopGate=new DesktopSessionGate();
         int mode=initialMode,videoRestart=0;
         long lastInputAt=0;
@@ -67,7 +68,8 @@ internal static class DesktopHostStream
                     s.AcknowledgeClipboardFiles(receipt);
                 }else if(packet.Type=="frameAck"){
                     long now=Environment.TickCount64;
-                    flow.Ack(now,out long sentAt);
+                    long delay=flow.Ack(now,out long sentAt,out int receivedBytes);
+                    upload.Acknowledge(now,receivedBytes,Math.Max(0,delay-flow.BaseDelay));
                     acknowledgments.Add(Stopwatch.GetElapsedTime(sentAt).TotalMilliseconds);
                     if(now-lastLog>=1000){
                         lastLog=now;
@@ -209,15 +211,17 @@ internal static class DesktopHostStream
                 }
                 StreamTrace.Write($"host desktop available={desktopState.Available} epoch={desktopState.Epoch} probe={availability}");
             }
-            StreamTrace.Write("v3 background host started");
+            StreamTrace.Write($"v3 background host started path={s.TransportLabel} upload_limit_kbps={upload.Kbps}");
             while(!token.IsCancellationRequested){
                 if(outgoing is {IsCompleted:true}){await outgoing.ConfigureAwait(false);outgoing=null;}
                 if(cursorOutgoing is {IsCompleted:true}){await cursorOutgoing.ConfigureAwait(false);cursorOutgoing=null;}
                 if(audioOutgoing is {IsCompleted:true}){await audioOutgoing.ConfigureAwait(false);audioOutgoing=null;}
                 if(statsOutgoing is {IsCompleted:true}){await statsOutgoing.ConfigureAwait(false);statsOutgoing=null;}
                 long now=Environment.TickCount64;
-                if(now>=nextDesktopProbe||flow.Expired(now))
+                if(now>=nextDesktopProbe||flow.Expired(now)){
                     await ObserveDesktop(probeDesktop(),now).ConfigureAwait(false);
+                    upload.ObserveAckWait(now,flow.AckAge(now),flow.BaseDelay);
+                }
                 if(flow.Expired(now))throw new IOException("Δεν επιβεβαιώνονται τα frames.");
                 if(!desktopGate.State.Available){
                     await Task.Delay(TimeSpan.FromMilliseconds(120),token).ConfigureAwait(false);
@@ -279,9 +283,7 @@ internal static class DesktopHostStream
                     ?encoders.Select(activeVideo)
                     :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
                 var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
-                // Allow a higher quality ceiling only on a demonstrated low-delay path.
-                if(s.IsDirect&&activeVideo.IsAutomatic&&flow.BaseDelay>0&&flow.BaseDelay<30&&flow.ExcessDelay<20)
-                    videoSpec=videoSpec with {Bitrate=Math.Max(videoSpec.Bitrate,6_000_000)};
+                videoSpec=videoSpec with {Bitrate=upload.EncoderBitrate(videoSpec.Bitrate)};
                 int fps=activeVideo.Adaptive||activeVideo.Profile==1?pacer.TargetFps(videoSpec.Fps,now,flow.CongestionDelay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
                 bool response=activeVideo.IsAutomatic||activeVideo.Profile==1;
@@ -361,6 +363,7 @@ internal static class DesktopHostStream
                         var availability=probeDesktop();
                         if(availability!=DesktopAvailability.Interactive){interrupted=availability;break;}
                         nextDesktopProbe=blockedAt+120;
+                        upload.ObserveAckWait(blockedAt,flow.AckAge(blockedAt),flow.BaseDelay);
                     }
                     if(expired)throw new IOException("Frame acknowledgment timeout.");
                     long blocked=Stopwatch.GetTimestamp();
@@ -376,17 +379,18 @@ internal static class DesktopHostStream
                 int size=frames.Sum(f=>f.Bytes.Length);
                 long sendStarted=Stopwatch.GetTimestamp();
                 lastVideo=Environment.TickCount64;
-                flow.Add(lastVideo,size,sendStarted);
+                var pending=flow.Add(lastVideo,size,sendStarted,paced:true);
                 sentEpoch=current.Epoch;
                 var config=new LiveVideoConfig(frames[0].Generation,backend!=H264Backend.Windows,chroma444,backend);
-                outgoing=Transmit(frames,size,timing,readyAt,sendStarted,switched,current,config,videoSpec,fps,audioActive,restored);
+                outgoing=Transmit(frames,size,timing,readyAt,sendStarted,switched,current,config,videoSpec,fps,audioActive,restored,pending);
             }
             if(outgoing!=null)await outgoing.ConfigureAwait(false);
             if(cursorOutgoing!=null)await cursorOutgoing.ConfigureAwait(false);
             if(audioOutgoing!=null)await audioOutgoing.ConfigureAwait(false);
             if(statsOutgoing!=null)await statsOutgoing.ConfigureAwait(false);
             async Task Transmit(List<VideoFrame> frames,int size,CaptureTiming timing,long readyAt,long started,
-                bool switched,MonitorSelection current,LiveVideoConfig config,VideoSpec spec,int fps,bool audioOn,bool reverted)
+                bool switched,MonitorSelection current,LiveVideoConfig config,VideoSpec spec,int fps,bool audioOn,bool reverted,
+                DesktopFrameWindow.PendingFrame pending)
             {
                 if(switched&&s.MultiMonitor)await s.SendAsync(new Packet("monitorChanged",Monitor:current.Index,MonitorEpoch:current.Epoch)).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
                 if(s.LiveTuning&&config.Generation!=sentGeneration){
@@ -394,8 +398,11 @@ internal static class DesktopHostStream
                     sentGeneration=config.Generation;
                 }
                 if(frames[0].IsTilePatch)Interlocked.Increment(ref tileFrames);
-                for(int i=0;i<frames.Count;i++)
-                    await s.SendVideoAsync(frames[i],i+1<frames.Count).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
+                for(int i=0;i<frames.Count;i++){
+                    bool more=i+1<frames.Count;
+                    await s.SendVideoAsync(frames[i],more,upload,token,more?null:
+                        ()=>flow.MarkTail(pending,Environment.TickCount64,Stopwatch.GetTimestamp())).ConfigureAwait(false);
+                }
                 double sendMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                 string codec=$"{(config.Chroma444?"h264-444":"h264-420")}/{H264Backends.Name(config.Encoder)}";
                 string backend=$"{timing.Backend}/{codec}";
@@ -421,7 +428,8 @@ internal static class DesktopHostStream
                             setup.Max,copy.Max,encode.Max,send.Max,send.Count*1000d/Math.Max(1,now-reportAt),sendGap.Max,
                             Interlocked.Exchange(ref idlePolls,0),Interlocked.Exchange(ref emptyEncodes,0),
                             Stopwatch.GetElapsedTime(0,Interlocked.Exchange(ref flowWaitTicks,0)).TotalMilliseconds,
-                            cpu.LastTotalCpuPercent,cpu.WorkingSetMiB,cpu.LastGen2Collections,Interlocked.Exchange(ref gdiProbes,0),Interlocked.Exchange(ref tileFrames,0));
+                            cpu.LastTotalCpuPercent,cpu.WorkingSetMiB,cpu.LastGen2Collections,Interlocked.Exchange(ref gdiProbes,0),
+                            Interlocked.Exchange(ref tileFrames,0),upload.Kbps);
                         Interlocked.Exchange(ref latestStats,stats);
                     }
                     Report(now,cpuSample);
@@ -433,7 +441,7 @@ internal static class DesktopHostStream
                 if(send.Count>0){
                     StreamTrace.Write($"pipeline host path={lastBackend} count={send.Count} window_ms={now-reportAt} bytes={sentBytes} "+
                         $"setup_ms={setup.Take()} capture_ms={copy.Take()} prep_ms={prepare.Take()} encode_ms={encode.Take()} "+
-                        $"send_queue_ms={queue.Take()} send_ms={send.Take()} pending={flow.Pending} process_cpu_pct={cpuSample??cpu.Sample()}");
+                        $"send_queue_ms={queue.Take()} send_ms={send.Take()} pending={flow.Pending} upload_limit_kbps={upload.Kbps} process_cpu_pct={cpuSample??cpu.Sample()}");
                     sentBytes=0;
                     sendGap=default;
                 }
