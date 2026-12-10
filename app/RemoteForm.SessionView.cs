@@ -5,6 +5,83 @@ internal sealed partial class RemoteForm
     bool monitorShortcutDown;
     string? sessionNotice;
     long sessionNoticeUntil;
+    readonly System.Windows.Forms.Timer fullscreenBarTimer=new(){Interval=16};
+    double fullscreenBarProgress;
+    long fullscreenBarTick,fullscreenBarHoldUntil;
+
+    internal static int FullscreenBarOffset(int height,double progress)
+    {
+        double p=Math.Clamp(progress,0,1);
+        double eased=p*p*(3-2*p);
+        return (int)Math.Round(-height*(1-eased));
+    }
+
+    void PositionFullscreenBar()
+    {
+        int height=LogicalToDeviceUnits(46);
+        int width=Math.Min(ClientSize.Width,LogicalToDeviceUnits(820));
+        if(width<=0)return;
+        var bounds=new Rectangle((ClientSize.Width-width)/2,
+            FullscreenBarOffset(height,fullscreenBarProgress),width,height);
+        if(sessionBar.Bounds!=bounds)sessionBar.Bounds=bounds;
+    }
+
+    void AnimateFullscreenBar()
+    {
+        if(!fullscreen||!Visible||WindowState==FormWindowState.Minimized||!CanControl){
+            fullscreenBarProgress=0;sessionBar.Hide();fullscreenBarTick=0;
+            return;
+        }
+        long now=Environment.TickCount64;
+        long elapsed=fullscreenBarTick==0?16:Math.Clamp(now-fullscreenBarTick,0,50);
+        fullscreenBarTick=now;
+        var mouse=PointToClient(Cursor.Position);
+        bool inWindow=ClientRectangle.Contains(mouse);
+        bool active=Form.ActiveForm==this||streamMenu.Visible||systemActionsMenu.Visible;
+        bool atEdge=inWindow&&mouse.Y<LogicalToDeviceUnits(5);
+        bool overBar=sessionBar.Visible&&sessionBar.Bounds.Contains(mouse);
+        if(active&&(atEdge||overBar||streamMenu.Visible||systemActionsMenu.Visible))
+            fullscreenBarHoldUntil=now+350;
+        bool reveal=active&&(atEdge||overBar||streamMenu.Visible||systemActionsMenu.Visible||now<fullscreenBarHoldUntil);
+        double step=SystemInformation.HighContrast?1:elapsed/180d;
+        fullscreenBarProgress=Math.Clamp(fullscreenBarProgress+(reveal?step:-step),0,1);
+        if(fullscreenBarProgress>0){
+            PositionFullscreenBar();
+            if(!sessionBar.Visible){sessionBar.Show();sessionBar.BringToFront();}
+        }else if(sessionBar.Visible){
+            bool focused=sessionBar.ContainsFocus;
+            sessionBar.Hide();
+            if(focused)RestoreViewerFocus();
+        }
+    }
+
+    void ConfigureFullscreenToolbar(TableLayoutPanel layout,bool remote)
+    {
+        if(fullscreen){
+            layout.RowStyles[0].Height=0;
+            if(sessionBar.Parent!=this){
+                sessionBar.Hide();
+                sessionBar.Dock=DockStyle.None;
+                sessionBar.Anchor=AnchorStyles.Top|AnchorStyles.Left;
+                Controls.Add(sessionBar);
+                fullscreenBarProgress=0;fullscreenBarHoldUntil=fullscreenBarTick=0;
+                PositionFullscreenBar();
+            }
+            sessionBar.BringToFront();
+            if(remote&&!fullscreenBarTimer.Enabled)fullscreenBarTimer.Start();
+            if(!remote){fullscreenBarTimer.Stop();sessionBar.Hide();}
+        }else{
+            fullscreenBarTimer.Stop();
+            fullscreenBarProgress=0;fullscreenBarHoldUntil=fullscreenBarTick=0;
+            if(sessionBar.Parent!=layout){
+                sessionBar.Hide();
+                layout.Controls.Add(sessionBar,0,0);
+                sessionBar.Dock=DockStyle.Fill;
+            }
+            layout.RowStyles[0].Height=LogicalToDeviceUnits(46);
+            sessionBar.Visible=true;
+        }
+    }
 
     void ShowSessionNotice(string message)
     {
@@ -308,6 +385,7 @@ internal sealed partial class RemoteForm
         viewport.Controls.Add(desktopPaused);
         desktopPaused.BringToFront();
         viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
+        fullscreenBarTimer.Tick+=(_,_)=>AnimateFullscreenBar();
         root.Controls.Add(sessionBar,0,0);
         root.Controls.Add(viewport,0,1);
         return root;
@@ -333,8 +411,7 @@ internal sealed partial class RemoteForm
         sessionRoot.Visible=remote;
         if(sessionRoot is TableLayoutPanel layout){
             layout.SuspendLayout();
-            sessionBar.Visible=!fullscreen;
-            layout.RowStyles[0].Height=fullscreen?0:LogicalToDeviceUnits(46);
+            ConfigureFullscreenToolbar(layout,remote);
             layout.ResumeLayout(true);
         }
         ConfigureViewport();

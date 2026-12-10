@@ -1514,7 +1514,10 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     }
 
 }
-// Exercise the actual toolbar, fullscreen key handler and monitor records over loopback.
+Check(RemoteForm.FullscreenBarOffset(46,0)==-46&&RemoteForm.FullscreenBarOffset(46,1)==0&&
+    RemoteForm.FullscreenBarOffset(46,.5)==-23&&RemoteForm.FullscreenBarOffset(46,.1)<-40,
+    "fullscreen toolbar uses a smooth eased slide");
+ // Exercise the actual toolbar, fullscreen key handler and monitor records over loopback.
 using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12)))
 using(var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0))
 using(var viewer=new Session("fullscreen-shortcut-test",false){Authenticated=true,MultiMonitor=true})
@@ -1563,6 +1566,10 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(ReadMonitor() is {Type:"monitorSelect",Monitor:0,MonitorEpoch:2}&&a.BackColor==Theme.Selected,
             "clicking A returns directly to the first display");
         Check(Press(Keys.F11)&&form.FormBorderStyle==FormBorderStyle.None,"F11 enters the full-screen viewer");
+        var overlay=Children(form).OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionToolbar");
+        var fullscreenRoot=Children(form).OfType<TableLayoutPanel>().Single(c=>c.Name=="DesktopSessionView");
+        Check(overlay.Parent==form&&fullscreenRoot.RowStyles[0].Height==0,
+            "fullscreen toolbar overlays the desktop instead of resizing the video viewport");
         Check(Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:1,MonitorEpoch:3},
             "F10 selects the second monitor through the fullscreen viewer");
         Check(Press(Keys.F10,0x40000000)&&Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:2,MonitorEpoch:4},
@@ -1572,6 +1579,8 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(form.FormBorderStyle==FormBorderStyle.None,"F10 leaves fullscreen active");
 
         Check(Press(Keys.F11),"leave fullscreen to use the update toolbar");
+        Check(overlay.Parent==fullscreenRoot&&fullscreenRoot.RowStyles[0].Height>0,
+            "leaving fullscreen restores the normal toolbar layout");
         var updateButton=Children(form).OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
         Check(!updateButton.Enabled,"the toolbar does not send an update request to an older peer");
