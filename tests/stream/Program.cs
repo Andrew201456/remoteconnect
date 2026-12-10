@@ -578,6 +578,29 @@ Check(!pacedWindow.Expired(20000)&&pacedWindow.AckAge(20000)==0,"intentional pac
 pacedWindow.MarkTail(pendingPaced,20000,12345);
 Check(pacedWindow.Expired(30001)&&pacedWindow.Ack(20120,out long tailStamp,out int acknowledged)==120&&
     tailStamp==12345&&acknowledged==64000,"ACK and timeout are measured from the paced frame's final record");
+// New engine is frame-paced and does not infer a 192 kbps link from a slow ACK.
+var newEngine=new DesktopStreamEngine();
+newEngine.Configure(4_200_000,0);
+var engineSpec=new VideoSpec(1920,1080,60,4_200_000,EncoderTuning.Balanced);
+Check(newEngine.FitEncoder(engineSpec).Bitrate==4_200_000&&newEngine.CaptureFps(60,5)==60,
+    "new engine starts at the selected Full HD quality and cadence");
+Check(newEngine.CanCapture(0,false,false)&&!newEngine.CanCapture(0,true,false)&&
+    !newEngine.CanCapture(0,false,true),"no stale pre-encoded frame or transport backlog is admitted");
+int initialEngineRate=newEngine.Kbps;
+newEngine.FrameSent(100,30000,2,false,71);
+Check(!newEngine.CanCapture(101,false,false)&&newEngine.CanCapture(200,false,false),
+    "frame bytes are paced without sleeping between every encrypted record");
+for(long t=300;t<=4000;t+=100)
+    newEngine.FrameSent(t,30000,2,false,387);
+Check(newEngine.Kbps==initialEngineRate,"ACK delay alone cannot collapse the new stream quality");
+for(long t=4100;t<=10000;t+=100)
+    newEngine.FrameSent(t,30000,350,true,387);
+Check(newEngine.Kbps<initialEngineRate&&newEngine.Kbps>=1200,"sustained transport pressure reduces bitrate within a usable floor");
+for(long t=10100;t<=30000;t+=100)
+    newEngine.FrameSent(t,1000,1,false,10);
+Check(newEngine.Kbps==initialEngineRate,"healthy sparse updates restore the selected quality");
+newEngine.Configure(400_000,31000);
+Check(newEngine.FitEncoder(engineSpec).Bitrate<=400_000,"manual lower bitrate remains respected");
 var wanUpload=new ScreenUploadBudget(lan:false);
 var lanUpload=new ScreenUploadBudget(lan:true);
 Check(wanUpload.Kbps==512&&lanUpload.Kbps==1000&&wanUpload.EncoderBitrate(8000000)<=512000,

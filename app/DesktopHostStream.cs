@@ -14,6 +14,7 @@ internal static class DesktopHostStream
         probeDesktop??=DesktopAvailabilityCheck.Read;
         var flow=new DesktopFrameWindow();
         var upload=new ScreenUploadBudget(s.IsDirectLan);
+        var engine=s.HasRtcVideoLane?new DesktopStreamEngine():null;
         var desktopGate=new DesktopSessionGate();
         int mode=initialMode,videoRestart=0;
         long lastInputAt=0,lastActionAt=0;
@@ -72,7 +73,7 @@ internal static class DesktopHostStream
                 }else if(packet.Type=="frameAck"){
                     long now=Environment.TickCount64;
                     long delay=flow.Ack(now,out long sentAt,out int receivedBytes);
-                    upload.Acknowledge(now,receivedBytes,Math.Max(0,delay-flow.BaseDelay));
+                    if(engine==null)upload.Acknowledge(now,receivedBytes,Math.Max(0,delay-flow.BaseDelay));
                     acknowledgments.Add(Stopwatch.GetElapsedTime(sentAt).TotalMilliseconds);
                     if(now-lastLog>=1000){
                         lastLog=now;
@@ -218,7 +219,7 @@ internal static class DesktopHostStream
                 }
                 StreamTrace.Write($"host desktop available={desktopState.Available} epoch={desktopState.Epoch} probe={availability}");
             }
-            StreamTrace.Write($"v3 background host started path={s.TransportLabel} split_video={s.HasRtcVideoLane} upload_limit_kbps={upload.Kbps}");
+            StreamTrace.Write($"host started path={s.TransportLabel} engine={(engine!=null?DesktopStreamEngine.Name:"legacy")} split_video={s.HasRtcVideoLane}");
             while(!token.IsCancellationRequested){
                 if(outgoing is {IsCompleted:true}){await outgoing.ConfigureAwait(false);outgoing=null;}
                 if(cursorOutgoing is {IsCompleted:true}){await cursorOutgoing.ConfigureAwait(false);cursorOutgoing=null;}
@@ -227,7 +228,7 @@ internal static class DesktopHostStream
                 long now=Environment.TickCount64;
                 if(now>=nextDesktopProbe||flow.Expired(now)){
                     await ObserveDesktop(probeDesktop(),now).ConfigureAwait(false);
-                    upload.ObserveAckWait(now,flow.AckAge(now),flow.BaseDelay);
+                    if(engine==null)upload.ObserveAckWait(now,flow.AckAge(now),flow.BaseDelay);
                 }
                 if(flow.Expired(now))throw new IOException("Δεν επιβεβαιώνονται τα frames.");
                 if(!desktopGate.State.Available){
@@ -272,7 +273,7 @@ internal static class DesktopHostStream
                 }
                 int selected=activeVideo.IsAutomatic?0:Volatile.Read(ref mode);
                 if(selected!=previousMode){previousMode=selected;adaptive=0;}
-                if(selected==0&&activeVideo.Adaptive&&now-lastAdapt>=1800&&flow.Delay>0){
+                if(engine==null&&selected==0&&activeVideo.Adaptive&&now-lastAdapt>=1800&&flow.Delay>0){
                     if(flow.ExcessDelay>80||cost>42)adaptive=Math.Max(0,adaptive-1);
                     else if(flow.ExcessDelay<20&&cost<20)adaptive=Math.Min(2,adaptive+1);
                     lastAdapt=now;
@@ -289,17 +290,23 @@ internal static class DesktopHostStream
                 var (backend,chroma444)=s.LiveTuning
                     ?encoders.Select(activeVideo,constrainedPath:!s.IsDirect)
                     :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
-                if(s.LiveTuning)
+                if(s.LiveTuning&&engine==null)
                     upload.ConfigureProfile(activeVideo.BitrateKbps==0?4200:activeVideo.BitrateKbps,
                         activeVideo.Profile==3,s.IsDirect,now);
-                // One congestion controller owns the bandwidth. The automatic
-                // profile still adapts its quality tier and capture cadence.
-                var videoSpec=activeVideo.SelectVideo(selected,adaptive,s.LiveTuning?0:flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
-                videoSpec=upload.FitEncoder(videoSpec,now);
-                int fps=activeVideo.Adaptive||activeVideo.Profile==1?pacer.TargetFps(videoSpec.Fps,now,flow.CongestionDelay,cost):videoSpec.Fps;
+                var videoSpec=activeVideo.SelectVideo(selected,engine!=null?2:adaptive,s.LiveTuning?0:flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
+                if(engine!=null){
+                    engine.Configure(videoSpec.Bitrate,now);
+                    videoSpec=engine.FitEncoder(videoSpec);
+                }else videoSpec=upload.FitEncoder(videoSpec,now);
+                int fps=engine!=null?engine.CaptureFps(videoSpec.Fps,cost):
+                    activeVideo.Adaptive||activeVideo.Profile==1?pacer.TargetFps(videoSpec.Fps,now,flow.CongestionDelay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;
-                bool response=activeVideo.IsAutomatic||activeVideo.Profile==1;
-                if(!flow.CanCaptureFor(response,fps,now)||!flow.CanPrepare(outgoing is {IsCompleted:false},response)){
+                bool response=engine==null&&(activeVideo.IsAutomatic||activeVideo.Profile==1);
+                bool sending=outgoing is {IsCompleted:false};
+                bool readyToCapture=engine!=null
+                    ?engine.CanCapture(now,sending,s.RtcVideoBackpressured)&&flow.CanCaptureFor(false,fps,now)
+                    :flow.CanCaptureFor(response,fps,now)&&flow.CanPrepare(sending,response);
+                if(!readyToCapture){
                     long blocked=Stopwatch.GetTimestamp();
                     await captureWait.WaitAsync().ConfigureAwait(false);
                     Interlocked.Add(ref flowWaitTicks,Stopwatch.GetTimestamp()-blocked);
@@ -323,7 +330,7 @@ internal static class DesktopHostStream
                     bool roomForDetail=outgoing==null&&flow.Pending==0;
                     // Bound optional bytes to about 80 ms of upload when piggybacking
                     // on a change. Pointer movement alone does not pause detail.
-                    int extraDetailLimit=roomForDetail?Math.Min(ScreenUploadBudget.RecordBytes,upload.Kbps*10):0;
+                    int extraDetailLimit=roomForDetail?Math.Min(ScreenUploadBudget.RecordBytes,(engine?.Kbps??upload.Kbps)*10):0;
                     long lastAction=Interlocked.Read(ref lastActionAt);
                     bool refineStillImage=roomForDetail&&(lastAction==0||now-lastAction>=180);
                     frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444,interacting,
@@ -382,7 +389,7 @@ internal static class DesktopHostStream
                         var availability=probeDesktop();
                         if(availability!=DesktopAvailability.Interactive){interrupted=availability;break;}
                         nextDesktopProbe=blockedAt+120;
-                        upload.ObserveAckWait(blockedAt,flow.AckAge(blockedAt),flow.BaseDelay);
+                        if(engine==null)upload.ObserveAckWait(blockedAt,flow.AckAge(blockedAt),flow.BaseDelay);
                     }
                     if(expired)throw new IOException("Frame acknowledgment timeout.");
                     long blocked=Stopwatch.GetTimestamp();
@@ -421,9 +428,11 @@ internal static class DesktopHostStream
                 for(int i=0;i<frames.Count;i++){
                     bool more=i+1<frames.Count;
                     await s.SendVideoAsync(frames[i],more,upload,token,more?null:
-                        ()=>flow.MarkTail(pending,Environment.TickCount64,Stopwatch.GetTimestamp())).ConfigureAwait(false);
+                        ()=>flow.MarkTail(pending,Environment.TickCount64,Stopwatch.GetTimestamp()),
+                        framePaced:engine!=null).ConfigureAwait(false);
                 }
                 double sendMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                engine?.FrameSent(Environment.TickCount64,size,sendMs,s.RtcVideoBackpressured,flow.ExcessDelay);
                 string codec=$"{(config.Chroma444?"h264-444":"h264-420")}/{H264Backends.Name(config.Encoder)}";
                 string backend=$"{timing.Backend}/{codec}";
                 lastBackend=backend;
@@ -449,7 +458,8 @@ internal static class DesktopHostStream
                             Interlocked.Exchange(ref idlePolls,0),Interlocked.Exchange(ref emptyEncodes,0),
                             Stopwatch.GetElapsedTime(0,Interlocked.Exchange(ref flowWaitTicks,0)).TotalMilliseconds,
                             cpu.LastTotalCpuPercent,cpu.WorkingSetMiB,cpu.LastGen2Collections,Interlocked.Exchange(ref gdiProbes,0),
-                            Interlocked.Exchange(ref tileFrames,0),upload.Kbps,resources.Current.GpuPercent);
+                            Interlocked.Exchange(ref tileFrames,0),engine?.Kbps??upload.Kbps,resources.Current.GpuPercent,
+                            engine!=null?DesktopStreamEngine.Name:"Legacy");
                         Interlocked.Exchange(ref latestStats,stats);
                     }
                     Report(now,cpuSample);
@@ -461,7 +471,7 @@ internal static class DesktopHostStream
                 if(send.Count>0){
                     StreamTrace.Write($"pipeline host path={lastBackend} count={send.Count} window_ms={now-reportAt} bytes={sentBytes} "+
                         $"setup_ms={setup.Take()} capture_ms={copy.Take()} prep_ms={prepare.Take()} encode_ms={encode.Take()} "+
-                        $"send_queue_ms={queue.Take()} send_ms={send.Take()} pending={flow.Pending} upload_limit_kbps={upload.Kbps} process_cpu_pct={cpuSample??cpu.Sample()}");
+                        $"send_queue_ms={queue.Take()} send_ms={send.Take()} pending={flow.Pending} upload_limit_kbps={engine?.Kbps??upload.Kbps} process_cpu_pct={cpuSample??cpu.Sample()}");
                     sentBytes=0;
                     sendGap=default;
                 }

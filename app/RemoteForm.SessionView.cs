@@ -192,6 +192,7 @@ internal sealed partial class RemoteForm
             :"Αναμονή δεδομένων";
         var host=slot.HostStats;
         string source=host==null?"Αναμονή μετρήσεων από το άλλο PC…":
+            (string.IsNullOrEmpty(host.StreamingEngine)?"":$"Streaming engine: {host.StreamingEngine}\r\n")+
             $"{codec} · {host.Width}×{host.Height} · στόχος {host.TargetFps} FPS\r\n"+
             $"Bitrate στόχος {host.TargetKbps/1000d:F2} Mbps · μέτρηση {host.ActualKbps/1000d:F2} Mbps · ήχος {(host.Audio?"ενεργός":streamOptions.Audio?"αναμονή συσκευής":"κλειστός")}\r\n"+
             (host.UploadBudgetKbps>0?$"Όριο αποστολής εικόνας {host.UploadBudgetKbps/1000d:F2} Mbps\r\n":"")+

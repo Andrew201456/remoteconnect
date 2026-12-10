@@ -24,6 +24,7 @@ internal sealed class RtcDesktopTransport : IDisposable
     RTCDataChannel? channel,videoChannel;
     int disposed,failed;
     internal bool HasVideoLane=>splitVideo;
+    internal bool VideoBackpressured=>videoChannel is { } dc&&dc.bufferedAmount>MaxBufferedBytes;
     internal void EnableVideoReceive()=>receiveVideo=true;
     internal RtcDesktopTransport(bool stun=true,bool splitVideo=false){
         this.splitVideo=splitVideo;

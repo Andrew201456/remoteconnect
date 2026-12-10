@@ -67,6 +67,7 @@ internal sealed partial class Session : IDisposable
     internal bool IsDirectLan => directClient != null;
     internal bool RtcCapable,DirtyTiles,ClipboardImages,ClipboardFileOptIn,RtcVideoLane;
     internal bool HasRtcVideoLane=>rtcTransport?.HasVideoLane==true;
+    internal bool RtcVideoBackpressured=>rtcTransport?.VideoBackpressured==true;
     internal void EnableRtcVideoReceive(){if(!Host&&HasRtcVideoLane)rtcTransport!.EnableVideoReceive();}
     internal volatile bool ClipboardFiles;
     internal string? HostComputer,HostUser;
@@ -153,20 +154,21 @@ internal sealed partial class Session : IDisposable
         return SendPayloadAsync(payload);
     }
     internal async Task SendVideoAsync(VideoFrame frame,bool more,ScreenUploadBudget upload,CancellationToken token,
-        Action? markTail=null)
+        Action? markTail=null,bool framePaced=false)
     {
+        if(framePaced&&(!Host||!HasRtcVideoLane))throw new InvalidOperationException("Frame pacing requires the independent video lane.");
         if(!VideoH264||!Authenticated)throw new InvalidOperationException("Video not negotiated.");
         if(frame.IsTilePatch&&(!DirtyTiles||more||frame.Bytes.Length>ScreenUploadBudget.RecordBytes))
             throw new InvalidOperationException("Invalid tile update.");
         var image=frame.IsTilePatch?frame.Bytes:VideoWire.Pack(frame.Bytes,frame.Size,frame.Generation,more);
-        foreach(var part in ImageParts.Split(image,ScreenUploadBudget.RecordBytes)){
-            // Wait before taking the shared send lock. Input, clipboard and control can pass.
-            await upload.WaitForRecordAsync(token).ConfigureAwait(false);
+        int recordLimit=framePaced?RtcDesktopTransport.ChunkSize-36:ScreenUploadBudget.RecordBytes;
+        foreach(var part in ImageParts.Split(image,recordLimit)){
+            if(!framePaced)await upload.WaitForRecordAsync(token).ConfigureAwait(false);
             using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
             await SendPayloadAsync(part,deadline.Token,part[0]==0xF4?null:markTail,
                 videoLane:Host&&HasRtcVideoLane).ConfigureAwait(false);
-            upload.RecordWritten(part.Length,Stopwatch.GetTimestamp());
+            if(!framePaced)upload.RecordWritten(part.Length,Stopwatch.GetTimestamp());
         }
     }
     async Task SendPayloadAsync(byte[] plain,CancellationToken cancellation=default,Action? beforeWrite=null,bool videoLane=false)
