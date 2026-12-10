@@ -24,8 +24,8 @@ internal sealed class ScreenUploadBudget(bool lan)
             int previousStart=startingRate;
             configuredTarget=requestedKbps;configuredQuality=quality;configuredDirect=direct;
             ceiling=Math.Clamp((requestedKbps*100+84)/85,512,10000);
-            startingRate=Math.Min(ceiling,lan?(quality?3500:2200):
-                direct?(quality?3000:1800):(quality?2200:1200));
+            startingRate=Math.Min(ceiling,lan?(quality?5500:4000):
+                direct?(quality?4500:3200):(quality?2200:1200));
             int next=Math.Min(kbps,ceiling);
             if((first||quality&&kbps>=previousStart)&&now>=holdGrowthUntil)
                 next=Math.Max(next,startingRate);
@@ -47,7 +47,9 @@ internal sealed class ScreenUploadBudget(bool lan)
         int bitrate=EncoderBitrate(requested.Bitrate);
         // Use the bits available per pixel. Small canvases can stay fluid on the same link.
         long fullHdRate=(long)bitrate*1920*1080/((long)requested.Width*requested.Height);
-        int desired=fullHdRate switch {
+        int desired=configuredDirect&&fullHdRate>=1_250_000
+            ?(fullHdRate>=2_500_000?60:45)
+            :fullHdRate switch {
             <300_000 when requested.Tuning!=EncoderTuning.Speed=>10,
             <700_000=>15,
             <1_250_000=>24,

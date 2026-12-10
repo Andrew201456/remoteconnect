@@ -160,7 +160,8 @@ internal sealed unsafe class Avc444Encoder : IDisposable
             codec->time_base=new AVRational{num=1,den=spec.Fps};
             codec->framerate=new AVRational{num=spec.Fps,den=1};
             SetBitrate(spec.Bitrate);
-            codec->gop_size=spec.Fps*2;codec->max_b_frames=0;codec->thread_count=4;
+            codec->gop_size=spec.Fps*2;codec->max_b_frames=0;
+            codec->thread_count=hardware?4:Math.Clamp(Environment.ProcessorCount/2,2,8);
             ConfigureBackend(backend,chroma444,spec.Tuning);
             if(backend==H264Backend.QuickSync){
                 AVBufferRef* device=null;
@@ -277,7 +278,7 @@ internal sealed unsafe class Avc444Decoder : IDisposable
                 throw new OutOfMemoryException();
             // Slice threading works on one frame at a time; frame threading would
             // add one frame of latency per worker. Single-slice streams still decode normally.
-            codec->thread_count=Math.Clamp(Environment.ProcessorCount/2,1,4);
+            codec->thread_count=Math.Clamp(Environment.ProcessorCount/2,1,8);
             codec->thread_type=2; // FF_THREAD_SLICE
             codec->max_pixels=1920*1088;
             Avc444.Check(ffmpeg.avcodec_open2(codec,decoder,null),"decoder initialization");

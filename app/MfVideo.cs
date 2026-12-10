@@ -252,7 +252,7 @@ internal sealed class MfDesktopCapture:IDisposable
 
     internal static bool BitrateRestartNeeded(int current,int next)=>current<=0||Math.Abs((long)next-current)*100>=current*25L;
 
-    internal static bool ShouldProbeGdi(bool active,long now,long lastDxgi,long lastProbe)=>active&&now-lastDxgi>=50&&now-lastProbe>=33;
+    internal static bool ShouldProbeGdi(bool active,long now,long lastDxgi,long lastProbe)=>active&&now-lastDxgi>=32&&now-lastProbe>=16;
 
     internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444,
         bool interactive=false,bool allowTiles=false,bool refineStillImage=false,int extraDetailLimit=0)

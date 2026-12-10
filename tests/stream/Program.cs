@@ -567,7 +567,7 @@ Check(wanUpload.Kbps==512&&lanUpload.Kbps==1000&&wanUpload.EncoderBitrate(800000
 var requestedHd=new VideoSpec(1920,1080,60,8_000_000,EncoderTuning.Balanced);
 var qualityBudget=new ScreenUploadBudget(lan:false);
 qualityBudget.ConfigureProfile(8000,true,true,0);
-Check(qualityBudget.Kbps==3000,"quality profile starts with a usable direct-path bandwidth probe");
+Check(qualityBudget.Kbps==4500,"quality profile starts with a usable direct-path bandwidth probe");
 for(long now=0;now<=60000;now+=200){
     qualityBudget.ConfigureProfile(8000,true,true,now);
     qualityBudget.Acknowledge(now,qualityBudget.Kbps*20,8);
@@ -594,9 +594,9 @@ for(int i=0;i<5;i++){
     sparseDirect.Acknowledge(t+100,1040,2200);
 }
 Check(sparseDirect.Kbps<=340,"repeated independent WebRTC stalls can still lower the rate");
-for(long now=16000;now<=36000;now+=1600)
+for(long now=16000;now<=52000;now+=1600)
     sparseDirect.Acknowledge(now,1040,6);
-Check(sparseDirect.Kbps>=1800,"sparse healthy desktop ACKs restore the direct starting rate even at low measured throughput");
+Check(sparseDirect.Kbps>=3200,"sparse healthy desktop ACKs restore the direct starting rate even at low measured throughput");
 Check(RtcDesktopTransport.MaxBufferedBytes==48*1024,"WebRTC keeps the queued data bound low for interactive control");
 var relayQualityBudget=new ScreenUploadBudget(lan:false);
 relayQualityBudget.ConfigureProfile(8000,true,false,0);
@@ -1191,8 +1191,8 @@ var autoVideo=autoMode.SelectVideo(3,2,0,fullHd,false,false);
 var congestedVideo=autoMode.SelectVideo(1,0,450,fullHd,false,false);
 Check(autoMode.IsAutomatic&&autoVideo.Width==1920&&autoVideo.Height==1080&&autoVideo.Fps==60&&autoVideo.Tuning==EncoderTuning.Balanced&&congestedVideo.Width==1920&&congestedVideo.Bitrate<autoVideo.Bitrate,"automatic mode owns resolution, bitrate and encoder tuning independently of the previous preset");
 Check(!MfDesktopCapture.BitrateRestartNeeded(3200000,3000000)&&MfDesktopCapture.BitrateRestartNeeded(3200000,2000000),"hardware encoder ignores small bitrate fluctuations");
-Check(!MfDesktopCapture.ShouldProbeGdi(false,1000,0,0)&&!MfDesktopCapture.ShouldProbeGdi(true,1000,970,0)&&
-    !MfDesktopCapture.ShouldProbeGdi(true,1000,800,980)&&MfDesktopCapture.ShouldProbeGdi(true,1000,940,960),
+Check(!MfDesktopCapture.ShouldProbeGdi(false,1000,0,0)&&!MfDesktopCapture.ShouldProbeGdi(true,1000,975,0)&&
+    !MfDesktopCapture.ShouldProbeGdi(true,1000,800,990)&&MfDesktopCapture.ShouldProbeGdi(true,1000,965,980),
     "desktop verification probes are interaction-only and rate limited");
 Check(LiveStreamOptions.ForProfile(1).BitrateKbps==3200&&LiveStreamOptions.ForProfile(3).BitrateKbps==8000,
     "stream presets preserve higher quality without reducing resolution");
@@ -1256,8 +1256,10 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionPeer=controls.OfType<Label>().Single(label=>label.Name=="SessionPeer");
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
     Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
-    Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton,
-        "session uses one toolbar row with a fixed disconnect position");
+    var appResources=controls.OfType<Label>().Single(label=>label.Name=="SessionAppResources");
+    Check(sessionToolbar.RowCount==2&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton&&
+        sessionToolbar.GetControlFromPosition(0,1)==appResources&&sessionToolbar.GetColumnSpan(appResources)==sessionToolbar.ColumnCount,
+        "session keeps its actions in one row and displays process resources below them");
     Check(fullscreenButton.AccessibleName=="Πλήρης οθόνη"&&fullscreenButton.TabStop,
         "direct display controls are accessible to the keyboard");
     var settingsPanel=settingsButton.ContextMenuStrip!.Items.OfType<ToolStripControlHost>().Single().Control;
@@ -1364,8 +1366,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         sessionToolbar.PerformLayout();
         Application.DoEvents();
         var viewport=sessionRoot.GetControlFromPosition(0,1)!;
-        Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(46)&&viewport.Top==sessionToolbar.Bottom&&
-            viewport.Height>form.ClientSize.Height*0.8,
+        Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(66)&&viewport.Top==sessionToolbar.Bottom&&
+            viewport.Height>form.ClientSize.Height*0.8&&appResources.Visible&&sessionToolbar.ClientRectangle.Contains(appResources.Bounds),
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         var details=(TableLayoutPanel)sessionPeer.Parent!;
         var toolbarControls=new Control[]{details,toolbarMonitors,fullscreenButton,settingsButton,systemButton,remoteUpdate,disconnectButton};

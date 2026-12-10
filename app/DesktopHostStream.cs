@@ -181,6 +181,7 @@ internal static class DesktopHostStream
             TimingSamples sendGap=default;
             TimingSamples setup=default,copy=default,prepare=default,encode=default,queue=default,send=default;
             using var cpu=new StreamCpuMeter();
+            using var resources=new ProcessResourceMonitor();
             cpu.Sample();
             string? lastBackend=null;
             // Begin Auto at a conservative bitrate, then ramp up when the connection proves healthy.
@@ -286,7 +287,7 @@ internal static class DesktopHostStream
                 var current=Volatile.Read(ref selection);
                 Rectangle desktop=displays[current.Index];
                 var (backend,chroma444)=s.LiveTuning
-                    ?encoders.Select(activeVideo,constrainedPath:!s.IsDirectLan)
+                    ?encoders.Select(activeVideo,constrainedPath:!s.IsDirect)
                     :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
                 if(s.LiveTuning)
                     upload.ConfigureProfile(activeVideo.BitrateKbps==0?4200:activeVideo.BitrateKbps,
@@ -448,7 +449,7 @@ internal static class DesktopHostStream
                             Interlocked.Exchange(ref idlePolls,0),Interlocked.Exchange(ref emptyEncodes,0),
                             Stopwatch.GetElapsedTime(0,Interlocked.Exchange(ref flowWaitTicks,0)).TotalMilliseconds,
                             cpu.LastTotalCpuPercent,cpu.WorkingSetMiB,cpu.LastGen2Collections,Interlocked.Exchange(ref gdiProbes,0),
-                            Interlocked.Exchange(ref tileFrames,0),upload.Kbps);
+                            Interlocked.Exchange(ref tileFrames,0),upload.Kbps,resources.Current.GpuPercent);
                         Interlocked.Exchange(ref latestStats,stats);
                     }
                     Report(now,cpuSample);

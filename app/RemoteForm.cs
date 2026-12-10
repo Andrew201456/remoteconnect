@@ -73,7 +73,7 @@ internal sealed partial class RemoteForm : Form
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly TableLayoutPanel sessionBar=new(){
-        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=7,RowCount=1,Margin=Padding.Empty,
+        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=7,RowCount=2,Margin=Padding.Empty,
         Padding=new Padding(10,3,9,4),BackColor=Theme.Card
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
@@ -87,6 +87,12 @@ internal sealed partial class RemoteForm : Form
         TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(17,0,0,0)
     };
 
+    readonly Label appResources=new(){
+        Name="SessionAppResources",AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,
+        TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(17,0,0,0),
+        Text="Τοπικό app: CPU — · GPU — · RAM —   |   Remote app: —"
+    };
+    ProcessResourceMonitor? localResources;
     int viewerMode;
     readonly MonitorPicker toolbarMonitors=new(inline:true){Name="SessionMonitors"};
     readonly ActionButton fullScreenButton=new(){
@@ -185,7 +191,7 @@ internal sealed partial class RemoteForm : Form
                 await RegisterAsync(afterUpdate:true);
             }else await ListenAsync();
         };
-        timer.Tick+=(_,_)=>{if(CanControl&&Visible&&WindowState!=FormWindowState.Minimized)UpdateStreamStats();};
+        timer.Tick+=(_,_)=>{if(CanControl&&Visible&&WindowState!=FormWindowState.Minimized){UpdateAppResources();UpdateStreamStats();}};
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
         screen.MouseMove += async (_,e)=>{
             if(!TryDesktopInputEpoch(out int epoch))return;
