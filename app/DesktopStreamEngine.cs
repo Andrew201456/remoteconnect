@@ -23,7 +23,7 @@ internal sealed class DesktopStreamEngine
 
     internal VideoSpec FitEncoder(VideoSpec requested)
     {
-        int bitrate=Math.Min(requested.Bitrate,Math.Max(400,Kbps)*850);
+        int bitrate=Math.Min(Math.Min(requested.Bitrate,requestedKbps*1000),Math.Max(400,Kbps)*850);
         // Keep the nominal codec cadence and tuning stable. The capture
         // scheduler adjusts cadence without repeatedly opening the encoder.
         return requested with {Bitrate=bitrate};
