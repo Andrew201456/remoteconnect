@@ -1467,7 +1467,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         sessionToolbar.PerformLayout();
         Application.DoEvents();
         var viewport=sessionRoot.GetControlFromPosition(0,1)!;
-        Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(48)&&viewport.Top==sessionToolbar.Bottom&&
+        Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(48)&&viewport.Top>=sessionToolbar.Bottom&&
+            sessionToolbar.Width<sessionRoot.ClientSize.Width&&
+            Math.Abs(sessionToolbar.Left-(sessionRoot.ClientSize.Width-sessionToolbar.Width)/2)<=2&&
             viewport.Height>form.ClientSize.Height*0.85,
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         var details=(TableLayoutPanel)sessionPeer.Parent!;
@@ -1479,8 +1481,12 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             toolbarControls.All(c=>c.Visible&&c.Width>0&&sessionToolbar.ClientRectangle.Contains(c.Bounds))&&
             toolbarControls.Zip(toolbarControls.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
             "peer, status and all toolbar actions fit in a single row even at minimum width");
-        Check(new[]{fullscreenButton,settingsButton,systemButton,remoteUpdate,disconnectButton}.All(b=>b.Size==fullscreenButton.Size),
-            "session actions use consistent icon button dimensions");
+        Check(new[]{fullscreenButton,settingsButton,systemButton,remoteUpdate}.All(b=>b.Size==fullscreenButton.Size)&&
+            disconnectButton.Height==fullscreenButton.Height&&disconnectButton.Width>=fullscreenButton.Width,
+            "session actions use consistent icons and a responsive disconnect action");
+        Check(controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionBrand").Visible==
+            (sessionToolbar.ClientSize.Width>=sessionToolbar.LogicalToDeviceUnits(780)),
+            "brand appears on wide bars and yields space on compact bars");
         var toolTips=(ToolTip)typeof(RemoteForm).GetField("monitorTips",
             System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
         Check(remoteUpdate.Glyph==ButtonGlyph.Update&&remoteUpdate.Size==fullscreenButton.Size&&remoteUpdate.TabStop&&

@@ -316,8 +316,13 @@ internal sealed class ActionButton : Button
             using var dot=new SolidBrush(ink);
             for(int i=0;i<3;i++)graphics.FillEllipse(dot,x+1+i*6,y+6,3,3);
         }else if(glyph==ButtonGlyph.Disconnect){
+            bool withText=Width>=LogicalToDeviceUnits(100);
+            if(withText)x=LogicalToDeviceUnits(9);
             graphics.DrawLine(stroke,x+3,y+3,x+13,y+13);
             graphics.DrawLine(stroke,x+13,y+3,x+3,y+13);
+            if(withText)TextRenderer.DrawText(graphics,Text,Font,
+                new Rectangle(x+LogicalToDeviceUnits(18),0,Math.Max(1,Width-x-LogicalToDeviceUnits(22)),Height),ink,
+                TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         }else if(glyph==ButtonGlyph.Update){
             graphics.DrawArc(stroke,x+2,y+2,12,12,200,140);
             graphics.DrawLines(stroke,[new(x+14,y+2),new(x+14,y+6),new(x+10,y+6)]);

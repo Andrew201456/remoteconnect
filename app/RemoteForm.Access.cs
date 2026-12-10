@@ -137,6 +137,8 @@ internal sealed partial class RemoteForm
         join.Enabled=registered&&idle&&startupCodecCancel==null;
         targetId.Enabled=remotePassword.Enabled=idle;
         stop.Visible=session!=null&&!listening;
+        sessionControlBadge.Text=CanControl?"Ενεργός έλεγχος":"Αναμονή";
+        sessionControlBadge.ForeColor=CanControl?Theme.Ready:Theme.Muted;
         streamOptionsButton.Enabled=CanControl;
         systemActionsButton.Enabled=CanControl;
         remoteStop.Enabled=CanControl||IsReconnectingAfterUpdate;
