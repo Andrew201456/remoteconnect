@@ -124,7 +124,7 @@ internal sealed partial class RemoteForm
         int epoch=requestedMonitorEpoch;
         latestMove=null;displayedCursor=-1;screen.Cursor=Cursors.Default;RefreshMonitorMenu();
         var previous=screen.Image;screen.Image=null;previous?.Dispose();screen.Invalidate();
-        status.Text=$"Αλλαγή στην οθόνη {MonitorPicker.Letter(index)}…";
+        status.Text=$"Αλλαγή στην οθόνη {MonitorPicker.Number(index)}…";
         await SafeSend(new Packet("monitorSelect",Monitor:index,MonitorEpoch:epoch));
         if(session==active&&CanControl)screen.Focus();
     }
@@ -230,6 +230,11 @@ internal sealed partial class RemoteForm
         if(elapsed<1000)return;
         RefreshSessionStatus();
         long age=now-lastReceivedAt;
+        bool healthy=CanControl&&screen.Image!=null&&
+            !(session?.DesktopStatus==true&&latestDesktop?.Desktop is {Epoch:>0,Available:false})&&
+            (age<=(session?.StreamV4==true?7500:3500)||
+             latestDesktop is { } recent&&now-Interlocked.Read(ref recent.IdleAt)<3500);
+        SetSessionDot(healthy?Theme.Ready:CanControl?Color.FromArgb(237,185,104):Theme.Muted);
         double fps=receivedFrames*1000.0/elapsed;
         receivedFrames=0;lastStatsAt=now;
         if(session?.DesktopStatus==true&&latestDesktop?.Desktop is {Epoch:>0,Available:false}){
@@ -374,7 +379,6 @@ internal sealed partial class RemoteForm
         toolbarMonitors.Anchor=AnchorStyles.Right;
         toolbarMonitors.Margin=new Padding(4,0,0,0);
         sessionBar.Controls.Add(toolbarMonitors,2,0);
-        sessionBar.Controls.Add(sessionControlBadge,7,0);
         var actions=new[]{fullScreenButton,streamOptionsButton,systemActionsButton,remoteUpdateButton,remoteStop};
         for(int i=0;i<actions.Length;i++){
             var button=actions[i];
@@ -384,17 +388,15 @@ internal sealed partial class RemoteForm
             button.Padding=Padding.Empty;
             if(button!=remoteStop)button.BackColor=Color.FromArgb(33,38,53);
             if(button==streamOptionsButton)button.Margin=new Padding(11,0,0,0);
-            sessionBar.Controls.Add(button,button==remoteStop?8:i+3,0);
+            sessionBar.Controls.Add(button,i+3,0);
         }
         void FitMonitors(){
             int width=sessionBar.ClientSize.Width;
             brand.Visible=width>=LogicalToDeviceUnits(780);
-            sessionControlBadge.Visible=width>=LogicalToDeviceUnits(850);
             foreach(var button in actions)
                 button.Size=new Size(LogicalToDeviceUnits(button==remoteStop&&width>=LogicalToDeviceUnits(780)?115:36),LogicalToDeviceUnits(34));
             int actionWidth=actions.Sum(button=>button.Width+button.Margin.Horizontal);
-            int extra=(width>=LogicalToDeviceUnits(780)?LogicalToDeviceUnits(120):0)+
-                (width>=LogicalToDeviceUnits(850)?LogicalToDeviceUnits(126):0);
+            int extra=width>=LogicalToDeviceUnits(780)?LogicalToDeviceUnits(120):0;
             int budget=width-sessionBar.Padding.Horizontal-actionWidth-extra-LogicalToDeviceUnits(150);
             toolbarMonitors.SetSlots(toolbarMonitors.FitSlots(budget));
             if(sessionBar.Width>2&&sessionBar.Height>2){

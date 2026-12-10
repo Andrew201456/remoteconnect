@@ -29,7 +29,7 @@ internal sealed class MonitorPicker : FlowLayoutPanel
         Controls.Add(more);
     }
 
-    internal static string Letter(int index) => ((char)('A' + index)).ToString();
+    internal static string Number(int index) => (index+1).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     internal int FitSlots(int width) => Math.Max(1, width / (LogicalToDeviceUnits(IconWidth) + LogicalToDeviceUnits(Gap)));
 
@@ -59,7 +59,7 @@ internal sealed class MonitorPicker : FlowLayoutPanel
                 choices.Clear();
                 monitors = value;
                 foreach (var monitor in monitors) {
-                    string label = Letter(monitor.Index);
+                    string label = Number(monitor.Index);
                     var button = CreateButton(label, $"Οθόνη {label}");
                     button.Name = "Monitor" + label;
                     button.TabIndex = monitor.Index;

@@ -125,6 +125,12 @@ internal sealed partial class RemoteForm
     }
     string OnlineStatus()=>allowedPeers.Count==0?"Online":allowedPeers.Count==1
         ?"Online • Μόνο "+DeviceDirectory.Format(allowedPeers.Keys.First()):$"Online • {allowedPeers.Count} επιτρεπόμενα ID";
+    void SetSessionDot(Color color)
+    {
+        if(peerLabel.DotColor==color)return;
+        peerLabel.DotColor=color;
+        peerLabel.Invalidate();
+    }
     void UpdateButtons()
     {
         bool idle=!busy&&!IsReconnectingAfterUpdate&&(session==null||listening);
@@ -137,8 +143,8 @@ internal sealed partial class RemoteForm
         join.Enabled=registered&&idle&&startupCodecCancel==null;
         targetId.Enabled=remotePassword.Enabled=idle;
         stop.Visible=session!=null&&!listening;
-        sessionControlBadge.Text=CanControl?"Ενεργός έλεγχος":"Αναμονή";
-        sessionControlBadge.ForeColor=CanControl?Theme.Ready:Theme.Muted;
+        SetSessionDot(CanControl&&screen.Image!=null?Theme.Ready:
+            CanControl?Color.FromArgb(237,185,104):Theme.Muted);
         streamOptionsButton.Enabled=CanControl;
         systemActionsButton.Enabled=CanControl;
         remoteStop.Enabled=CanControl||IsReconnectingAfterUpdate;

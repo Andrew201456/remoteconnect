@@ -1244,24 +1244,25 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     int fileEnables=0;
     streamMenu.ConfigureFileClipboard(false,false,true,()=>{fileEnables++;return true;});
     var filesButton=buttons.Single(x=>x.Name=="SessionClipboardFiles");
-    var fileHint=Children(panel).OfType<Label>().Single(l=>l.Name=="SessionClipboardFilesHint");
+    Check(!Children(panel).OfType<Label>().Any(l=>l.Name=="SessionClipboardFilesHint"||l.Text.Contains("Ctrl+V")),
+        "file instructions are not shown in the compact menu");
     Check(filesButton.Visible&&filesButton.Enabled&&panel.ClientRectangle.Contains(filesButton.Bounds),
         "file sharing can be enabled from the connected toolbar");
     ClickPanel(filesButton);
-    Check(fileEnables==1&&!filesButton.Enabled&&fileHint.Text.Contains("εισερχόμενης σύνδεσης"),
+    Check(fileEnables==1&&!filesButton.Enabled&&filesButton.AccessibleDescription?.Contains("εισερχόμενης σύνδεσης")==true,
         "local file permission guides setup from the incoming session window");
     streamMenu.ConfigureFileClipboard(true,false,false,()=>{fileEnables++;return true;});
-    Check(fileHint.Text.Contains("ξανασυνδέσου"),"legacy peers still use the existing clipboard handshake");
+    Check(filesButton.AccessibleDescription?.Contains("ξανασυνδέσου")==true,"legacy peers still use the existing clipboard handshake");
     streamMenu.ConfigureFileClipboard(true,true,true,()=>{fileEnables++;return true;});
-    Check(!filesButton.Enabled&&fileHint.Text.Contains("Ctrl+V"),
-        "the connected clipboard status tells users where to paste");
+    Check(!filesButton.Enabled&&filesButton.Text=="Ενεργά",
+        "the connected clipboard status is compact and does not display copy instructions");
     foreach(var (label,expected) in new[]{(LiveSessionMenu.DetailLabel,LiveSessionMenu.DetailProfile),(LiveSessionMenu.FastLabel,LiveSessionMenu.FastProfile),(LiveSessionMenu.BalancedLabel,LiveSessionMenu.BalancedProfile)}){
         ClickPanel(buttons.Single(x=>x.Text==label));
         Check(optionEvents[^1]==expected&&buttons.Single(x=>x.Text==label).BackColor==Theme.Selected,"one click applies complete preset "+label);
     }
     ClickPanel(buttons.Single(x=>x.Text==LiveSessionMenu.AutoLabel));
     Check(optionEvents[^1].IsAutomatic,"automatic profile clears explicit video settings");
-    ClickPanel(buttons.Single(x=>x.Text=="Ήχος · Κλειστός"));
+    ClickPanel(buttons.Single(x=>x.AccessibleName=="Ήχος · Κλειστός"));
     Check(optionEvents[^1].Audio&&optionEvents[^1].IsAutomatic,"audio toggle preserves profile");
     ClickPanel(buttons.Single(x=>x.Text=="−"));
     Check(volumeEvents.SequenceEqual(new[]{74}),"volume stays independent of stream profile");
@@ -1272,13 +1273,14 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     streamMenu.Show(form,new Point(20,35));Application.DoEvents();
     var monitorPicker=Children(panel).OfType<MonitorPicker>().Single();
     var menuMonitors=monitorPicker.Controls.OfType<ActionButton>().Where(x=>x.Visible).ToArray();
-    Check(menuMonitors.Length==16&&menuMonitors[0].Text=="A"&&menuMonitors[^1].Text=="P"&&
+    Check(menuMonitors.Length==16&&menuMonitors[0].Text=="1"&&menuMonitors[^1].Text=="16"&&
         menuMonitors.All(b=>monitorPicker.ClientRectangle.Contains(b.Bounds)),
-        "settings show a direct lettered icon for every supported monitor");
+        "settings show a direct numbered icon for every supported monitor");
     ClickPanel(menuMonitors[^1]);
-    Check(chosenMonitor==15,"clicking monitor P opens it directly");
+    Check(chosenMonitor==15,"clicking monitor 16 opens it directly");
     streamMenu.SetDiagnostics("Κωδικοποίηση 5,0 ms");
-    Check(buttons.Single(x=>x.Text=="Αντιγραφή μετρήσεων").Enabled,"diagnostics remain available");
+    Check(buttons.Single(x=>x.Name=="SessionCopyMetrics") is {Enabled:true,Text:"",Glyph:ButtonGlyph.Copy},
+        "diagnostics remain available through an icon without a text row");
     streamMenu.Close();
 }
 Check(!GpuDesktopPresenter.NeedsBackgroundClear(new Size(1920,1080),new Rectangle(0,0,1920,1080))&&
@@ -1355,7 +1357,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
     Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
     Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton&&
-        !controls.Any(control=>control.Name=="SessionAppResources"),
+        !controls.Any(control=>control.Name=="SessionAppResources"||control.Name=="SessionControlBadge"),
         "session has one compact toolbar row with no resource monitor strip");
     Check(((ActionButton)settingsButton).Glyph==ButtonGlyph.Sliders&&
         ((ActionButton)systemButton).Glyph==ButtonGlyph.More&&
@@ -1460,8 +1462,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         sessionStatus.Text="54 FPS · 1920×1080";
         var setMonitors=typeof(RemoteForm).GetMethod("SetMonitors",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
         setMonitors.Invoke(form,[new MonitorInfo[]{new(0,1920,1080)}]);
-        Check(toolbarMonitors.Controls.OfType<ActionButton>().Count(b=>b.Visible&&b.Text=="A")==1,
-            "a single remote monitor has a selected A icon");
+        Check(toolbarMonitors.Controls.OfType<ActionButton>().Count(b=>b.Visible&&b.Text=="1")==1,
+            "a single remote monitor has a selected 1 icon");
         setMonitors.Invoke(form,[new MonitorInfo[]{new(0,1920,1080),new(1,2560,1440)}]);
         sessionRoot.PerformLayout();
         sessionToolbar.PerformLayout();
@@ -1475,7 +1477,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         var details=(TableLayoutPanel)sessionPeer.Parent!;
         var toolbarControls=new Control[]{details,toolbarMonitors,fullscreenButton,settingsButton,systemButton,remoteUpdate,disconnectButton};
         var visibleMonitors=toolbarMonitors.Controls.OfType<ActionButton>().Where(b=>b.Visible).ToArray();
-        Check(visibleMonitors.Select(b=>b.Text).SequenceEqual(["A","B"])&&
+        Check(visibleMonitors.Select(b=>b.Text).SequenceEqual(["1","2"])&&
             visibleMonitors.All(b=>b.TabStop&&b.Glyph==ButtonGlyph.Monitor&&toolbarMonitors.ClientRectangle.Contains(b.Bounds))&&
             visibleMonitors[0].BackColor==Theme.Selected&&visibleMonitors[1].BackColor==Theme.Button&&
             toolbarControls.All(c=>c.Visible&&c.Width>0&&sessionToolbar.ClientRectangle.Contains(c.Bounds))&&
@@ -1509,7 +1511,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         if(width==compactWidth){
             toolbarMonitors.SetMonitors(Enumerable.Range(0,16).Select(i=>new MonitorInfo(i,1920,1080)).ToArray(),15);
             sessionToolbar.PerformLayout();
-            Check(toolbarMonitors.Controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Text=="P"&&b.BackColor==Theme.Selected)&&
+            Check(toolbarMonitors.Controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Text=="16"&&b.BackColor==Theme.Selected)&&
                 toolbarMonitors.Controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Name=="MonitorOverflow")&&
                 sessionToolbar.ClientRectangle.Contains(disconnectButton.Bounds),
                 "overflow keeps the selected monitor and the remaining screen menu reachable");
@@ -1563,14 +1565,14 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         return task.GetAwaiter().GetResult();
     }
     try{
-        var a=picker.Controls.OfType<ActionButton>().Single(b=>b.Text=="A");
-        var c=picker.Controls.OfType<ActionButton>().Single(b=>b.Text=="C");
+        var a=picker.Controls.OfType<ActionButton>().Single(b=>b.Text=="1");
+        var c=picker.Controls.OfType<ActionButton>().Single(b=>b.Text=="3");
         c.PerformClick();
         Check(ReadMonitor() is {Type:"monitorSelect",Monitor:2,MonitorEpoch:1}&&c.BackColor==Theme.Selected,
             "clicking C jumps past B and highlights C");
         a.PerformClick();
         Check(ReadMonitor() is {Type:"monitorSelect",Monitor:0,MonitorEpoch:2}&&a.BackColor==Theme.Selected,
-            "clicking A returns directly to the first display");
+            "clicking 1 returns directly to the first display");
         Check(Press(Keys.F11)&&form.FormBorderStyle==FormBorderStyle.None,"F11 enters the full-screen viewer");
         var overlay=Children(form).OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionToolbar");
         var fullscreenRoot=Children(form).OfType<TableLayoutPanel>().Single(c=>c.Name=="DesktopSessionView");
@@ -1579,9 +1581,9 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:1,MonitorEpoch:3},
             "F10 selects the second monitor through the fullscreen viewer");
         Check(Press(Keys.F10,0x40000000)&&Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:2,MonitorEpoch:4},
-            "holding F10 does not advance again, and the next press selects C");
+            "holding F10 does not advance again, and the next press selects 3");
         Check(Press(Keys.F10)&&ReadMonitor() is {Type:"monitorSelect",Monitor:0,MonitorEpoch:5},
-            "F10 wraps to A after the last monitor");
+            "F10 wraps to 1 after the last monitor");
         Check(form.FormBorderStyle==FormBorderStyle.None,"F10 leaves fullscreen active");
 
         Check(Press(Keys.F11),"leave fullscreen to use the update toolbar");
