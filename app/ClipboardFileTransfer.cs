@@ -21,7 +21,8 @@ internal static class ClipboardFileBundle
                 throw new InvalidDataException("The clipboard must contain regular local files.");
             string name = Path.GetFileName(path);
             ValidateName(name);
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            // Read the captured length even if a log writer keeps appending or rotates the file.
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             writer.Write(name);
             long length = file.Length;
             if (length > MaxBytes - buffer.Length - sizeof(int))

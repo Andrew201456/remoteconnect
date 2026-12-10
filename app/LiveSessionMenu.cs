@@ -8,13 +8,15 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly Action<LiveStreamOptions> optionChanged;
     readonly Action<int> volumeChanged;
     readonly Dictionary<int,ActionButton> profileButtons=[];
-    const int BaseHeight=372;
+    const int BaseHeight=456;
     readonly MonitorPicker monitorPicker=new(inline:false){Name="SettingsMonitors",Dock=DockStyle.Fill};
     readonly RowStyle monitorRow=new(SizeType.Absolute,0);
     readonly ActionButton viewButton=Button("Προσαρμογή"),fullscreenButton=Button("Πλήρης οθόνη"),
         audioButton=Button("Ήχος · Κλειστός"),copyMetrics=Button("Αντιγραφή μετρήσεων"),volumeDown=Button("−"),volumeUp=Button("+");
     readonly Label volumeLabel=Theme.Caption("100%",9,true);
     readonly Label profileHint=Theme.Caption("Αυτόματη επιλογή ανάλογα με τη σύνδεση",9);
+    readonly ActionButton filePermission=Button("Ενεργοποίηση αρχείων σε αυτό το PC");
+    readonly Label fileHint=Theme.Caption(ClipboardBridge.FileSharingHint,9);
     readonly TableLayoutPanel panel;
     readonly ToolStripControlHost host;
     LiveStreamOptions options=new();
@@ -24,6 +26,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     Rectangle menuArea;
     Action<int>? monitorChanged,viewChanged;
     Action? fullscreenChanged;
+    Func<bool>? enableFiles;
     static readonly string[] ViewNames=["Προσαρμογή","Πραγματικό μέγεθος","Κάλυψη"];
 
     internal LiveSessionMenu(Action<LiveStreamOptions> optionChanged,Action<int> volumeChanged)
@@ -32,11 +35,11 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         Theme.StyleMenu(this);
         ShowCheckMargin=false;ShowImageMargin=false;Padding=Padding.Empty;BackColor=Theme.Card;
         panel=new TableLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(342,BaseHeight),BackColor=Theme.Card,
-            ColumnCount=1,RowCount=10,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
+            ColumnCount=1,RowCount=12,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         foreach(int h in new[]{26,24,84,27,24})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(monitorRow);
-        foreach(int h in new[]{42,42,42,32})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+        foreach(int h in new[]{42,42,42,38,46,32})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         var heading=Theme.Caption("Ρυθμίσεις σύνδεσης",14,true);
         panel.Controls.Add(heading,0,0);
         panel.Controls.Add(Theme.Caption("ΠΡΟΦΙΛ ΡΟΗΣ",9,true),0,1);
@@ -69,8 +72,19 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         volumeLabel.Anchor=AnchorStyles.None;volumeLabel.Margin=Padding.Empty;
         audioRow.Controls.Add(volumeTitle,0,0);audioRow.Controls.Add(volumeDown,1,0);audioRow.Controls.Add(volumeLabel,2,0);audioRow.Controls.Add(volumeUp,3,0);
         panel.Controls.Add(audioRow,0,8);
+        filePermission.Name="SessionClipboardFiles";
+        filePermission.Enabled=false;
+        fileHint.Name="SessionClipboardFilesHint";
+        fileHint.AutoSize=false;fileHint.Dock=DockStyle.Fill;fileHint.Margin=new Padding(4,0,4,0);
+        panel.Controls.Add(filePermission,0,9);
+        panel.Controls.Add(fileHint,0,10);
+        filePermission.Click+=(_,_)=>{
+            if(enableFiles is not { } enable)return;
+            if(enable())ConfigureFileClipboard(true,false,enable);
+            else fileHint.Text="Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.";
+        };
         copyMetrics.Quiet=true;copyMetrics.ForeColor=Theme.Muted;copyMetrics.MinimumSize=new Size(0,28);
-        panel.Controls.Add(copyMetrics,0,9);
+        panel.Controls.Add(copyMetrics,0,11);
         monitorPicker.Picked+=index=>{Close();monitorChanged?.Invoke(index);};
         viewButton.Click+=(_,_)=>{viewIndex=(viewIndex+1)%ViewNames.Length;viewChanged?.Invoke(viewIndex);RefreshSelections();};
         fullscreenButton.Click+=(_,_)=>{Close();fullscreenChanged?.Invoke();};
@@ -114,6 +128,14 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         PerformLayout();
     }
     internal void SetDiagnostics(string? text){diagnostics=text;copyMetrics.Enabled=text!=null;if(text==null)copyMetrics.Text="Αντιγραφή μετρήσεων";}
+    internal void ConfigureFileClipboard(bool allowed,bool ready,Func<bool> enable){
+        enableFiles=enable;
+        filePermission.Enabled=!allowed&&!ready;
+        filePermission.Text=ready?"Αρχεία · Ενεργά":allowed?"Αρχεία · Επιτρέπονται σε αυτό το PC":"Ενεργοποίηση αρχείων σε αυτό το PC";
+        filePermission.AccessibleName=filePermission.Text;
+        fileHint.Text=ready?"Ctrl+C στο ένα PC, Ctrl+V στον Explorer του άλλου.":
+            "Στο άλλο PC, ενεργοποίησε τα αρχεία από το εικονίδιο του FlameDesk δίπλα στο ρολόι. Μετά ξανασυνδέσου.";
+    }
     internal static Point ClampMenuLocation(Rectangle bounds,Rectangle area)=>new(
         Math.Clamp(bounds.X,area.Left,Math.Max(area.Left,area.Right-bounds.Width)),
         Math.Clamp(bounds.Y,area.Top,Math.Max(area.Top,area.Bottom-bounds.Height)));

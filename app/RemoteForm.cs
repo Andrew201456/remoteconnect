@@ -107,6 +107,7 @@ internal sealed partial class RemoteForm : Form
     bool exitRequested;
     int displayedCursor=-1;
     ToolStripItem? activeNoticeItem,trayStatusItem,clipboardNoticeItem,trayDisconnectItem,trayPauseItem,trayResumeItem;
+    ToolStripMenuItem? trayClipboardFiles;
     bool fullscreen;
     Rectangle windowedBounds;
     FormWindowState windowedState;
@@ -137,6 +138,10 @@ internal sealed partial class RemoteForm : Form
         streamMenu.Closed+=(_,_)=>RestoreViewerFocus();
         streamOptionsButton.ContextMenuStrip=streamMenu;
         streamOptionsButton.Click+=(_,_)=>OpenStreamSettings();
+        streamMenu.Opening+=(_,_)=>{
+            if(CanControl&&session is { } active)
+                streamMenu.ConfigureFileClipboard(allowClipboardFiles,active.ClipboardFiles,()=>TrySaveClipboardFilePermission(true));
+        };
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις εικόνας, ήχου και μετρήσεις (F9)");
         Controls.Add(homeRoot);
         Controls.Add(sessionRoot);
@@ -240,7 +245,8 @@ internal sealed partial class RemoteForm : Form
             }
             closing=true; listener.Stop(); timer.Stop(); clipboardTimer.Stop(); End("Closed");
             if(appTray!=null){appTray.Visible=false;appTray.Dispose();appTray=null;}
-            appTrayMenu?.Dispose();appTrayMenu=null;activeNoticeItem=trayStatusItem=clipboardNoticeItem=trayDisconnectItem=trayPauseItem=trayResumeItem=null;identity.Dispose(); };
+            appTrayMenu?.Dispose();appTrayMenu=null;activeNoticeItem=trayStatusItem=clipboardNoticeItem=trayDisconnectItem=trayPauseItem=trayResumeItem=null;
+            trayClipboardFiles=null;identity.Dispose(); };
     }
     void RequestAppExit(){exitRequested=true;Close();}
 

@@ -206,6 +206,33 @@ using(var buffer=new NativeDesktopBuffer(64,48)){
 }
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),0)==new Rectangle(0,119,1000,562),"fit geometry");
 Check(typeof(ViewerBox).BaseType==typeof(Control),"viewer paints directly without PictureBox frame layout");
+if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
+    using var active=new Session("clipboard-shell-test",false){Authenticated=true,ClipboardFiles=true};
+    using var bridge=new ClipboardBridge(active,_=>{});
+    var folder=Directory.CreateTempSubdirectory("flamedesk-shell-test-");
+    string path=Path.Combine(folder.FullName,"stream.log");
+    try{
+        File.WriteAllText(path,"Clipboard copy fixture.");
+        Clipboard.SetText("original clipboard");
+        uint stale=ClipboardBridge.GetClipboardSequenceNumber();
+        Clipboard.SetText("new local copy");
+        Check(!bridge.TryApplyRemoteFiles([path],stale)&&Clipboard.GetText()=="new local copy",
+            "an incoming file does not overwrite a newer local clipboard");
+        Check(bridge.TryApplyRemoteFiles([path],ClipboardBridge.GetClipboardSequenceNumber()),
+            "received files can be published to the Windows clipboard");
+        var clipboard=Clipboard.GetDataObject();
+        var effect=clipboard?.GetData(ClipboardBridge.PreferredDropEffect,autoConvert:false) as MemoryStream;
+        using(effect){
+            Check(Clipboard.GetFileDropList().Cast<string>().SequenceEqual([path])&&
+                effect?.ToArray().SequenceEqual(new byte[]{1,0,0,0})==true,
+                "Windows clipboard exposes the received stream.log with Explorer copy semantics");
+        }
+    }finally{
+        Clipboard.Clear();
+        File.Delete(path);
+        Directory.Delete(folder.FullName);
+    }
+}
 var tileSize=new Size(256,256);
 var tileBefore=new byte[tileSize.Width*tileSize.Height*4];
 var tileAfter=(byte[])tileBefore.Clone();
@@ -362,6 +389,7 @@ Task.Run(async ()=>{
     var fileFolder=Directory.CreateTempSubdirectory("flamesupport-file-test-");
     string samplePath=Path.Combine(fileFolder.FullName,"δοκιμή.bin");
     string emptyPath=Path.Combine(fileFolder.FullName,"κενό.txt");
+    string logPath=Path.Combine(fileFolder.FullName,"stream.log");
     string largePath=Path.Combine(fileFolder.FullName,"large.bin");
     try {
         File.WriteAllBytes(samplePath,screenshot);
@@ -380,7 +408,14 @@ Task.Run(async ()=>{
                 throw new Exception("Unsafe file name accepted.");
             } catch (InvalidDataException) {}
         }
-        byte[] bundle=ClipboardFileBundle.Pack([samplePath,emptyPath],timeout.Token);
+        byte[] snapshot="first log entry\r\n"u8.ToArray();
+        using var logWriter=new FileStream(logPath,FileMode.CreateNew,FileAccess.Write,FileShare.Read);
+        logWriter.Write(snapshot);
+        logWriter.Flush();
+        byte[] bundle=ClipboardFileBundle.Pack([samplePath,emptyPath,logPath],timeout.Token);
+        logWriter.Write("next log entry\r\n"u8);
+        logWriter.Flush();
+        Check(logWriter.Length>snapshot.Length,"copy allows an open log writer to keep appending");
         Check(!await source.SendClipboardFilesAsync(bundle,timeout.Token),"file sender requires negotiated capability");
         source.ClipboardFiles=target.ClipboardFiles=true;
         using var fileTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -408,10 +443,11 @@ Task.Run(async ()=>{
                     receipts++;
                     if(receipt.ReceivedBytes==bundle.Length||receipt.ReceivedBytes==-1)break;
                 }
-                Check(await send&&receipts>1&&stagedPaths is {Count:2}&&
+                Check(await send&&receipts>1&&stagedPaths is {Count:3}&&
                     Path.GetFileName(stagedPaths[0])=="δοκιμή.bin"&&File.ReadAllBytes(stagedPaths[0]).SequenceEqual(screenshot)&&
-                    Path.GetFileName(stagedPaths[1])=="κενό.txt"&&new FileInfo(stagedPaths[1]).Length==0,
-                    sender.Host?"host can send clipboard files to viewer":"viewer can send clipboard files to host");
+                    Path.GetFileName(stagedPaths[1])=="κενό.txt"&&new FileInfo(stagedPaths[1]).Length==0&&
+                    Path.GetFileName(stagedPaths[2])=="stream.log"&&File.ReadAllBytes(stagedPaths[2]).SequenceEqual(snapshot),
+                    sender.Host?"host can copy clipboard files and an active log to viewer":"viewer can copy clipboard files and an active log to host");
             } finally {
                 if(stagedPaths is {Count:>0}){
                     foreach(string path in stagedPaths){
@@ -424,6 +460,7 @@ Task.Run(async ()=>{
         }
     } finally {
         File.Delete(largePath);
+        File.Delete(logPath);
         File.Delete(emptyPath);
         File.Delete(samplePath);
         fileFolder.Delete();
@@ -1026,6 +1063,18 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     streamMenu.Show(form,new Point(20,35));Application.DoEvents();
     Check(Screen.FromControl(form).WorkingArea.Contains(streamMenu.Bounds),"settings stay inside the session display");
     void ClickPanel(ActionButton button){if(!streamMenu.Visible){streamMenu.Show(form,new Point(20,35));Application.DoEvents();}button.PerformClick();Application.DoEvents();}
+    int fileEnables=0;
+    streamMenu.ConfigureFileClipboard(false,false,()=>{fileEnables++;return true;});
+    var filesButton=buttons.Single(x=>x.Name=="SessionClipboardFiles");
+    var fileHint=Children(panel).OfType<Label>().Single(l=>l.Name=="SessionClipboardFilesHint");
+    Check(filesButton.Visible&&filesButton.Enabled&&panel.ClientRectangle.Contains(filesButton.Bounds),
+        "file sharing can be enabled from the connected toolbar");
+    ClickPanel(filesButton);
+    Check(fileEnables==1&&!filesButton.Enabled&&fileHint.Text.Contains("ξανασυνδέσου"),
+        "local file permission guides setup on the other PC and reconnect");
+    streamMenu.ConfigureFileClipboard(true,true,()=>{fileEnables++;return true;});
+    Check(!filesButton.Enabled&&fileHint.Text.Contains("Ctrl+V"),
+        "the connected clipboard status tells users where to paste");
     foreach(var (label,expected) in new[]{(LiveSessionMenu.DetailLabel,LiveSessionMenu.DetailProfile),(LiveSessionMenu.FastLabel,LiveSessionMenu.FastProfile),(LiveSessionMenu.BalancedLabel,LiveSessionMenu.BalancedProfile)}){
         ClickPanel(buttons.Single(x=>x.Text==label));
         Check(optionEvents[^1]==expected&&buttons.Single(x=>x.Text==label).BackColor==Theme.Selected,"one click applies complete preset "+label);

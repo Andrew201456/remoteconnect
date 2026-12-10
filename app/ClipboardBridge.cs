@@ -41,6 +41,9 @@ internal sealed class ClipboardWire : IDisposable
 // update the sequence baseline so they are not echoed back to the sender.
 internal sealed class ClipboardBridge : IDisposable
 {
+    internal const string FileSettingLabel="Αρχεία με αντιγραφή και επικόλληση";
+    internal const string FileSharingHint="Ενεργοποίησε τα αρχεία και στα δύο PC και κάνε νέα σύνδεση.";
+    internal const string PreferredDropEffect="Preferred DropEffect";
     readonly Session session;
     readonly Action<string> fileNotice;
     uint sequence=GetClipboardSequenceNumber();
@@ -89,6 +92,8 @@ internal sealed class ClipboardBridge : IDisposable
             list.AddRange(paths.ToArray());
             var data=new DataObject();
             data.SetFileDropList(list);
+            using var effect=new MemoryStream([1,0,0,0]); // DROPEFFECT_COPY
+            data.SetData(PreferredDropEffect,false,effect);
             Clipboard.SetDataObject(data,copy:true,retryTimes:1,retryDelay:0);
             sequence=remoteFileSequence=GetClipboardSequenceNumber();
             pendingRemote=null;
@@ -125,7 +130,12 @@ internal sealed class ClipboardBridge : IDisposable
         uint current=GetClipboardSequenceNumber();
         if(current==sequence)return;
         try{
-            if(session.ClipboardFiles&&Clipboard.ContainsFileDropList()){
+            if(Clipboard.ContainsFileDropList()){
+                if(!session.ClipboardFiles){
+                    sequence=current;
+                    fileNotice(FileSharingHint);
+                    return;
+                }
                 if(sendingFiles is {IsCompleted:false})return;
                 string[] paths=Clipboard.GetFileDropList().Cast<string>().ToArray();
                 if(current!=GetClipboardSequenceNumber())return;
@@ -148,6 +158,7 @@ internal sealed class ClipboardBridge : IDisposable
         bool ready=false;
         try{
             if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return false;
+            fileNotice("Μεταφορά αρχείων…");
             var files=await Task.Run(()=>ClipboardFileBundle.Pack(paths,session.Token),session.Token);
             if(closed||GetClipboardSequenceNumber()!=current||
                 DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return false;
@@ -156,7 +167,10 @@ internal sealed class ClipboardBridge : IDisposable
                 :"Τα αρχεία δεν μεταφέρθηκαν. Κάνε ξανά αντιγραφή.";
         }catch(OperationCanceledException)when(session.Token.IsCancellationRequested){return false;}
         catch(InvalidDataException){message="Επίλεξε έως 16 αρχεία από τοπικό δίσκο, έως 12 MB συνολικά.";}
-        catch(Exception){message="Τα αρχεία δεν μεταφέρθηκαν. Κάνε ξανά αντιγραφή.";}
+        catch(Exception ex){
+            StreamTrace.Write($"Clipboard file send failed: {ex.GetType().Name}");
+            message="Τα αρχεία δεν μεταφέρθηκαν. Κάνε ξανά αντιγραφή.";
+        }
         if(!closed&&current==GetClipboardSequenceNumber())fileNotice(message);
         return ready;
     }

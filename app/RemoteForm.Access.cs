@@ -15,6 +15,14 @@ internal sealed partial class RemoteForm
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add($"Άνοιγμα {Program.AppName}",null,(_,_)=>RestoreApp());
         activeNoticeItem=menu.Items.Add("Εμφάνιση ενεργής σύνδεσης",null,(_,_)=>RestoreAccessNotice());
+        var files=new ToolStripMenuItem(ClipboardBridge.FileSettingLabel){Name="TrayClipboardFiles"};
+        files.Click+=(_,_)=>{
+            if(accepted&&allowClipboardFiles)return;
+            if(!TrySaveClipboardFilePermission(!allowClipboardFiles))
+                ShowClipboardFileMessage("Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.");
+            else if(accepted)ShowClipboardFileMessage(ClipboardBridge.FileSharingHint);
+        };
+        menu.Items.Add(files);trayClipboardFiles=files;
         trayDisconnectItem=menu.Items.Add("Αποσύνδεση τώρα",null,(_,_)=>{
             if(IsReconnectingAfterUpdate||(session!=null&&!listening))End("Η σύνδεση τερματίστηκε.");
         });
@@ -46,6 +54,10 @@ internal sealed partial class RemoteForm
         if(incoming&&accessNoticeAudio)state+=" · Ήχος";
         if(trayStatusItem!=null)trayStatusItem.Text=state;
         if(activeNoticeItem!=null)activeNoticeItem.Available=incoming;
+        if(trayClipboardFiles!=null){
+            trayClipboardFiles.Checked=allowClipboardFiles;
+            trayClipboardFiles.Enabled=!accepted||!allowClipboardFiles;
+        }
         if(trayDisconnectItem!=null)trayDisconnectItem.Available=IsReconnectingAfterUpdate||(session!=null&&!listening);
         if(trayPauseItem!=null)trayPauseItem.Available=Configured&&!paused;
         if(trayResumeItem!=null)trayResumeItem.Available=Configured&&paused;
@@ -66,6 +78,21 @@ internal sealed partial class RemoteForm
 
     bool CanControl => session is { Host:false, Authenticated:true } && accepted;
     bool Configured => localPassword.Length is >=12 and <=256;
+
+    bool TrySaveClipboardFilePermission(bool allowed)
+    {
+        if(allowed==allowClipboardFiles)return true;
+        try{
+            Registry.SetValue(RegistryPath,"AllowClipboardFiles",allowed?1:0,RegistryValueKind.DWord);
+            allowClipboardFiles=allowed;
+            RefreshTray();
+            return true;
+        }catch(Exception ex){
+            StreamTrace.Write($"Clipboard file setting failed: {ex.GetType().Name}");
+            return false;
+        }
+    }
+
     void LoadSettings()
     {
         try{allowSystemAudio=Registry.GetValue(RegistryPath,"AllowSystemAudio",0) is 1;}catch{}
@@ -278,18 +305,14 @@ internal sealed partial class RemoteForm
                     MessageBox.Show(form,"Η ρύθμιση ήχου δεν αποθηκεύτηκε. "+ex.Message);
                 }
             };
-            var filesAllowed=new CheckBox{Text="Μεταφορά αρχείων με αντιγραφή και επικόλληση",
+            var filesAllowed=new CheckBox{Text=ClipboardBridge.FileSettingLabel,
                 AutoSize=true,Checked=allowClipboardFiles};
-            var fileHint=new Label{Text="Ενεργοποίησέ το και στα δύο PC. Η αποστολή αρχίζει με την αντιγραφή κατά τη σύνδεση.",
+            var fileHint=new Label{Text=ClipboardBridge.FileSharingHint,
                 AutoSize=true,MaximumSize=new Size(420,0),ForeColor=Theme.Muted};
             filesAllowed.CheckedChanged+=(_,_)=>{
-                if(filesAllowed.Checked==allowClipboardFiles)return;
-                try{
-                    Registry.SetValue(RegistryPath,"AllowClipboardFiles",filesAllowed.Checked?1:0,RegistryValueKind.DWord);
-                    allowClipboardFiles=filesAllowed.Checked;
-                }catch(Exception ex){
+                if(!TrySaveClipboardFilePermission(filesAllowed.Checked)){
                     filesAllowed.Checked=allowClipboardFiles;
-                    MessageBox.Show(form,"Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε. "+ex.Message);
+                    fileHint.Text="Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.";
                 }
             };
             box.Controls.Add(save);box.Controls.Add(remove);box.Controls.Add(audioAllowed);

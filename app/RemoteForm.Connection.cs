@@ -368,6 +368,7 @@ internal sealed partial class RemoteForm
     void StartClipboard(Session s)
     {
         if(!s.ClipboardText || !s.Authenticated || session!=s || !accepted)return;
+        StreamTrace.Write($"clipboard files enabled_here={allowClipboardFiles} negotiated={s.ClipboardFiles}");
         clipboardBridge=new ClipboardBridge(s,ShowClipboardFileMessage);clipboardTimer.Start();
     }
 
@@ -379,7 +380,7 @@ internal sealed partial class RemoteForm
         if(session!=s||!accepted||!s.Authenticated||!s.ClipboardFiles||
             DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive||
             clipboardBridge?.TryApplyRemoteFiles(paths,sequence)!=true)return false;
-        ShowClipboardFileMessage("Τα αρχεία είναι έτοιμα για επικόλληση.");
+        ShowClipboardFileMessage(s.Host?"Τα αρχεία είναι έτοιμα για επικόλληση.":"Αρχεία έτοιμα · Ctrl+V στον δικό σου Explorer");
         return true;
     });
 
