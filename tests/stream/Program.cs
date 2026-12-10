@@ -1232,6 +1232,14 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
         "four profile buttons with selected state");
     streamMenu.Show(form,new Point(20,35));Application.DoEvents();
     Check(Screen.FromControl(form).WorkingArea.Contains(streamMenu.Bounds),"settings stay inside the session display");
+    Check(new[]{"ΠΡΟΦΙΛ ΡΟΗΣ","ΟΘΟΝΗ","ΗΧΟΣ","ΑΡΧΕΙΑ"}.All(title=>Children(panel).OfType<Label>().Any(l=>l.Text==title)),
+        "settings separate stream, display, sound and files");
+    int audioHeight=panel.Height;
+    streamMenu.Configure(LiveSessionMenu.BalancedProfile,84,true,true,true,false);
+    Check(panel.Height==audioHeight-36&&!buttons.Single(x=>x.Text=="−").Visible,
+        "unavailable audio hides the redundant volume controls");
+    streamMenu.Configure(LiveSessionMenu.BalancedProfile,84,true,true,true,true);
+    Check(panel.Height==audioHeight,"supported audio restores volume controls");
     void ClickPanel(ActionButton button){if(!streamMenu.Visible){streamMenu.Show(form,new Point(20,35));Application.DoEvents();}button.PerformClick();Application.DoEvents();}
     int fileEnables=0;
     streamMenu.ConfigureFileClipboard(false,false,true,()=>{fileEnables++;return true;});
@@ -1273,6 +1281,9 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     Check(buttons.Single(x=>x.Text=="Αντιγραφή μετρήσεων").Enabled,"diagnostics remain available");
     streamMenu.Close();
 }
+Check(!GpuDesktopPresenter.NeedsBackgroundClear(new Size(1920,1080),new Rectangle(0,0,1920,1080))&&
+    GpuDesktopPresenter.NeedsBackgroundClear(new Size(1920,1080),new Rectangle(0,120,1920,840)),
+    "GPU skips redundant full-screen clears but preserves letterboxing");
 var autoMode=LiveStreamOptions.ForAutomatic();
 var autoVideo=autoMode.SelectVideo(3,2,0,fullHd,false,false);
 var congestedVideo=autoMode.SelectVideo(1,0,450,fullHd,false,false);

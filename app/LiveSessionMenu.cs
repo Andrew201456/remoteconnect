@@ -8,7 +8,11 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly Action<LiveStreamOptions> optionChanged;
     readonly Action<int> volumeChanged;
     readonly Dictionary<int,ActionButton> profileButtons=[];
-    const int BaseHeight=456;
+    // Static row heights plus the outer padding; monitor and volume rows are dynamic.
+    const int BaseHeight=406;
+    static readonly Color PanelBackground=Color.FromArgb(17,20,31);
+    readonly RowStyle volumeRow=new(SizeType.Absolute,0);
+    readonly TableLayoutPanel volumeControls;
     readonly MonitorPicker monitorPicker=new(inline:false){Name="SettingsMonitors",Dock=DockStyle.Fill};
     readonly RowStyle monitorRow=new(SizeType.Absolute,0);
     readonly ActionButton viewButton=Button("Προσαρμογή"),fullscreenButton=Button("Πλήρης οθόνη"),
@@ -34,16 +38,19 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     {
         this.optionChanged=optionChanged;this.volumeChanged=volumeChanged;
         Theme.StyleMenu(this);
-        ShowCheckMargin=false;ShowImageMargin=false;Padding=Padding.Empty;BackColor=Theme.Card;
-        panel=new TableLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(342,BaseHeight),BackColor=Theme.Card,
-            ColumnCount=1,RowCount=12,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
+        ShowCheckMargin=false;ShowImageMargin=false;Padding=Padding.Empty;BackColor=PanelBackground;
+        panel=new TableLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(356,BaseHeight),BackColor=PanelBackground,
+            ColumnCount=1,RowCount=14,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        foreach(int h in new[]{26,24,84,27,24})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+        foreach(int h in new[]{30,18,70,22,20})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(monitorRow);
-        foreach(int h in new[]{42,42,42,38,46,32})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
-        var heading=Theme.Caption("Ρυθμίσεις σύνδεσης",14,true);
+        foreach(int h in new[]{36,20,34})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+        panel.RowStyles.Add(volumeRow);
+        foreach(int h in new[]{20,34,48,30})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+        var heading=Theme.Caption("Ρυθμίσεις σύνδεσης",13,true);
+        heading.Margin=Padding.Empty;
         panel.Controls.Add(heading,0,0);
-        panel.Controls.Add(Theme.Caption("ΠΡΟΦΙΛ ΡΟΗΣ",9,true),0,1);
+        panel.Controls.Add(Section("ΠΡΟΦΙΛ ΡΟΗΣ"),0,1);
         var profiles=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Margin=Padding.Empty};
         for(int i=0;i<2;i++){profiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));profiles.RowStyles.Add(new RowStyle(SizeType.Percent,50));}
         int column=0;
@@ -60,11 +67,12 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         panel.Controls.Add(profiles,0,2);
         profileHint.AutoSize=false;profileHint.Dock=DockStyle.Fill;profileHint.Margin=new Padding(1,2,0,0);
         panel.Controls.Add(profileHint,0,3);
-        panel.Controls.Add(Theme.Caption("ΟΘΟΝΗ & ΗΧΟΣ",9,true),0,4);
+        panel.Controls.Add(Section("ΟΘΟΝΗ"),0,4);
         panel.Controls.Add(monitorPicker,0,5);
         panel.Controls.Add(Pair(viewButton,fullscreenButton),0,6);
-        panel.Controls.Add(audioButton,0,7);
-        var audioRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
+        panel.Controls.Add(Section("ΗΧΟΣ"),0,7);
+        panel.Controls.Add(audioButton,0,8);
+        var audioRow=volumeControls=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
         audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
         audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,54));
@@ -72,20 +80,21 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         var volumeTitle=Theme.Caption("Ένταση",10);volumeTitle.Anchor=AnchorStyles.Left;
         volumeLabel.Anchor=AnchorStyles.None;volumeLabel.Margin=Padding.Empty;
         audioRow.Controls.Add(volumeTitle,0,0);audioRow.Controls.Add(volumeDown,1,0);audioRow.Controls.Add(volumeLabel,2,0);audioRow.Controls.Add(volumeUp,3,0);
-        panel.Controls.Add(audioRow,0,8);
+        panel.Controls.Add(audioRow,0,9);
+        panel.Controls.Add(Section("ΑΡΧΕΙΑ"),0,10);
         filePermission.Name="SessionClipboardFiles";
         filePermission.Enabled=false;
         fileHint.Name="SessionClipboardFilesHint";
         fileHint.AutoSize=false;fileHint.Dock=DockStyle.Fill;fileHint.Margin=new Padding(4,0,4,0);
-        panel.Controls.Add(filePermission,0,9);
-        panel.Controls.Add(fileHint,0,10);
+        panel.Controls.Add(filePermission,0,11);
+        panel.Controls.Add(fileHint,0,12);
         filePermission.Click+=(_,_)=>{
             if(enableFiles is not { } enable)return;
             if(!enable())fileHint.Text="Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.";
             else if(filePermission.Enabled)ConfigureFileClipboard(true,false,liveFileSetup,enable);
         };
-        copyMetrics.Quiet=true;copyMetrics.ForeColor=Theme.Muted;copyMetrics.MinimumSize=new Size(0,28);
-        panel.Controls.Add(copyMetrics,0,11);
+        copyMetrics.Quiet=true;copyMetrics.ForeColor=Theme.Accent;copyMetrics.MinimumSize=new Size(0,24);
+        panel.Controls.Add(copyMetrics,0,13);
         monitorPicker.Picked+=index=>{Close();monitorChanged?.Invoke(index);};
         viewButton.Click+=(_,_)=>{viewIndex=(viewIndex+1)%ViewNames.Length;viewChanged?.Invoke(viewIndex);RefreshSelections();};
         fullscreenButton.Click+=(_,_)=>{Close();fullscreenChanged?.Invoke();};
@@ -102,6 +111,9 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         Opened+=(_,_)=>{var point=ClampMenuLocation(Bounds,menuArea);if(Location!=point)Location=point;};
         RefreshSelections();
     }
+    static Label Section(string text)=>new(){Text=text,AutoSize=false,Dock=DockStyle.Fill,
+        Font=new Font("Segoe UI Semibold",8.5f),ForeColor=Color.FromArgb(164,179,211),
+        TextAlign=ContentAlignment.MiddleLeft,Margin=new Padding(1,0,0,0)};
     static ActionButton Button(string text)=>new(){Text=text,AccessibleName=text,Dock=DockStyle.Fill,AutoSize=false,
         Margin=new Padding(2,2,2,4),Font=new Font("Segoe UI Semibold",9),Padding=new Padding(3),MinimumSize=new Size(0,28)};
     static TableLayoutPanel Pair(Control left,Control right){
@@ -125,7 +137,12 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         int height=monitorPicker.GridHeight(panel.ClientSize.Width-panel.Padding.Horizontal);
         if(monitorRow.Height==height)return;
         monitorRow.Height=height;
-        host.Size=panel.Size=new Size(panel.Width,BaseHeight+height);
+        ResizePanel();
+    }
+    void ResizePanel(){
+        int height=BaseHeight+(int)monitorRow.Height+(int)volumeRow.Height;
+        if(panel.Height==height)return;
+        host.Size=panel.Size=new Size(panel.Width,height);
         PerformLayout();
     }
     internal void SetDiagnostics(string? text){diagnostics=text;copyMetrics.Enabled=text!=null;if(text==null)copyMetrics.Text="Αντιγραφή μετρήσεων";}
@@ -135,6 +152,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         filePermission.Enabled=!allowed&&!ready;
         filePermission.Text=ready?"Αρχεία · Ενεργά":allowed?"Αρχεία · Επιτρέπονται σε αυτό το PC":"Ενεργοποίηση αρχείων σε αυτό το PC";
         filePermission.AccessibleName=filePermission.Text;
+        fileHint.ForeColor=ready?Theme.Ready:Theme.Muted;
         fileHint.Text=ready?"Ctrl+C στο ένα PC, Ctrl+V στον Explorer του άλλου.":
             liveSetup?"Στο άλλο PC, πάτα «Ενεργοποίηση μεταφοράς αρχείων» στο παράθυρο εισερχόμενης σύνδεσης.":
             "Στο άλλο PC, ενεργοποίησε τα αρχεία από το εικονίδιο του FlameDesk δίπλα στο ρολόι. Μετά ξανασυνδέσου.";
@@ -156,6 +174,9 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         audioButton.Enabled=canAudio;audioButton.Text=!canAudio?"Ήχος · Μη διαθέσιμος":options.Audio?"Ήχος · Ενεργός":"Ήχος · Κλειστός";
         audioButton.BackColor=options.Audio&&canAudio?Theme.Selected:Theme.Button;
         volumeDown.Enabled=canAudio&&volume>0;volumeUp.Enabled=canAudio&&volume<100;volumeLabel.Text=volume+"%";
+        volumeControls.Visible=canAudio;
+        volumeRow.Height=canAudio?36:0;
+        ResizePanel();
         copyMetrics.Enabled=diagnostics!=null;
     }
 }

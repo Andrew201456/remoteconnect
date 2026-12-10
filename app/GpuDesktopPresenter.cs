@@ -48,7 +48,10 @@ internal sealed class GpuDesktopPresenter : IDisposable
                 uploaded=image;
             }
             target.BeginDraw();
-            target.Clear(new Color4(background.R/255f,background.G/255f,background.B/255f,1f));
+            // An opaque RGB frame that covers the viewport already replaces
+            // every pixel. Skip the redundant full-surface GPU clear.
+            if(NeedsBackgroundClear(client,rect))
+                target.Clear(new Color4(background.R/255f,background.G/255f,background.B/255f,1f));
             target.DrawBitmap(texture,new Rect(rect.X,rect.Y,rect.Width,rect.Height),1f,BitmapInterpolationMode.Linear,
                 new Rect(0,0,image.Width,image.Height));
             target.EndDraw().CheckError();
@@ -58,6 +61,8 @@ internal sealed class GpuDesktopPresenter : IDisposable
             Reset();retryAt=Environment.TickCount64+10000;return false;
         }
     }
+    internal static bool NeedsBackgroundClear(System.Drawing.Size client,Rectangle rect)=>
+        rect.Left>0||rect.Top>0||rect.Right<client.Width||rect.Bottom<client.Height;
     internal void Reset(){
         uploaded=null;texture?.Dispose();texture=null;
         target?.Dispose();target=null;factory?.Dispose();factory=null;
