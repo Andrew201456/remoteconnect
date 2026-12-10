@@ -5,8 +5,8 @@ internal sealed record LiveStreamOptions(int Encoder=0,int Chroma=0,int Height=0
     internal bool IsAutomatic=>Adaptive&&Profile==-1&&Encoder==0&&Chroma==0&&Height==1080&&Fps==0&&BitrateKbps==0;
     internal static LiveStreamOptions ForProfile(int mode,bool audio=false)=>mode switch {
         1=>new(Chroma:420,Height:1080,Fps:60,BitrateKbps:3200,Adaptive:false,Audio:audio,Profile:1),
-        3=>new(Chroma:420,Height:1080,Fps:30,BitrateKbps:8000,Adaptive:false,Audio:audio,Profile:3),
-        _=>new(Chroma:420,Height:1080,Fps:45,BitrateKbps:5200,Adaptive:false,Audio:audio,Profile:0)
+        3=>new(Chroma:420,Height:1080,Fps:45,BitrateKbps:8000,Adaptive:false,Audio:audio,Profile:3),
+        _=>new(Chroma:420,Height:1080,Fps:60,BitrateKbps:5200,Adaptive:false,Audio:audio,Profile:0)
     };
     internal LiveStreamOptions Normalize()=>this with {
         Encoder=Encoder is >=0 and <=(int)H264Backend.Amf?Encoder:0,

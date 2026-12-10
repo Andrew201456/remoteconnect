@@ -582,6 +582,8 @@ Task.Run(async ()=>{
 
 
 Check(LiveStreamOptions.ForProfile(1).Fps==60&&LiveStreamOptions.ForProfile(1).Height==1080,"response profile targets smooth 60 fps without resolution loss");
+Check(LiveStreamOptions.ForProfile(0).Fps==60&&LiveStreamOptions.ForProfile(3).Fps==45&&
+    LiveStreamOptions.ForProfile(3).BitrateKbps==8000,"balanced and quality profiles improve cadence without lowering their bitrate");
 Check(ViewerBox.ImageBounds(new Size(1920,1080),new Size(1920,1080),1)==new Rectangle(0,0,1920,1080),"native image geometry");
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),2)==new Rectangle(0,0,1000,800),"stretch geometry");
 Check(ViewerBox.RemotePoint(new Point(500,400),new Rectangle(0,0,1000,800))==new Point(5000,5000),"stretch pointer coordinates");
@@ -617,6 +619,11 @@ int initialEngineRate=newEngine.Kbps;
 newEngine.FrameSent(100,30000,2,false,71);
 Check(!newEngine.CanCapture(101,false,false)&&newEngine.CanCapture(200,false,false),
     "frame bytes are paced without sleeping between every encrypted record");
+Check(newEngine.SendWaitMs(140)>0&&newEngine.CanPrepare(140,false,0,false,12),
+    "next frame can be prepared just before its transmission deadline");
+Check(newEngine.CanPrepare(150,true,5,false,5)&&!newEngine.CanPrepare(150,true,30,false,5)&&
+    !newEngine.CanPrepare(150,false,0,true,5),"short sends overlap capture but stalled sends never accumulate frames");
+Check(newEngine.SendWaitMs(200)==0,"ready frames may be transmitted immediately at their deadline");
 for(long t=300;t<=4000;t+=100)
     newEngine.FrameSent(t,30000,2,false,387);
 Check(newEngine.Kbps==initialEngineRate,"ACK delay alone cannot collapse the new stream quality");

@@ -188,6 +188,7 @@ internal static class DesktopHostStream
             // Begin Auto at a conservative bitrate, then ramp up when the connection proves healthy.
             int adaptive=0,cost=0,previousMode=initialMode;
             Task? outgoing=null,cursorOutgoing=null;
+            long engineSendStarted=0;
             int sentEpoch=-1;
             int lastCursor=-1,lastCursorEpoch=-1;
             long lastCursorPoll=0,nextDesktopProbe=0;
@@ -296,7 +297,7 @@ internal static class DesktopHostStream
                 var videoSpec=activeVideo.SelectVideo(selected,engine!=null?2:adaptive,s.LiveTuning?0:flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
                 if(engine!=null){
                     // Complete the previous frame before applying a new profile.
-                    if(outgoing==null)engine.Configure(videoSpec.Bitrate,now);
+                    if(outgoing==null)engine.Configure(videoSpec.Bitrate,DesktopStreamEngine.ClockMs);
                     videoSpec=engine.FitEncoder(videoSpec);
                 }else videoSpec=upload.FitEncoder(videoSpec,now);
                 int fps=engine!=null?engine.CaptureFps(videoSpec.Fps,cost):
@@ -305,7 +306,9 @@ internal static class DesktopHostStream
                 bool response=engine==null&&(activeVideo.IsAutomatic||activeVideo.Profile==1);
                 bool sending=outgoing is {IsCompleted:false};
                 bool readyToCapture=engine!=null
-                    ?engine.CanCapture(now,sending,s.RtcVideoBackpressured)&&flow.CanCaptureFor(false,fps,now)
+                    ?engine.CanPrepare(DesktopStreamEngine.ClockMs,sending,
+                        sending?DesktopStreamEngine.ClockMs-engineSendStarted:0,s.RtcVideoBackpressured,cost)
+                        &&flow.CanCaptureFor(false,fps,now)
                     :flow.CanCaptureFor(response,fps,now)&&flow.CanPrepare(sending,response);
                 if(!readyToCapture){
                     long blocked=Stopwatch.GetTimestamp();
@@ -382,6 +385,13 @@ internal static class DesktopHostStream
                 // All batches are sent in capture order, so patch dependencies stay intact.
                 if(outgoing!=null)await outgoing.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
+                // Capture may overlap a short send, but keep the byte budget at
+                // the actual transmission boundary. Never send out of order.
+                if(engine!=null){
+                    long waitMs;
+                    while((waitMs=engine.SendWaitMs(DesktopStreamEngine.ClockMs))>0)
+                        await captureWait.WaitAsync(Math.Max(1,Math.Min(waitMs,8)*Stopwatch.Frequency/1000)).ConfigureAwait(false);
+                }
                 DesktopAvailability? interrupted=null;
                 long blockedAt;
                 while(!flow.CanCaptureFor(response,fps,blockedAt=Environment.TickCount64)){
@@ -409,6 +419,7 @@ internal static class DesktopHostStream
                 var pending=flow.Add(lastVideo,size,sendStarted,paced:true);
                 sentEpoch=current.Epoch;
                 var config=new LiveVideoConfig(frames[0].Generation,backend!=H264Backend.Windows,chroma444,backend);
+                engineSendStarted=DesktopStreamEngine.ClockMs;
                 outgoing=Transmit(frames,size,timing,readyAt,sendStarted,switched,current,config,videoSpec,fps,audioActive,restored,pending);
             }
             if(outgoing!=null)await outgoing.ConfigureAwait(false);
@@ -433,7 +444,7 @@ internal static class DesktopHostStream
                         framePaced:engine!=null).ConfigureAwait(false);
                 }
                 double sendMs=Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                engine?.FrameSent(Environment.TickCount64,size,sendMs,s.RtcVideoBackpressured,flow.ExcessDelay);
+                engine?.FrameSent(DesktopStreamEngine.ClockMs,size,sendMs,s.RtcVideoBackpressured,flow.ExcessDelay);
                 string codec=$"{(config.Chroma444?"h264-444":"h264-420")}/{H264Backends.Name(config.Encoder)}";
                 string backend=$"{timing.Backend}/{codec}";
                 lastBackend=backend;

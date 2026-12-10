@@ -3,7 +3,8 @@
 // encrypted record protocol remain independent and interchangeable.
 internal sealed class DesktopStreamEngine
 {
-    internal const string Name="FlameStream 1";
+    internal const string Name="FlameStream 1.1";
+    internal static long ClockMs=> (long)System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
     int requestedKbps,wireCeiling,wireKbps,badFrames;
     long nextFrameAt,nextChange;
     internal int Kbps=>Volatile.Read(ref wireKbps);
@@ -39,6 +40,18 @@ internal sealed class DesktopStreamEngine
 
     internal bool CanCapture(long now,bool sending,bool transportBackedUp)=>
         !sending&&!transportBackedUp&&now>=Volatile.Read(ref nextFrameAt);
+
+    // Start the next capture just before its send deadline, hiding capture
+    // and encode time. Never queue more than one prepared frame, and do
+    // not prepare ahead of a stalled write or a backed-up transport.
+    internal bool CanPrepare(long now,bool sending,long sendingAgeMs,bool transportBackedUp,int captureCostMs)
+    {
+        if(transportBackedUp||sending&&sendingAgeMs>16)return false;
+        int lead=Math.Clamp(captureCostMs,2,12);
+        return now+lead>=Volatile.Read(ref nextFrameAt);
+    }
+
+    internal long SendWaitMs(long now)=>Math.Max(0,Volatile.Read(ref nextFrameAt)-now);
 
     // Called after a complete batch was accepted by the transport. Credit
     // time already spent sending; do not insert an additional packet delay.
