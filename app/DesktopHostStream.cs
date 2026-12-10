@@ -218,7 +218,7 @@ internal static class DesktopHostStream
                 }
                 StreamTrace.Write($"host desktop available={desktopState.Available} epoch={desktopState.Epoch} probe={availability}");
             }
-            StreamTrace.Write($"v3 background host started path={s.TransportLabel} upload_limit_kbps={upload.Kbps}");
+            StreamTrace.Write($"v3 background host started path={s.TransportLabel} split_video={s.HasRtcVideoLane} upload_limit_kbps={upload.Kbps}");
             while(!token.IsCancellationRequested){
                 if(outgoing is {IsCompleted:true}){await outgoing.ConfigureAwait(false);outgoing=null;}
                 if(cursorOutgoing is {IsCompleted:true}){await cursorOutgoing.ConfigureAwait(false);cursorOutgoing=null;}

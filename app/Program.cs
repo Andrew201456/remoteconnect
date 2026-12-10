@@ -19,6 +19,13 @@ internal static class Program
             try{owner=single.WaitOne(0);}catch(AbandonedMutexException){owner=true;}
             if(!owner){if(!inTray)activation.Set();return;}
             try{
+                // Give interactive capture, encoding and presentation a scheduling
+                // preference over ordinary background processes; never use realtime.
+                try{
+                    using var process=System.Diagnostics.Process.GetCurrentProcess();
+                    if(process.PriorityClass==System.Diagnostics.ProcessPriorityClass.Normal)
+                        process.PriorityClass=System.Diagnostics.ProcessPriorityClass.AboveNormal;
+                }catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException){}
                 using var form=new RemoteForm(startServices:true,updated);
                 using var activationTimer=new System.Windows.Forms.Timer{Interval=200};
                 activationTimer.Tick+=(_,_)=>{if(activation.WaitOne(0))form.RestoreFromTray();};

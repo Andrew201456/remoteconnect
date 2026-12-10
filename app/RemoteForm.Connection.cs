@@ -189,7 +189,7 @@ internal sealed partial class RemoteForm
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,ClipboardImages:true,ClipboardFiles:allowClipboardFiles,ClipboardFileOptIn:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true,RtcVideoLane:!preferRelay));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -240,6 +240,7 @@ internal sealed partial class RemoteForm
                 s.ClipboardFileOptIn=s.ClipboardText&&s.DesktopStatus&&p.ClipboardFileOptIn;
                 s.LanCapable=s.StreamV4&&p.LanTransport;
                 s.RtcCapable=s.StreamV4&&p.RtcTransport;
+                s.RtcVideoLane=s.RtcCapable&&p.RtcVideoLane;
                 s.SystemActions=s.StreamV4&&p.SystemActions;
                 s.RemoteUpdates=s.DesktopStatus&&p.RemoteUpdates;
                 s.LiveAudio=s.LiveTuning&&p.LiveAudio&&(!s.Host||allowSystemAudio);
@@ -256,7 +257,7 @@ internal sealed partial class RemoteForm
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates,ClipboardFileOptIn:s.ClipboardFileOptIn));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates,ClipboardFileOptIn:s.ClipboardFileOptIn,RtcVideoLane:s.RtcVideoLane));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?$"Απαιτείται ενημερωμένο {Program.AppName} και στα δύο PC για H.264."
@@ -308,7 +309,7 @@ internal sealed partial class RemoteForm
             s.HostComputer=RemoteSystemActions.SafeIdentityText(p.HostComputer);
             s.HostUser=RemoteSystemActions.SafeIdentityText(p.HostUser);
             s.HostWindowsSession=p.HostWindowsSession;
-            accepted = true; status.Text = "Αναμονή εικόνας…";
+            accepted = true; s.EnableRtcVideoReceive(); status.Text = "Αναμονή εικόνας…";
             RememberConnection(s.PeerId??hostId);
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
             if(reconnect==null){

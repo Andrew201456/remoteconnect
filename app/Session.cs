@@ -25,7 +25,9 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     string? AppVersion=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
-    bool ClipboardFileOptIn=false);
+    bool ClipboardFileOptIn=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    bool RtcVideoLane=false);
 
 internal sealed class Identity : IDisposable
 {
@@ -63,21 +65,23 @@ internal sealed partial class Session : IDisposable
     RtcDesktopTransport? rtcTransport;
     internal bool IsDirect => directClient != null || rtcTransport != null;
     internal bool IsDirectLan => directClient != null;
-    internal bool RtcCapable,DirtyTiles,ClipboardImages,ClipboardFileOptIn;
+    internal bool RtcCapable,DirtyTiles,ClipboardImages,ClipboardFileOptIn,RtcVideoLane;
+    internal bool HasRtcVideoLane=>rtcTransport?.HasVideoLane==true;
+    internal void EnableRtcVideoReceive(){if(!Host&&HasRtcVideoLane)rtcTransport!.EnableVideoReceive();}
     internal volatile bool ClipboardFiles;
     internal string? HostComputer,HostUser;
     internal int HostWindowsSession=-1;
     internal string HostDescription=>HostComputer==null||HostUser==null?"":$"{HostComputer} / {HostUser} (Windows session {HostWindowsSession})";
     internal string TransportLabel=>rtcTransport!=null?"WebRTC P2P (UDP)":directClient!=null?"Direct LAN":"Cloudflare relay";
     internal bool LanCapable;
-    readonly SemaphoreSlim sending = new(1, 1);
+    readonly SemaphoreSlim sending = new(1, 1),videoSending=new(1,1);
     byte[]? sendKey, receiveKey;
     byte[]? authBinding,viewerAuthDigest;
     readonly ECDiffieHellman ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
     public string EphemeralKey => Convert.ToBase64String(ephemeral.ExportSubjectPublicKeyInfo());
     public string? PeerEphemeral;
     public bool KeysReady => sendKey != null;
-    long sent, received;
+    long sent, received,videoSent,videoReceived;
     readonly byte[] readBuffer = new byte[65536];
     public CancellationToken Token { get; }
     public string Room { get; }
@@ -135,7 +139,9 @@ internal sealed partial class Session : IDisposable
         if (bytes.Length > 4096) throw new InvalidDataException();
         await Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Binary, true, Token);
     }
-    public Task SendAsync(Packet p) => SendPayloadAsync(JsonSerializer.SerializeToUtf8Bytes(p));
+    static bool IsVideoControl(string type)=>type is "monitors" or "monitorChanged" or "desktopState" or "videoConfig" or "cursor" or "streamIdle";
+    public Task SendAsync(Packet p) => SendPayloadAsync(JsonSerializer.SerializeToUtf8Bytes(p),
+        videoLane:Host&&HasRtcVideoLane&&IsVideoControl(p.Type));
     public async Task SendClipboardAsync(string text)
     {
         if(!Authenticated||!ClipboardText)throw new InvalidOperationException();
@@ -158,15 +164,17 @@ internal sealed partial class Session : IDisposable
             await upload.WaitForRecordAsync(token).ConfigureAwait(false);
             using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
-            await SendPayloadAsync(part,deadline.Token,part[0]==0xF4?null:markTail).ConfigureAwait(false);
+            await SendPayloadAsync(part,deadline.Token,part[0]==0xF4?null:markTail,
+                videoLane:Host&&HasRtcVideoLane).ConfigureAwait(false);
             upload.RecordWritten(part.Length,Stopwatch.GetTimestamp());
         }
     }
-    async Task SendPayloadAsync(byte[] plain,CancellationToken cancellation=default,Action? beforeWrite=null)
+    async Task SendPayloadAsync(byte[] plain,CancellationToken cancellation=default,Action? beforeWrite=null,bool videoLane=false)
     {
         if(Volatile.Read(ref closing)!=0)throw new OperationCanceledException();
         var token=cancellation.CanBeCanceled?cancellation:Token;
-        await sending.WaitAsync(token).ConfigureAwait(false);
+        var sendLock=videoLane?videoSending:sending;
+        await sendLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
             if(Volatile.Read(ref closing)!=0)throw new OperationCanceledException();
@@ -176,20 +184,22 @@ internal sealed partial class Session : IDisposable
             // completes and transmit exactly the authenticated record, never the pool capacity.
             var b=ArrayPool<byte>.Shared.Rent(length);
             try{
-                BinaryPrimitives.WriteInt64BigEndian(b, ++sent);
+                // Separate authenticated sequences allow independent SCTP
+                // delivery without weakening replay protection or record ordering.
+                BinaryPrimitives.WriteInt64BigEndian(b, videoLane?-checked(++videoSent):checked(++sent));
                 RandomNumberGenerator.Fill(b.AsSpan(8,12));
                 using var aes=new AesGcm(sendKey??throw new CryptographicException(),16);
                 aes.Encrypt(b.AsSpan(8,12),plain,b.AsSpan(36,plain.Length),b.AsSpan(20,16),b.AsSpan(0,8));
-                if(!Host&&!Authenticated&&sent==1)viewerAuthDigest=SHA256.HashData(b.AsSpan(0,length));
+                if(!videoLane&&!Host&&!Authenticated&&sent==1)viewerAuthDigest=SHA256.HashData(b.AsSpan(0,length));
                 beforeWrite?.Invoke();
                 if(rtcTransport is { } rtc)
-                    await rtc.SendAsync(b.AsMemory(0,length),token).ConfigureAwait(false);
+                    await rtc.SendAsync(b.AsMemory(0,length),token,video:videoLane).ConfigureAwait(false);
                 else if(directClient is { } direct)
                     await DirectLanTransport.WriteRecordAsync(direct.GetStream(),b.AsMemory(0,length),token).ConfigureAwait(false);
                 else await Socket.SendAsync(new ArraySegment<byte>(b,0,length),WebSocketMessageType.Binary,true,token).ConfigureAwait(false);
             }finally{ArrayPool<byte>.Shared.Return(b);}
         }
-        finally { sending.Release(); }
+        finally { sendLock.Release(); }
     }
     public async Task<(WebSocketMessageType Type, byte[] Data)?> ReceiveAsync(CancellationToken cancellation=default)
     {
@@ -249,11 +259,18 @@ internal sealed partial class Session : IDisposable
     {
         if (b.Length < 37) throw new InvalidDataException();
         long seq = BinaryPrimitives.ReadInt64BigEndian(b);
-        if (seq != received + 1) throw new CryptographicException("Invalid packet sequence.");
+        bool videoLane=seq<0;
+        if(videoLane?Host||!Authenticated||!HasRtcVideoLane||seq!=-checked(videoReceived+1):seq!=checked(received+1))
+            throw new CryptographicException("Invalid packet sequence.");
         var plain = new byte[b.Length - 36];
         using var aes = new AesGcm(receiveKey ?? throw new CryptographicException(), 16);
         aes.Decrypt(b.AsSpan(8, 12), b.AsSpan(36), b.AsSpan(20, 16), plain, b.AsSpan(0, 8));
-        received = seq;
+        if(videoLane){
+            bool valid=plain[0] is 0xF4 or 0xF5||VideoWire.IsVideo(plain[0])||plain[0]==DirtyTileWire.Marker||
+                plain[0]==(byte)'{'&&IsVideoControl(JsonSerializer.Deserialize<Packet>(plain)?.Type??"");
+            if(!valid)throw new InvalidDataException("Invalid video lane payload.");
+            videoReceived++;
+        }else received = seq;
         return plain;
     }
     public async Task CloseGracefullyAsync()

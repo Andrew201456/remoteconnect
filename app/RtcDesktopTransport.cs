@@ -15,12 +15,18 @@ internal sealed class RtcDesktopTransport : IDisposable
     internal const int MaxBufferedBytes=48*1024;
     readonly RTCPeerConnection peer;
     readonly TaskCompletionSource<bool> opened=new(TaskCreationOptions.RunContinuationsAsynchronously);
-    readonly RtcReceiveQueue incoming=new();
+    readonly TaskCompletionSource<bool> videoOpened=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly RtcReceiveQueue incoming=new(),videoIncoming=new();
+    readonly bool splitVideo;
+    volatile bool receiveVideo;
     readonly object gate=new();
-    readonly RtcRecordAssembler assembler=new();
-    RTCDataChannel? channel;
+    readonly RtcRecordAssembler assembler=new(),videoAssembler=new();
+    RTCDataChannel? channel,videoChannel;
     int disposed,failed;
-    internal RtcDesktopTransport(bool stun=true){
+    internal bool HasVideoLane=>splitVideo;
+    internal void EnableVideoReceive()=>receiveVideo=true;
+    internal RtcDesktopTransport(bool stun=true,bool splitVideo=false){
+        this.splitVideo=splitVideo;
         peer=new RTCPeerConnection(new RTCConfiguration{
             iceServers=stun?new List<RTCIceServer>{new(){urls="stun:stun.cloudflare.com:3478"}}:new List<RTCIceServer>()
         });
@@ -34,25 +40,31 @@ internal sealed class RtcDesktopTransport : IDisposable
         if(Interlocked.Exchange(ref failed,1)!=0)return;
         if(reason!="disposed")StreamTrace.Write($"WebRTC transport ended reason={reason}");
         opened.TrySetResult(false);
-        incoming.Complete();
+        videoOpened.TrySetResult(false);
+        incoming.Complete();videoIncoming.Complete();
     }
     void Attach(RTCDataChannel next){
-        if(next.label!="flamesupport-records"||Interlocked.CompareExchange(ref channel,next,null)!=null){
+        bool video=next.label=="flamedesk-video-v1"&&splitVideo;
+        if(video?Interlocked.CompareExchange(ref videoChannel,next,null)!=null:
+            next.label!="flamesupport-records"||Interlocked.CompareExchange(ref channel,next,null)!=null){
             next.close();return;
         }
-        next.onopen+=()=>opened.TrySetResult(true);
+        var ready=video?videoOpened:opened;
+        var assembly=video?videoAssembler:assembler;
+        var queue=video?videoIncoming:incoming;
+        next.onopen+=()=>ready.TrySetResult(true);
         next.onclose+=()=>Fail("data-channel-closed");
         next.onerror+=_=>Fail("data-channel-error");
         next.onmessage+=(_,_,bytes)=>{
             lock(gate){
                 if(Volatile.Read(ref failed)!=0)return;
                 try{
-                    var record=assembler.Add(bytes);
-                    if(record!=null&&!incoming.TryWrite(record))Fail("receive-backlog-limit");
+                    var record=assembly.Add(bytes);
+                    if(record!=null&&!queue.TryWrite(record))Fail("receive-backlog-limit");
                 }catch(InvalidDataException){Fail("invalid-record");}
             }
         };
-        if(next.readyState==RTCDataChannelState.open)opened.TrySetResult(true);
+        if(next.readyState==RTCDataChannelState.open)ready.TrySetResult(true);
     }
     async Task GatherAsync(CancellationToken token){
         long until=Environment.TickCount64+1800;
@@ -61,6 +73,7 @@ internal sealed class RtcDesktopTransport : IDisposable
     }
     internal async Task<string> OfferAsync(CancellationToken token){
         Attach(await peer.createDataChannel("flamesupport-records",new RTCDataChannelInit{ordered=true}).WaitAsync(token).ConfigureAwait(false));
+        if(splitVideo)Attach(await peer.createDataChannel("flamedesk-video-v1",new RTCDataChannelInit{ordered=true}).WaitAsync(token).ConfigureAwait(false));
         await GatherAsync(token).ConfigureAwait(false);
         var offer=peer.createOffer();
         await peer.setLocalDescription(offer).WaitAsync(token).ConfigureAwait(false);
@@ -81,13 +94,19 @@ internal sealed class RtcDesktopTransport : IDisposable
     internal static byte[] PathProof(byte[] key)=>HMACSHA256.HashData(key,"FlameSupport/WebRTC/path-proof/v1"u8);
     internal async Task<bool> VerifyPathAsync(byte[] sendKey,byte[] receiveKey,CancellationToken token){
         if(!await opened.Task.WaitAsync(token).ConfigureAwait(false))return false;
+        if(splitVideo&&!await videoOpened.Task.WaitAsync(token).ConfigureAwait(false))return false;
         await SendAsync(PathProof(sendKey),token).ConfigureAwait(false);
-        var proof=await ReadAsync(token).ConfigureAwait(false);
-        return proof!=null&&CryptographicOperations.FixedTimeEquals(proof,PathProof(receiveKey));
+        var proof=await incoming.ReadAsync(token).ConfigureAwait(false);
+        if(proof==null||!CryptographicOperations.FixedTimeEquals(proof,PathProof(receiveKey)))return false;
+        if(!splitVideo)return true;
+        await SendAsync(VideoPathProof(sendKey),token,video:true).ConfigureAwait(false);
+        var videoProof=await videoIncoming.ReadAsync(token).ConfigureAwait(false);
+        return videoProof!=null&&CryptographicOperations.FixedTimeEquals(videoProof,VideoPathProof(receiveKey));
     }
-    internal async Task SendAsync(ReadOnlyMemory<byte> record,CancellationToken token){
+    internal static byte[] VideoPathProof(byte[] key)=>HMACSHA256.HashData(key,"FlameDesk/WebRTC/video-path/v1"u8);
+    internal async Task SendAsync(ReadOnlyMemory<byte> record,CancellationToken token,bool video=false){
         if(record.Length<32||record.Length>MaxRecord)throw new InvalidDataException("Invalid WebRTC record.");
-        var dc=channel??throw new IOException("WebRTC channel unavailable.");
+        var dc=(video?videoChannel:channel)??throw new IOException("WebRTC channel unavailable.");
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(10000);
         for(int offset=0;offset<record.Length;){
@@ -105,7 +124,24 @@ internal sealed class RtcDesktopTransport : IDisposable
             offset+=count;
         }
     }
-    internal Task<byte[]?> ReadAsync(CancellationToken token)=>incoming.ReadAsync(token);
+    internal async Task<byte[]?> ReadAsync(CancellationToken token)
+    {
+        if(!receiveVideo)return await incoming.ReadAsync(token).ConfigureAwait(false);
+        while(true){
+            token.ThrowIfCancellationRequested();
+            // The video lane maintains its own FIFO. Control records do not
+            // wait behind all previously received screen records.
+            if(incoming.TryRead(out var control))return control;
+            if(videoIncoming.TryRead(out var frame))return frame;
+            using var wake=CancellationTokenSource.CreateLinkedTokenSource(token);
+            var controlReady=incoming.WaitAsync(wake.Token);
+            var videoReady=videoIncoming.WaitAsync(wake.Token);
+            var first=await Task.WhenAny(controlReady,videoReady).ConfigureAwait(false);
+            bool ready=await first.ConfigureAwait(false);
+            wake.Cancel();
+            if(!ready)return null;
+        }
+    }
     public void Dispose(){
         if(Interlocked.Exchange(ref disposed,1)!=0)return;
         Fail("disposed");
@@ -128,6 +164,11 @@ internal sealed class RtcReceiveQueue
         return false;
     }
 
+    internal bool TryRead(out byte[]? record){
+        if(!channel.Reader.TryRead(out record))return false;
+        Interlocked.Add(ref bytes,-record.Length);return true;
+    }
+    internal Task<bool> WaitAsync(CancellationToken token)=>channel.Reader.WaitToReadAsync(token).AsTask();
     internal async Task<byte[]?> ReadAsync(CancellationToken token){
         try{
             var record=await channel.Reader.ReadAsync(token).ConfigureAwait(false);
@@ -197,7 +238,7 @@ internal sealed partial class Session
                 string? offer=null;
                 try{
                     using var setup=CancellationTokenSource.CreateLinkedTokenSource(Token);setup.CancelAfter(2500);
-                    candidate=new RtcDesktopTransport();
+                    candidate=new RtcDesktopTransport(splitVideo:RtcVideoLane);
                     offer=await candidate.OfferAsync(setup.Token).ConfigureAwait(false);
                 }catch(Exception ex) when(!Token.IsCancellationRequested){StreamTrace.Write("WebRTC offer: "+ex.GetType().Name);}
                 await SendRtcSignalAsync("rtcOffer",offer).ConfigureAwait(false);
@@ -219,7 +260,7 @@ internal sealed partial class Session
                 if(offer!=null){
                     try{
                         using var setup=CancellationTokenSource.CreateLinkedTokenSource(Token);setup.CancelAfter(2500);
-                        candidate=new RtcDesktopTransport();
+                        candidate=new RtcDesktopTransport(splitVideo:RtcVideoLane);
                         answer=await candidate.AnswerAsync(offer,setup.Token).ConfigureAwait(false);
                     }catch(Exception ex) when(!Token.IsCancellationRequested){StreamTrace.Write("WebRTC answer: "+ex.GetType().Name);}
                 }

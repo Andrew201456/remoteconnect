@@ -330,12 +330,14 @@ for(int offset=0;offset<rtcRecord.Length;offset+=RtcDesktopTransport.ChunkSize){
 }
 Check(rtcReassembled!=null&&rtcReassembled.SequenceEqual(rtcRecord),"WebRTC record chunking preserves encrypted record bytes");
 var rtcKey=System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+Check(!RtcDesktopTransport.VideoPathProof(rtcKey).SequenceEqual(RtcDesktopTransport.PathProof(rtcKey)),
+    "video channel has an independently authenticated path proof");
 Check(RtcDesktopTransport.PathProof(rtcKey).Length==32&&!RtcDesktopTransport.PathProof(rtcKey).SequenceEqual(RtcDesktopTransport.PathProof(new byte[32])),
     "WebRTC path confirmation is bound to the session key");
 Task.Run(async ()=>{
     using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
-    using var first=new RtcDesktopTransport(stun:false);
-    using var second=new RtcDesktopTransport(stun:false);
+    using var first=new RtcDesktopTransport(stun:false,splitVideo:true);
+    using var second=new RtcDesktopTransport(stun:false,splitVideo:true);
     string offer=await first.OfferAsync(timeout.Token);
     string answer=await second.AnswerAsync(offer,timeout.Token);
     first.AcceptAnswer(answer);
@@ -367,6 +369,22 @@ Task.Run(async ()=>{
         typeof(Session).GetField("sendKey",ports)!.SetValue(side,(byte[])send.Clone());
         typeof(Session).GetField("receiveKey",ports)!.SetValue(side,(byte[])read.Clone());
     }
+    // Before the approved message is processed, early video must not be
+    // consumed by the authentication reader, even if it arrives first.
+    await target.SendAsync(new Packet("videoConfig",VideoConfig:new LiveVideoConfig(1,true,false)));
+    await target.SendAsync(new Packet("approved"));
+    Check(source.Open((await source.ReceiveAsync(timeout.Token))!.Value.Data).Type=="approved","approval stays on the control lane");
+    source.EnableRtcVideoReceive();
+    Check(source.Open((await source.ReceiveAsync(timeout.Token))!.Value.Data).Type=="videoConfig","early video remains ordered on its own lane");
+    await target.SendAsync(new Packet("videoConfig",VideoConfig:new LiveVideoConfig(2,true,false)));
+    await target.SendAsync(new Packet("inputAck",InputStamp:123));
+    var laneOne=(await source.ReceiveAsync(timeout.Token))!.Value.Data;
+    var laneTwo=(await source.ReceiveAsync(timeout.Token))!.Value.Data;
+    var laneTypes=new[]{source.Open(laneOne).Type,source.Open(laneTwo).Type};
+    Check(laneTypes.Contains("videoConfig")&&laneTypes.Contains("inputAck")&&
+        (System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(laneOne)<0)!=
+        (System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(laneTwo)<0),"video and input ACK use independent authenticated sequences");
+    try{source.Open(laneOne);throw new Exception("Repeated lane packet accepted.");}catch(System.Security.Cryptography.CryptographicException){}
     Check(!await source.SendClipboardImageAsync(screenshot,1,0,timeout.Token),"legacy peer cannot receive image packets");
     source.ClipboardImages=true;
     var assemble=Task.Run(async ()=>{
