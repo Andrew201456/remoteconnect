@@ -6,7 +6,7 @@ internal sealed class DesktopStreamEngine
     internal const string Name="FlameStream 1";
     int requestedKbps,wireCeiling,wireKbps,badFrames;
     long nextFrameAt,nextChange;
-    internal int Kbps=>wireKbps;
+    internal int Kbps=>Volatile.Read(ref wireKbps);
 
     internal void Configure(int requestedBitrate,long now)
     {
@@ -23,7 +23,7 @@ internal sealed class DesktopStreamEngine
 
     internal VideoSpec FitEncoder(VideoSpec requested)
     {
-        int bitrate=Math.Min(requested.Bitrate,wireKbps*850);
+        int bitrate=Math.Min(requested.Bitrate,Math.Max(400,Kbps)*850);
         // Keep the nominal codec cadence and tuning stable. The capture
         // scheduler adjusts cadence without repeatedly opening the encoder.
         return requested with {Bitrate=bitrate};
@@ -31,13 +31,14 @@ internal sealed class DesktopStreamEngine
 
     internal int CaptureFps(int target,int captureCostMs)
     {
-        int available=wireKbps<1800?30:wireKbps<2800?45:60;
+        int rate=Kbps;
+        int available=rate<1800?30:rate<2800?45:60;
         if(captureCostMs>30)available=Math.Min(available,30);
         return Math.Max(1,Math.Min(target,available));
     }
 
     internal bool CanCapture(long now,bool sending,bool transportBackedUp)=>
-        !sending&&!transportBackedUp&&now>=nextFrameAt;
+        !sending&&!transportBackedUp&&now>=Volatile.Read(ref nextFrameAt);
 
     // Called after a complete batch was accepted by the transport. Credit
     // time already spent sending; do not insert an additional packet delay.

@@ -551,6 +551,33 @@ Task.Run(async ()=>{
     Check(rebuilt.SequenceEqual(VideoWire.Pack(frameData,bitmap.Size,1))&&marked==1&&
         System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds>=800,
         "paced WebRTC fragments reassemble and only the final record starts the ACK clock");
+
+    // Exercise FlameStream's actual wire path, rather than only its rate math.
+    using var fastTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    marked=0;
+    var fastSend=target.SendVideoAsync(new VideoFrame(frameData,bitmap.Size,2),false,rate,fastTimeout.Token,
+        ()=>Interlocked.Increment(ref marked),framePaced:true);
+    await target.SendAsync(new Packet("inputAck",InputStamp:456));
+    using var fastParts=new ImageParts();
+    byte[]? fastRebuilt=null;
+    bool gotFastControl=false;
+    int fastRecords=0;
+    while(fastRebuilt==null||!gotFastControl){
+        var message=await source.ReceiveAsync(fastTimeout.Token);
+        var payload=source.OpenPayload(message!.Value.Data);
+        if(payload[0]==(byte)'{'){
+            var control=System.Text.Json.JsonSerializer.Deserialize<Packet>(payload);
+            Check(control is {Type:"inputAck",InputStamp:456},"FlameStream preserves independent input control");
+            gotFastControl=true;
+        }else{
+            Check(payload.Length<=RtcDesktopTransport.ChunkSize-36,"FlameStream uses bounded video records");
+            fastRecords++;
+            fastRebuilt=fastParts.Add(payload);
+        }
+    }
+    await fastSend.WaitAsync(fastTimeout.Token);
+    Check(fastRecords>1&&fastRebuilt.SequenceEqual(VideoWire.Pack(frameData,bitmap.Size,2))&&marked==1,
+        "FlameStream records reassemble over the authenticated P2P video lane");
 }).GetAwaiter().GetResult();
 
 

@@ -295,7 +295,8 @@ internal static class DesktopHostStream
                         activeVideo.Profile==3,s.IsDirect,now);
                 var videoSpec=activeVideo.SelectVideo(selected,engine!=null?2:adaptive,s.LiveTuning?0:flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
                 if(engine!=null){
-                    engine.Configure(videoSpec.Bitrate,now);
+                    // Complete the previous frame before applying a new profile.
+                    if(outgoing==null)engine.Configure(videoSpec.Bitrate,now);
                     videoSpec=engine.FitEncoder(videoSpec);
                 }else videoSpec=upload.FitEncoder(videoSpec,now);
                 int fps=engine!=null?engine.CaptureFps(videoSpec.Fps,cost):
