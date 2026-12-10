@@ -288,7 +288,12 @@ internal static class DesktopHostStream
                 var (backend,chroma444)=s.LiveTuning
                     ?encoders.Select(activeVideo,constrainedPath:!s.IsDirectLan)
                     :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
-                var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
+                if(s.LiveTuning)
+                    upload.ConfigureProfile(activeVideo.BitrateKbps==0?4200:activeVideo.BitrateKbps,
+                        activeVideo.Profile==3,s.IsDirect,now);
+                // One congestion controller owns the bandwidth. The automatic
+                // profile still adapts its quality tier and capture cadence.
+                var videoSpec=activeVideo.SelectVideo(selected,adaptive,s.LiveTuning?0:flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
                 videoSpec=upload.FitEncoder(videoSpec,now);
                 int fps=activeVideo.Adaptive||activeVideo.Profile==1?pacer.TargetFps(videoSpec.Fps,now,flow.CongestionDelay,cost):videoSpec.Fps;
                 long period=(Stopwatch.Frequency+fps-1)/fps;

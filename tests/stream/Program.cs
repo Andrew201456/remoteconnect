@@ -565,6 +565,28 @@ var lanUpload=new ScreenUploadBudget(lan:true);
 Check(wanUpload.Kbps==512&&lanUpload.Kbps==1000&&wanUpload.EncoderBitrate(8000000)<=512000,
     "all presets start at a conservative screen upload budget");
 var requestedHd=new VideoSpec(1920,1080,60,8_000_000,EncoderTuning.Balanced);
+var qualityBudget=new ScreenUploadBudget(lan:false);
+qualityBudget.ConfigureProfile(8000,true,true,0);
+Check(qualityBudget.Kbps==3000,"quality profile starts with a usable direct-path bandwidth probe");
+for(long now=0;now<=60000;now+=200){
+    qualityBudget.ConfigureProfile(8000,true,true,now);
+    qualityBudget.Acknowledge(now,qualityBudget.Kbps*20,8);
+}
+Check(qualityBudget.EncoderBitrate(8000000)==8000000,"healthy direct path can reach the requested 8 Mbps");
+qualityBudget.Acknowledge(61000,64000,1500);
+int congestedQuality=qualityBudget.Kbps;
+Check(congestedQuality<6000,"quality mode still backs off on a genuinely stalled path");
+qualityBudget.ConfigureProfile(8000,true,true,61200);
+Check(qualityBudget.Kbps==congestedQuality,"reapplying the selected profile never overrides congestion feedback");
+qualityBudget.ConfigureProfile(1200,false,true,62000);
+Check(qualityBudget.EncoderBitrate(1200000)==1200000&&qualityBudget.Kbps<1500,
+    "selecting a lower manual bitrate lowers the transport ceiling");
+var relayQualityBudget=new ScreenUploadBudget(lan:false);
+relayQualityBudget.ConfigureProfile(8000,true,false,0);
+Check(relayQualityBudget.Kbps==2200,"relay quality mode also avoids the old 512 kbps starting cap");
+for(long now=0;now<=60000;now+=200)
+    relayQualityBudget.Acknowledge(now,relayQualityBudget.Kbps*20,8);
+Check(relayQualityBudget.EncoderBitrate(8000000)==8000000,"healthy relay can probe beyond the old 2 Mbps ceiling");
 var initialHd=wanUpload.FitEncoder(requestedHd,0);
 Check(initialHd.Width==1920&&initialHd.Height==1080&&initialHd.Fps==15&&
     initialHd.Bitrate==wanUpload.EncoderBitrate(requestedHd.Bitrate)&&initialHd.Tuning==EncoderTuning.Detail,

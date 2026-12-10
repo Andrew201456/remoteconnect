@@ -8,6 +8,31 @@ internal sealed class ScreenUploadBudget(bool lan)
     const int InternetStartingKbps=512,LanStartingKbps=1000,InternetMaximumKbps=2000,LanMaximumKbps=6000;
     readonly object feedback=new();
     int kbps=lan?LanStartingKbps:InternetStartingKbps;
+    int startingRate=lan?LanStartingKbps:InternetStartingKbps;
+    int ceiling=lan?LanMaximumKbps:InternetMaximumKbps;
+    int configuredTarget;
+    bool configuredQuality,configuredDirect;
+
+    // The encoder's selected profile supplies the upper bound. The transport
+    // remains free to reduce the rate when real congestion persists.
+    internal void ConfigureProfile(int requestedKbps,bool quality,bool direct,long now)
+    {
+        requestedKbps=Math.Clamp(requestedKbps,400,8000);
+        lock(feedback){
+            if(configuredTarget==requestedKbps&&configuredQuality==quality&&configuredDirect==direct)return;
+            bool first=configuredTarget==0;
+            int previousStart=startingRate;
+            configuredTarget=requestedKbps;configuredQuality=quality;configuredDirect=direct;
+            ceiling=Math.Clamp((requestedKbps*100+84)/85,512,10000);
+            startingRate=Math.Min(ceiling,lan?(quality?3500:2200):
+                direct?(quality?3000:1800):(quality?2200:1200));
+            int next=Math.Min(kbps,ceiling);
+            if((first||quality&&kbps>=previousStart)&&now>=holdGrowthUntil)
+                next=Math.Max(next,startingRate);
+            Volatile.Write(ref kbps,next);
+            sampleStarted=-1;acknowledgedBytes=0;cleanAcks=sampleAcks=delayedAcks=0;
+        }
+    }
     long nextWriteAt;
     long sampleStarted=-1,acknowledgedBytes,holdGrowthUntil,nextReduction;
     int encoderCadence,candidateCadence,cleanAcks,sampleAcks,delayedAcks;
@@ -61,17 +86,17 @@ internal sealed class ScreenUploadBudget(bool lan)
             if(excessDelay<=35)cleanAcks++;
             acknowledgedBytes+=bytes;
             long elapsed=now-sampleStarted;
-            int startingRate=lan?LanStartingKbps:InternetStartingKbps;
-            if(elapsed<(kbps<startingRate?2000:4000))return;
+            if(elapsed<(kbps<startingRate?2000:configuredTarget!=0?2000:4000))return;
             bool healthy=cleanAcks>=4&&cleanAcks*4L>=sampleAcks*3L;
-            bool fillingBudget=acknowledgedBytes*8>=elapsed*kbps*7L/10;
+            // Allow probes on active desktops even when record overhead or
+            // nominal frame pacing prevents the encoder filling 70% of the budget.
+            bool fillingBudget=acknowledgedBytes*8>=elapsed*kbps*(configuredTarget!=0?5L:7L)/10;
             if(now>=holdGrowthUntil&&healthy){
                 if(kbps<startingRate){
                     // Probe back to the initial rate even on a quiet desktop.
                     Volatile.Write(ref kbps,Math.Min(startingRate,kbps+Math.Max(128,kbps/4)));
                 }else if(fillingBudget){
-                    int ceiling=lan?LanMaximumKbps:InternetMaximumKbps;
-                    Volatile.Write(ref kbps,Math.Min(ceiling,kbps+Math.Max(96,kbps/8)));
+                    Volatile.Write(ref kbps,Math.Min(ceiling,kbps+Math.Max(configuredTarget!=0?256:96,kbps/(configuredTarget!=0?4:8))));
                 }
             }
             sampleStarted=now;
