@@ -5,6 +5,7 @@ internal sealed class ScreenUploadBudget(bool lan)
 {
     internal const int RecordBytes=8*1024;
     internal const int MinimumKbps=192;
+    internal const int DirectMinimumKbps=600;
     const int InternetStartingKbps=512,LanStartingKbps=1000,InternetMaximumKbps=2000,LanMaximumKbps=6000;
     readonly object feedback=new();
     int kbps=lan?LanStartingKbps:InternetStartingKbps;
@@ -81,7 +82,10 @@ internal sealed class ScreenUploadBudget(bool lan)
             // an isolated slow frame as proof that the network has lost capacity.
             bool alreadyReduced=configuredDirect&&directWaitReduced;
             directWaitReduced=false;
-            delayedAcks=excessDelay>=100?Math.Min(3,delayedAcks+1):0;
+            // Reliable SCTP has its own congestion control. A frame's
+            // application ACK includes decode and scheduling; 70–120 ms
+            // of jitter alone does not demonstrate a bandwidth shortage.
+            delayedAcks=excessDelay>=(configuredDirect?250:100)?Math.Min(3,delayedAcks+1):0;
             if(configuredDirect?(delayedAcks>=3||excessDelay>=1000&&delayedAcks>=2):
                 excessDelay>=1000||delayedAcks>=3){
                 if(!alreadyReduced)Reduce(now,excessDelay>=260);
@@ -89,7 +93,7 @@ internal sealed class ScreenUploadBudget(bool lan)
             }
             if(sampleStarted<0)sampleStarted=now;
             sampleAcks++;
-            if(excessDelay<=35)cleanAcks++;
+            if(excessDelay<=(configuredDirect?120:35))cleanAcks++;
             acknowledgedBytes+=bytes;
             long elapsed=now-sampleStarted;
             if(elapsed<(kbps<startingRate?2000:configuredTarget!=0?2000:4000))return;
@@ -98,7 +102,7 @@ internal sealed class ScreenUploadBudget(bool lan)
             // of discarding every two-second window before it can recover.
             int required=configuredDirect&&kbps<startingRate?2:4;
             if(configuredDirect&&sampleAcks<required&&elapsed<8000)return;
-            bool healthy=cleanAcks>=required&&cleanAcks*4L>=sampleAcks*3L;
+            bool healthy=cleanAcks>=required&&cleanAcks*4L>=sampleAcks*(configuredDirect?2L:3L);
             // Allow probes on active desktops even when record overhead or
             // nominal frame pacing prevents the encoder filling 70% of the budget.
             bool fillingBudget=acknowledgedBytes*8>=elapsed*kbps*(configuredTarget!=0?5L:7L)/10;
@@ -135,7 +139,11 @@ internal sealed class ScreenUploadBudget(bool lan)
     {
         if(now<nextReduction)return;
         nextReduction=now+900;
-        int reduced=Math.Max(MinimumKbps,severe?kbps/2:kbps*3/4);
+        // A direct desktop needs a usable minimum even after a burst of
+        // delayed frames. Respect an explicitly lower requested ceiling.
+        int floor=configuredDirect?Math.Min(DirectMinimumKbps,ceiling):MinimumKbps;
+        int reduced=Math.Max(floor,configuredDirect?(severe?kbps*3/5:kbps*4/5):
+            severe?kbps/2:kbps*3/4);
         // Repeated stalls at the floor must not extend the recovery hold forever.
         // Recovery still requires a new sample of predominantly healthy ACKs.
         if(reduced==kbps)return;
@@ -144,6 +152,7 @@ internal sealed class ScreenUploadBudget(bool lan)
         acknowledgedBytes=0;
         cleanAcks=sampleAcks=delayedAcks=0;
         Volatile.Write(ref kbps,reduced);
+        if(configuredTarget!=0)StreamTrace.Write($"screen budget reduced to {reduced} kbps direct={configuredDirect} severe={severe}");
     }
 
     internal long Remaining(long now)=>Math.Max(0,nextWriteAt-now);

@@ -593,10 +593,20 @@ for(int i=0;i<5;i++){
     sparseDirect.ObserveAckWait(t,2200,1);
     sparseDirect.Acknowledge(t+100,1040,2200);
 }
-Check(sparseDirect.Kbps<=340,"repeated independent WebRTC stalls can still lower the rate");
+Check(sparseDirect.Kbps==ScreenUploadBudget.DirectMinimumKbps,"repeated independent WebRTC stalls respect the usable direct rate floor");
 for(long now=16000;now<=52000;now+=1600)
-    sparseDirect.Acknowledge(now,1040,6);
-Check(sparseDirect.Kbps>=3200,"sparse healthy desktop ACKs restore the direct starting rate even at low measured throughput");
+    sparseDirect.Acknowledge(now,1040,71);
+Check(sparseDirect.Kbps>=3200,"sparse desktop ACKs with 71 ms excess delay restore the direct starting rate");
+var jitteryDirect=new ScreenUploadBudget(lan:false);
+jitteryDirect.ConfigureProfile(4200,false,true,0);
+int directStart=jitteryDirect.Kbps;
+for(long now=0;now<15000;now+=200)
+    jitteryDirect.Acknowledge(now,4000,now%1000==0?230:71);
+Check(jitteryDirect.Kbps>=directStart,"moderate direct frame ACK jitter does not force low bitrate");
+var lowManualDirect=new ScreenUploadBudget(lan:false);
+lowManualDirect.ConfigureProfile(400,false,true,0);
+lowManualDirect.ObserveAckWait(3000,2200,1);
+Check(lowManualDirect.Kbps<=512,"direct minimum never exceeds a lower configured ceiling");
 Check(RtcDesktopTransport.MaxBufferedBytes==48*1024,"WebRTC keeps the queued data bound low for interactive control");
 var relayQualityBudget=new ScreenUploadBudget(lan:false);
 relayQualityBudget.ConfigureProfile(8000,true,false,0);
