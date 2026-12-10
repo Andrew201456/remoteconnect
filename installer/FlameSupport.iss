@@ -46,3 +46,17 @@ function HasLegacyExecutable: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\FlameSupport.exe'));
 end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Command: String;
+  RunKey: String;
+begin
+  if CurUninstallStep <> usUninstall then
+    Exit;
+  RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
+  if RegQueryStringValue(HKCU, RunKey, 'FlameDesk', Command) then
+    if (CompareText(Command, '"' + ExpandConstant('{app}\FlameDesk.exe') + '" --start-in-tray') = 0) or
+       (CompareText(Command, '"' + ExpandConstant('{app}\FlameSupport.exe') + '" --start-in-tray') = 0) then
+      RegDeleteValue(HKCU, RunKey, 'FlameDesk');
+end;

@@ -7,7 +7,7 @@ internal static class DesktopHostStream
     internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Task> input,
         Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,
         Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<bool,Task> audioStatus,
-        Func<DesktopAvailability>? probeDesktop=null,Func<Packet,Func<bool>,Task>? updateApp=null)
+        Func<DesktopAvailability>? probeDesktop=null,Func<Packet,Func<bool>,Task>? updateApp=null,Func<Task>? filePermissionChanged=null)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
@@ -63,7 +63,10 @@ internal static class DesktopHostStream
                     continue;
                 }
                 var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(payload)??throw new InvalidDataException();
-                if(packet.Type=="clipboardFilesAck"){
+                if(packet.Type==Session.ClipboardFilePermissionType){
+                    if(s.ReceiveClipboardFilePermission()&&filePermissionChanged!=null)
+                        await filePermissionChanged().ConfigureAwait(false);
+                }else if(packet.Type=="clipboardFilesAck"){
                     if(!s.ClipboardFiles||packet.ClipboardImageResult is not { } receipt)throw new InvalidDataException();
                     s.AcknowledgeClipboardFiles(receipt);
                 }else if(packet.Type=="frameAck"){

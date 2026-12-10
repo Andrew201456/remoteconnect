@@ -23,7 +23,9 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     RemoteUpdateProgress? UpdateProgress=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
-    string? AppVersion=null);
+    string? AppVersion=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    bool ClipboardFileOptIn=false);
 
 internal sealed class Identity : IDisposable
 {
@@ -61,7 +63,8 @@ internal sealed partial class Session : IDisposable
     RtcDesktopTransport? rtcTransport;
     internal bool IsDirect => directClient != null || rtcTransport != null;
     internal bool IsDirectLan => directClient != null;
-    internal bool RtcCapable,DirtyTiles,ClipboardImages,ClipboardFiles;
+    internal bool RtcCapable,DirtyTiles,ClipboardImages,ClipboardFileOptIn;
+    internal volatile bool ClipboardFiles;
     internal string? HostComputer,HostUser;
     internal int HostWindowsSession=-1;
     internal string HostDescription=>HostComputer==null||HostUser==null?"":$"{HostComputer} / {HostUser} (Windows session {HostWindowsSession})";

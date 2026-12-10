@@ -12,6 +12,24 @@ static void Check(bool ok,string name){
     if(!ok)throw new Exception(name);
     Console.WriteLine("PASS "+name);
 }
+const string startupExecutable=@"C:\Users\Example User\AppData\Local\Programs\FlameDesk\FlameDesk.exe";
+Check(AppStartup.Command(startupExecutable)=="\""+startupExecutable+"\" --start-in-tray"&&
+    AppStartup.IsLogonLaunch(["--start-in-tray"])&&!AppStartup.IsLogonLaunch([])&&
+    !AppStartup.IsLogonLaunch(["--updated","123","key","tray"]),
+    "Windows startup uses the quoted executable and an explicit tray argument");
+using(var startupWindow=new Form()){
+    bool startedHidden=false,shown=false,timedOut=false;
+    startupWindow.Shown+=(_,_)=>shown=true;
+    using var deadline=new System.Windows.Forms.Timer{Interval=3000};
+    deadline.Tick+=(_,_)=>{timedOut=true;Application.ExitThread();};
+    deadline.Start();
+    Program.RunInTray(startupWindow,()=>{
+        startedHidden=startupWindow.IsHandleCreated&&!startupWindow.Visible;
+        startupWindow.Close();
+    });
+    deadline.Stop();
+    Check(startedHidden&&!shown&&!timedOut,"the tray startup loop runs and closes without showing a window");
+}
 Task.Run(async ()=>{
     int calls=0;
     var second=new TaskCompletionSource<(System.Net.WebSockets.WebSocketMessageType Type,byte[] Data)?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -417,8 +435,24 @@ Task.Run(async ()=>{
         logWriter.Flush();
         Check(logWriter.Length>snapshot.Length,"copy allows an open log writer to keep appending");
         Check(!await source.SendClipboardFilesAsync(bundle,timeout.Token),"file sender requires negotiated capability");
-        source.ClipboardFiles=target.ClipboardFiles=true;
         using var fileTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try{
+            source.ReceiveClipboardFilePermission();
+            throw new Exception("Unnegotiated live clipboard permission accepted.");
+        }catch(InvalidDataException){}
+        source.ClipboardFileOptIn=target.ClipboardFileOptIn=true;
+        await source.PublishClipboardFilePermissionAsync();
+        var sourcePermission=await target.ReceiveAsync(fileTimeout.Token);
+        Check(sourcePermission.HasValue&&target.Open(sourcePermission.Value.Data).Type==Session.ClipboardFilePermissionType&&
+            target.ReceiveClipboardFilePermission()&&!source.ClipboardFiles&&!target.ClipboardFiles&&
+            !await source.SendClipboardFilesAsync(bundle,fileTimeout.Token),
+            "one authenticated PC cannot activate file sharing alone");
+        await target.PublishClipboardFilePermissionAsync();
+        var targetPermission=await source.ReceiveAsync(fileTimeout.Token);
+        Check(targetPermission.HasValue&&source.Open(targetPermission.Value.Data).Type==Session.ClipboardFilePermissionType&&
+            source.ReceiveClipboardFilePermission()&&source.ClipboardFiles&&target.ClipboardFiles,
+            "mutual permission enables file copies on the existing authenticated connection");
+        Check(!source.ReceiveClipboardFilePermission(),"repeated clipboard permission leaves the active state unchanged");
         foreach(var (sender,recipient) in new[]{(source,target),(target,source)}){
             IReadOnlyList<string>? stagedPaths=null;
             using var inbox=new ClipboardFileInbox(recipient,(paths,_)=>{
@@ -1064,15 +1098,17 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     Check(Screen.FromControl(form).WorkingArea.Contains(streamMenu.Bounds),"settings stay inside the session display");
     void ClickPanel(ActionButton button){if(!streamMenu.Visible){streamMenu.Show(form,new Point(20,35));Application.DoEvents();}button.PerformClick();Application.DoEvents();}
     int fileEnables=0;
-    streamMenu.ConfigureFileClipboard(false,false,()=>{fileEnables++;return true;});
+    streamMenu.ConfigureFileClipboard(false,false,true,()=>{fileEnables++;return true;});
     var filesButton=buttons.Single(x=>x.Name=="SessionClipboardFiles");
     var fileHint=Children(panel).OfType<Label>().Single(l=>l.Name=="SessionClipboardFilesHint");
     Check(filesButton.Visible&&filesButton.Enabled&&panel.ClientRectangle.Contains(filesButton.Bounds),
         "file sharing can be enabled from the connected toolbar");
     ClickPanel(filesButton);
-    Check(fileEnables==1&&!filesButton.Enabled&&fileHint.Text.Contains("ξανασυνδέσου"),
-        "local file permission guides setup on the other PC and reconnect");
-    streamMenu.ConfigureFileClipboard(true,true,()=>{fileEnables++;return true;});
+    Check(fileEnables==1&&!filesButton.Enabled&&fileHint.Text.Contains("εισερχόμενης σύνδεσης"),
+        "local file permission guides setup from the incoming session window");
+    streamMenu.ConfigureFileClipboard(true,false,false,()=>{fileEnables++;return true;});
+    Check(fileHint.Text.Contains("ξανασυνδέσου"),"legacy peers still use the existing clipboard handshake");
+    streamMenu.ConfigureFileClipboard(true,true,true,()=>{fileEnables++;return true;});
     Check(!filesButton.Enabled&&fileHint.Text.Contains("Ctrl+V"),
         "the connected clipboard status tells users where to paste");
     foreach(var (label,expected) in new[]{(LiveSessionMenu.DetailLabel,LiveSessionMenu.DetailProfile),(LiveSessionMenu.FastLabel,LiveSessionMenu.FastProfile),(LiveSessionMenu.BalancedLabel,LiveSessionMenu.BalancedProfile)}){
@@ -1442,7 +1478,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
     }
 }
 using(var noticeOwner=new RemoteForm(startServices:false))
-using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="123456789"}){
+using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="123456789",ClipboardFileOptIn=true}){
     const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
     noticeOwner.Show();
     Application.DoEvents();
@@ -1462,6 +1498,9 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
         "audio status leaves the taskbar window minimized");
     formType.GetMethod("RestoreAccessNotice",ports)!.Invoke(noticeOwner,null);
     Check(notice.Visible&&notice.WindowState==FormWindowState.Normal,"the connection window can be restored");
+    var filePermission=Children(notice).OfType<Button>().Single(b=>b.Name=="IncomingClipboardFiles");
+    Check(filePermission.Enabled&&filePermission.Visible&&notice.ClientRectangle.Contains(filePermission.Bounds),
+        "the incoming taskbar window exposes local file permission");
     notice.Close();
     Check(notice.IsDisposed&&formType.GetField("session",ports)!.GetValue(noticeOwner)==null&&
         formType.GetField("accepted",ports)!.GetValue(noticeOwner) is false&&incoming.Token.IsCancellationRequested,

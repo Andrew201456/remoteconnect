@@ -188,7 +188,7 @@ internal sealed partial class RemoteForm
                         viewerVideoAvailable=viewerAvc444Available||await windowsDecoder;
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
-                            Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,ClipboardImages:true,ClipboardFiles:allowClipboardFiles,
+                            Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,ClipboardImages:true,ClipboardFiles:allowClipboardFiles,ClipboardFileOptIn:true,
                             MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true));
                     }
                 }
@@ -237,6 +237,7 @@ internal sealed partial class RemoteForm
                 s.DesktopStatus=s.StreamV4&&p.DesktopStatus;
                 s.ClipboardImages=s.ClipboardText&&s.DesktopStatus&&p.ClipboardImages;
                 s.ClipboardFiles=s.ClipboardText&&s.DesktopStatus&&allowClipboardFiles&&p.ClipboardFiles;
+                s.ClipboardFileOptIn=s.ClipboardText&&s.DesktopStatus&&p.ClipboardFileOptIn;
                 s.LanCapable=s.StreamV4&&p.LanTransport;
                 s.RtcCapable=s.StreamV4&&p.RtcTransport;
                 s.SystemActions=s.StreamV4&&p.SystemActions;
@@ -255,7 +256,7 @@ internal sealed partial class RemoteForm
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates,ClipboardFileOptIn:s.ClipboardFileOptIn));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?$"Απαιτείται ενημερωμένο {Program.AppName} και στα δύο PC για H.264."
@@ -294,7 +295,8 @@ internal sealed partial class RemoteForm
                             (bitmap,current)=>ReceiveClipboardImageAsync(s,bitmap,current),
                             (paths,sequence)=>ReceiveClipboardFilesAsync(s,paths,sequence),
                             active=>SetAudioNoticeAsync(s,active),
-                            updateApp:(packet,current)=>HandleHostUpdateAsync(s,packet,current)));
+                            updateApp:(packet,current)=>HandleHostUpdateAsync(s,packet,current),
+                            filePermissionChanged:()=>FilePermissionChangedAsync(s)));
                         return;
                     }
                 }
@@ -344,7 +346,8 @@ internal sealed partial class RemoteForm
                     if(session!=s||!accepted)return;
                     SetMonitors(monitors);
                     if(reconnect is {Monitor:>0}&&reconnect.Monitor<monitors.Length)_=SelectMonitorAsync(reconnect.Monitor);
-                },s.Token),audio,progress=>ReceiveRemoteUpdateAsync(s,progress))); }
+                },s.Token),audio,progress=>ReceiveRemoteUpdateAsync(s,progress),
+                filePermissionChanged:()=>FilePermissionChangedAsync(s))); }
             finally { if(ReferenceEquals(viewerAudio,audio))viewerAudio=null;slot.Dispose(); }
             return;
         }
@@ -370,6 +373,46 @@ internal sealed partial class RemoteForm
         if(!s.ClipboardText || !s.Authenticated || session!=s || !accepted)return;
         StreamTrace.Write($"clipboard files enabled_here={allowClipboardFiles} negotiated={s.ClipboardFiles}");
         clipboardBridge=new ClipboardBridge(s,ShowClipboardFileMessage);clipboardTimer.Start();
+        if(allowClipboardFiles&&s.ClipboardFileOptIn&&!s.ClipboardFiles)
+            _=PublishClipboardFilePermissionAsync(s,notify:false);
+    }
+
+    async Task PublishClipboardFilePermissionAsync(Session active,bool notify)
+    {
+        if(session!=active||!accepted||!allowClipboardFiles)return;
+        try{
+            bool wasReady=active.ClipboardFiles;
+            await active.PublishClipboardFilePermissionAsync();
+            if(session!=active||!accepted)return;
+            if(!wasReady&&active.ClipboardFiles)RefreshClipboardFilePermission(active,notify:true);
+            else if(notify&&!active.ClipboardFiles){
+                RefreshClipboardFilePermission(active,notify:false);
+                ShowClipboardFileMessage(active.ClipboardFileOptIn?ClipboardBridge.FileSharingWaiting:ClipboardBridge.FileSharingHint);
+            }
+        }catch(Exception ex) when(ex is IOException or WebSocketException or OperationCanceledException or ObjectDisposedException){
+            if(session==active&&!active.Token.IsCancellationRequested)
+                End("Η σύνδεση διακόπηκε κατά την ενεργοποίηση των αρχείων.",connectionLost:!active.Host);
+        }
+    }
+
+    Task FilePermissionChangedAsync(Session active)=>InvokeAsync(()=>{
+        if(session==active&&accepted)RefreshClipboardFilePermission(active,notify:active.ClipboardFiles);
+    },active.Token);
+
+    void RefreshClipboardFilePermission(Session active,bool notify)
+    {
+        streamMenu.ConfigureFileClipboard(allowClipboardFiles,active.ClipboardFiles,active.ClipboardFileOptIn,
+            ()=>TrySaveClipboardFilePermission(true));
+        if(accessNoticeFiles!=null){
+            accessNoticeFiles.Enabled=!allowClipboardFiles;
+            accessNoticeFiles.Text=active.ClipboardFiles?"Αρχεία · Ενεργά":
+                !allowClipboardFiles?"Ενεργοποίηση μεταφοράς αρχείων":
+                active.ClipboardFileOptIn?"Αρχεία · Αναμονή άλλου PC":"Αρχεία · Χρειάζεται νέα σύνδεση";
+        }
+        if(notify){
+            StreamTrace.Write("clipboard files enabled during session");
+            ShowClipboardFileMessage("Μεταφορά αρχείων ενεργή · Κάνε αντιγραφή στον Explorer");
+        }
     }
 
     Task ReceiveClipboardAsync(Session s,string text) => InvokeAsync(()=>{

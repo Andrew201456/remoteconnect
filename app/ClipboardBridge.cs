@@ -43,6 +43,7 @@ internal sealed class ClipboardBridge : IDisposable
 {
     internal const string FileSettingLabel="Αρχεία με αντιγραφή και επικόλληση";
     internal const string FileSharingHint="Ενεργοποίησε τα αρχεία και στα δύο PC και κάνε νέα σύνδεση.";
+    internal const string FileSharingWaiting="Ενεργοποίησε τα αρχεία και στο άλλο PC.";
     internal const string PreferredDropEffect="Preferred DropEffect";
     readonly Session session;
     readonly Action<string> fileNotice;
@@ -133,7 +134,7 @@ internal sealed class ClipboardBridge : IDisposable
             if(Clipboard.ContainsFileDropList()){
                 if(!session.ClipboardFiles){
                     sequence=current;
-                    fileNotice(FileSharingHint);
+                    fileNotice(session.ClipboardFileOptIn?FileSharingWaiting:FileSharingHint);
                     return;
                 }
                 if(sendingFiles is {IsCompleted:false})return;

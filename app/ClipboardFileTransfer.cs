@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 
 internal static class ClipboardFileBundle
 {
@@ -170,4 +171,34 @@ internal sealed class ClipboardFileInbox(Session session, Func<IReadOnlyList<str
         session.SendAsync(new Packet("clipboardFilesAck", ClipboardImageResult: new ClipboardImageReceipt(id, bytes)));
 
     public void Dispose() => receiver.Dispose();
+}
+
+internal sealed partial class Session
+{
+    internal const string ClipboardFilePermissionType="clipboardFilesEnabled";
+    const int LocalFilePermission=1,PeerFilePermission=2;
+    int clipboardFilePermissions;
+
+    internal Task PublishClipboardFilePermissionAsync()
+    {
+        if(!Authenticated||!ClipboardFileOptIn||ClipboardFiles||
+            (Volatile.Read(ref clipboardFilePermissions)&LocalFilePermission)!=0)return Task.CompletedTask;
+        // Mark our consent while holding the send lock so file records cannot
+        // overtake the permission announcement on the ordered stream.
+        return SendPayloadAsync(JsonSerializer.SerializeToUtf8Bytes(new Packet(ClipboardFilePermissionType)),
+            beforeWrite:()=>RecordFilePermission(LocalFilePermission));
+    }
+
+    internal bool ReceiveClipboardFilePermission()
+    {
+        if(!Authenticated||!ClipboardFileOptIn)throw new InvalidDataException("Clipboard file permissions were not negotiated.");
+        return RecordFilePermission(PeerFilePermission);
+    }
+
+    bool RecordFilePermission(int permission)
+    {
+        int previous=Interlocked.Or(ref clipboardFilePermissions,permission);
+        if((previous|permission)==(LocalFilePermission|PeerFilePermission))ClipboardFiles=true;
+        return (previous&permission)==0;
+    }
 }

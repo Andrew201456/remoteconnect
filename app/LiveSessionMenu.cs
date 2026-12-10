@@ -27,6 +27,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     Action<int>? monitorChanged,viewChanged;
     Action? fullscreenChanged;
     Func<bool>? enableFiles;
+    bool liveFileSetup;
     static readonly string[] ViewNames=["Προσαρμογή","Πραγματικό μέγεθος","Κάλυψη"];
 
     internal LiveSessionMenu(Action<LiveStreamOptions> optionChanged,Action<int> volumeChanged)
@@ -80,8 +81,8 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         panel.Controls.Add(fileHint,0,10);
         filePermission.Click+=(_,_)=>{
             if(enableFiles is not { } enable)return;
-            if(enable())ConfigureFileClipboard(true,false,enable);
-            else fileHint.Text="Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.";
+            if(!enable())fileHint.Text="Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.";
+            else if(filePermission.Enabled)ConfigureFileClipboard(true,false,liveFileSetup,enable);
         };
         copyMetrics.Quiet=true;copyMetrics.ForeColor=Theme.Muted;copyMetrics.MinimumSize=new Size(0,28);
         panel.Controls.Add(copyMetrics,0,11);
@@ -128,12 +129,14 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         PerformLayout();
     }
     internal void SetDiagnostics(string? text){diagnostics=text;copyMetrics.Enabled=text!=null;if(text==null)copyMetrics.Text="Αντιγραφή μετρήσεων";}
-    internal void ConfigureFileClipboard(bool allowed,bool ready,Func<bool> enable){
+    internal void ConfigureFileClipboard(bool allowed,bool ready,bool liveSetup,Func<bool> enable){
         enableFiles=enable;
+        liveFileSetup=liveSetup;
         filePermission.Enabled=!allowed&&!ready;
         filePermission.Text=ready?"Αρχεία · Ενεργά":allowed?"Αρχεία · Επιτρέπονται σε αυτό το PC":"Ενεργοποίηση αρχείων σε αυτό το PC";
         filePermission.AccessibleName=filePermission.Text;
         fileHint.Text=ready?"Ctrl+C στο ένα PC, Ctrl+V στον Explorer του άλλου.":
+            liveSetup?"Στο άλλο PC, πάτα «Ενεργοποίηση μεταφοράς αρχείων» στο παράθυρο εισερχόμενης σύνδεσης.":
             "Στο άλλο PC, ενεργοποίησε τα αρχεία από το εικονίδιο του FlameDesk δίπλα στο ρολόι. Μετά ξανασυνδέσου.";
     }
     internal static Point ClampMenuLocation(Rectangle bounds,Rectangle area)=>new(

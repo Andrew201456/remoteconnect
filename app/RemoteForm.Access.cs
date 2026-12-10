@@ -20,7 +20,6 @@ internal sealed partial class RemoteForm
             if(accepted&&allowClipboardFiles)return;
             if(!TrySaveClipboardFilePermission(!allowClipboardFiles))
                 ShowClipboardFileMessage("Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.");
-            else if(accepted)ShowClipboardFileMessage(ClipboardBridge.FileSharingHint);
         };
         menu.Items.Add(files);trayClipboardFiles=files;
         trayDisconnectItem=menu.Items.Add("Αποσύνδεση τώρα",null,(_,_)=>{
@@ -86,6 +85,10 @@ internal sealed partial class RemoteForm
             Registry.SetValue(RegistryPath,"AllowClipboardFiles",allowed?1:0,RegistryValueKind.DWord);
             allowClipboardFiles=allowed;
             RefreshTray();
+            if(allowed&&accepted&&session is { } active){
+                RefreshClipboardFilePermission(active,notify:false);
+                _=PublishClipboardFilePermissionAsync(active,notify:true);
+            }
             return true;
         }catch(Exception ex){
             StreamTrace.Write($"Clipboard file setting failed: {ex.GetType().Name}");
@@ -167,14 +170,15 @@ internal sealed partial class RemoteForm
         _=ListenAsync();
     }
 
-    internal async Task StartServicesAsync(bool afterUpdate)
+    internal async Task StartServicesAsync(bool afterUpdate,bool atLogon=false)
     {
         if(servicesStarted||closing)return;
         servicesStarted=true;
+        if(atLogon)nextLogonRegistration=Environment.TickCount64+30_000;
         InitializeAppTray();
         listener.Start();
         MfVideo.WarmUp();
-        if(afterUpdate){
+        if(afterUpdate||atLogon){
             Avc444.WarmUp();
             await RegisterAsync(afterUpdate:true);
         }
@@ -275,6 +279,32 @@ internal sealed partial class RemoteForm
                 MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Theme.Text};
             form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
             var box=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(22),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
+            var startWithWindows=new CheckBox{Name="StartWithWindows",Text="Άνοιγμα μαζί με τα Windows στο tray",AutoSize=true};
+            var startupError=Theme.Caption(string.Empty,9);
+            startupError.ForeColor=Theme.Error;
+            startupError.MaximumSize=new Size(420,0);
+            startupError.Visible=false;
+            bool startupEnabled=false;
+            try{startupEnabled=startWithWindows.Checked=AppStartup.IsEnabled();}
+            catch(Exception ex){
+                StreamTrace.Write($"Windows startup read failed: {ex.GetType().Name}");
+                startWithWindows.Enabled=false;
+                startupError.Text="Η ρύθμιση εκκίνησης των Windows δεν είναι διαθέσιμη.";
+                startupError.Visible=true;
+            }
+            startWithWindows.CheckedChanged+=(_,_)=>{
+                if(startWithWindows.Checked==startupEnabled)return;
+                try{
+                    AppStartup.SetEnabled(startWithWindows.Checked);
+                    startupEnabled=startWithWindows.Checked;
+                    startupError.Visible=false;
+                }catch(Exception ex){
+                    StreamTrace.Write($"Windows startup setting failed: {ex.GetType().Name}");
+                    startWithWindows.Checked=startupEnabled;
+                    startupError.Text="Η ρύθμιση εκκίνησης των Windows δεν αποθηκεύτηκε.";
+                    startupError.Visible=true;
+                }
+            };
             var pass=new TextBox{Width=420,Text=localPassword,UseSystemPasswordChar=true,MaxLength=256,PlaceholderText="Κωδικός (12+ χαρακτήρες)"};
             var show=new CheckBox{Text="Εμφάνιση κωδικού",AutoSize=true};
             show.CheckedChanged+=(_,_)=>pass.UseSystemPasswordChar=!show.Checked;
@@ -315,7 +345,8 @@ internal sealed partial class RemoteForm
                     fileHint.Text="Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.";
                 }
             };
-            box.Controls.Add(save);box.Controls.Add(remove);box.Controls.Add(audioAllowed);
+            box.Controls.Add(save);box.Controls.Add(remove);
+            box.Controls.Add(startWithWindows);box.Controls.Add(startupError);box.Controls.Add(audioAllowed);
             box.Controls.Add(filesAllowed);box.Controls.Add(fileHint);box.Controls.Add(codec);
             box.Controls.Add(Theme.Caption("Σύνδεση",12,true));
             var relay=new CheckBox{Name="RelayOnly",Text="Εξερχόμενες συνδέσεις μόνο μέσω Cloudflare relay",
@@ -410,7 +441,7 @@ internal sealed partial class RemoteForm
             Text = $"{Program.AppName} • Εισερχόμενη σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
             ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
             Icon=SystemIcons.Shield,
-            BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,126),
+            BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,161),
             Font = new Font("Segoe UI",10,FontStyle.Bold)
         };
         var label = new Label { Text = "Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: " + DeviceDirectory.Format(active.PeerId!),
@@ -419,6 +450,12 @@ internal sealed partial class RemoteForm
             TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",9)};
         var disconnect = new Button { Text = "Διακοπή πρόσβασης", Dock = DockStyle.Bottom, Height = 38,
             BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };
+        var files=new Button{Name="IncomingClipboardFiles",Dock=DockStyle.Bottom,Height=35,
+            BackColor=Color.FromArgb(116,28,37),ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
+        files.Click+=(_,_)=>{
+            if(session!=active||accessNotice!=notice||allowClipboardFiles)return;
+            if(!TrySaveClipboardFilePermission(true))files.Text="Η ενεργοποίηση απέτυχε. Δοκίμασε ξανά.";
+        };
         disconnect.Click += (_,_) => { if(session==active&&accessNotice==notice){paused=true;End("Η πρόσβαση διακόπηκε.");} };
         notice.FormClosed+=(_,_)=>{
             if(accessNotice!=notice||closing||session!=active||!accepted)return;
@@ -426,11 +463,13 @@ internal sealed partial class RemoteForm
             End("Η σύνδεση τερματίστηκε.");
         };
         accessNoticeText=label;
+        accessNoticeFiles=files;
         notice.Controls.Add(closeHint);
-        notice.Controls.Add(label); notice.Controls.Add(disconnect);
+        notice.Controls.Add(label);notice.Controls.Add(files);notice.Controls.Add(disconnect);
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromControl(this).WorkingArea;
         notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
         accessNotice = notice;
+        RefreshClipboardFilePermission(active,notify:false);
         notice.ShowMinimizedInTaskbar();
         RefreshTray();
     }
@@ -444,7 +483,7 @@ internal sealed partial class RemoteForm
 
     void HideAccessNotice()
     {
-        var notice=accessNotice;accessNotice=null;accessNoticeText=null;
+        var notice=accessNotice;accessNotice=null;accessNoticeText=null;accessNoticeFiles=null;
         accessNoticeAudio=false;
         if(notice!=null&&!notice.IsDisposed){notice.Close();notice.Dispose();}
         RefreshTray();

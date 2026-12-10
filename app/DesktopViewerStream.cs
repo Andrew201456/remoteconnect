@@ -5,7 +5,7 @@ internal static class DesktopViewerStream
 {
     internal static async Task RunAsync(Session s,LatestDesktopFrame slot,Func<string,Task> clipboard,
         Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<MonitorInfo[],Task> monitors,RemoteAudioPlayback? audio,
-        Func<RemoteUpdateProgress,Task<bool>>? updateProgress=null)
+        Func<RemoteUpdateProgress,Task<bool>>? updateProgress=null,Func<Task>? filePermissionChanged=null)
     {
         using var parts=new ImageParts();
         using var video=new MfVideoDecoder();
@@ -68,6 +68,9 @@ internal static class DesktopViewerStream
                         slot.RecordInputEcho(packet.InputStamp,Stopwatch.GetTimestamp());
                     }else if(packet.Type=="clipboardImageAck"&&s.ClipboardImages&&packet.ClipboardImageResult is { } receipt){
                         s.AcknowledgeClipboardImage(receipt);
+                    }else if(packet.Type==Session.ClipboardFilePermissionType){
+                        if(s.ReceiveClipboardFilePermission()&&filePermissionChanged!=null)
+                            await filePermissionChanged().ConfigureAwait(false);
                     }else if(packet.Type=="clipboardFilesAck"&&s.ClipboardFiles&&packet.ClipboardImageResult is { } fileReceipt){
                         s.AcknowledgeClipboardFiles(fileReceipt);
                     }else if(packet.Type=="appUpdateProgress"&&s.RemoteUpdates&&s.Authenticated&&

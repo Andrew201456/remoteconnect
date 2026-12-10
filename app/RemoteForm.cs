@@ -51,7 +51,7 @@ internal sealed partial class RemoteForm : Form
     volatile bool presentationSuspended;
     Session? session;
     bool accepted, moving, busy, listening, paused, closing;
-    long nextListenAt,nextJoinAt;
+    long nextListenAt,nextJoinAt,nextLogonRegistration=-1;
     int hostFailures;
     Task disconnecting=Task.CompletedTask;
     (MouseEventArgs Event,int DesktopEpoch)? latestMove;
@@ -64,6 +64,7 @@ internal sealed partial class RemoteForm : Form
     RemoteAudioPlayback? viewerAudio;
     int viewerVolume=100;
     Label? accessNoticeText;
+    Button? accessNoticeFiles;
     bool allowSystemAudio,allowClipboardFiles;
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
@@ -140,7 +141,7 @@ internal sealed partial class RemoteForm : Form
         streamOptionsButton.Click+=(_,_)=>OpenStreamSettings();
         streamMenu.Opening+=(_,_)=>{
             if(CanControl&&session is { } active)
-                streamMenu.ConfigureFileClipboard(allowClipboardFiles,active.ClipboardFiles,()=>TrySaveClipboardFilePermission(true));
+                RefreshClipboardFilePermission(active,notify:false);
         };
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις εικόνας, ήχου και μετρήσεις (F9)");
         Controls.Add(homeRoot);
@@ -178,7 +179,11 @@ internal sealed partial class RemoteForm : Form
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
         listener.Tick += async (_,_) =>{
             lock(inputGate){if(inputSession==null)ReleaseInput();}
-            await ListenAsync();
+            long now=Environment.TickCount64;
+            if(nextLogonRegistration>=0&&now>=nextLogonRegistration&&directory.Id==null&&!busy&&!closing){
+                nextLogonRegistration=now+30_000;
+                await RegisterAsync(afterUpdate:true);
+            }else await ListenAsync();
         };
         timer.Tick+=(_,_)=>{if(CanControl&&Visible&&WindowState!=FormWindowState.Minimized)UpdateStreamStats();};
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
