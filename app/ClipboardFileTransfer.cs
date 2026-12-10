@@ -136,7 +136,10 @@ internal sealed class ClipboardFileInbox(Session session, Func<IReadOnlyList<str
             throw new InvalidDataException("Clipboard files were not negotiated.");
 
         var part = ClipboardImagePart.Read(payload, session.IsDirect, ClipboardImagePart.FileMarker);
-        if (part.Offset == 0) sequence = ClipboardBridge.GetClipboardSequenceNumber();
+        if (part.Offset == 0) {
+            sequence = ClipboardBridge.GetClipboardSequenceNumber();
+            StreamTrace.Write($"clipboard file wire receive bytes={part.Length} host={session.Host}");
+        }
         var files = receiver.Add(part);
         if (files == null) {
             if (part.WantsReceipt) await ReplyAsync(part.Id, part.End).ConfigureAwait(false);
@@ -162,6 +165,7 @@ internal sealed class ClipboardFileInbox(Session session, Func<IReadOnlyList<str
                 StreamTrace.Write($"Clipboard file staging failed: {ex.GetType().Name}");
         }
         if (!token.IsCancellationRequested) {
+            StreamTrace.Write($"clipboard file receive completed bytes={bytes.Length} applied={ready}");
             try { await ReplyAsync(id, ready ? bytes.Length : -1).ConfigureAwait(false); }
             catch (Exception) { /* The session reader handles connection loss. */ }
         }

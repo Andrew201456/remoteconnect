@@ -419,13 +419,32 @@ internal sealed partial class RemoteForm
         if(session==s && accepted && s.ClipboardText)clipboardBridge?.ApplyRemote(text);
     },s.Token);
 
-    Task<bool> ReceiveClipboardFilesAsync(Session s,IReadOnlyList<string> paths,uint sequence) => InvokeAsync(()=>{
-        if(session!=s||!accepted||!s.Authenticated||!s.ClipboardFiles||
-            DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive||
-            clipboardBridge?.TryApplyRemoteFiles(paths,sequence)!=true)return false;
-        ShowClipboardFileMessage(s.Host?"Τα αρχεία είναι έτοιμα για επικόλληση.":"Αρχεία έτοιμα · Ctrl+V στον δικό σου Explorer");
-        return true;
-    });
+    async Task<bool> ReceiveClipboardFilesAsync(Session s,IReadOnlyList<string> paths,uint sequence)
+    {
+        // Explorer and clipboard managers can hold the OLE clipboard briefly.
+        // Retry on the STA without blocking streaming, but never replace a newer copy.
+        for(int attempt=0;attempt<12;attempt++){
+            int result=await InvokeAsync(()=>{
+                if(session!=s||!accepted||!s.Authenticated||!s.ClipboardFiles||
+                    DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive||clipboardBridge==null){
+                    StreamTrace.Write("clipboard file apply rejected: session or desktop unavailable");
+                    return -1;
+                }
+                if(ClipboardBridge.GetClipboardSequenceNumber()!=sequence){
+                    StreamTrace.Write("clipboard file apply rejected: newer destination clipboard");
+                    return -1;
+                }
+                if(!clipboardBridge.TryApplyRemoteFiles(paths,sequence))return 0;
+                StreamTrace.Write($"clipboard file apply success count={paths.Count} host={s.Host}");
+                ShowClipboardFileMessage(s.Host?"Τα αρχεία είναι έτοιμα για επικόλληση.":"Αρχεία έτοιμα · Ctrl+V στον δικό σου Explorer");
+                return 1;
+            },s.Token);
+            if(result!=0)return result>0;
+            await Task.Delay(100,s.Token).ConfigureAwait(false);
+        }
+        StreamTrace.Write("clipboard file apply failed: Windows clipboard remained busy");
+        return false;
+    }
 
     void ShowClipboardFileMessage(string message)
     {

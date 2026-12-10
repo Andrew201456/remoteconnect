@@ -165,11 +165,13 @@ internal sealed partial class Session
             return false;
         try {
             int id = checked(++clipboardTransferId);
-            int chunk = IsDirect ? ClipboardImagePart.DirectChunk : ClipboardImagePart.RelayChunk;
-            // File copies run alongside normal control and screen traffic.
-            int window = marker == ClipboardImagePart.FileMarker ? 4 : ClipboardImagePart.Window;
+            bool files = marker == ClipboardImagePart.FileMarker;
+            // Smaller file records let interactive traffic share the ordered connection.
+            int chunk = IsDirect ? (files ? 8 * 1024 : ClipboardImagePart.DirectChunk) : ClipboardImagePart.RelayChunk;
+            int window = files ? 8 : ClipboardImagePart.Window;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token, cancellation);
-            deadline.CancelAfter(TimeSpan.FromSeconds(30));
+            deadline.CancelAfter(files ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(30));
+            if(files)StreamTrace.Write($"clipboard file wire send bytes={payload.Length} direct={IsDirect}");
             int offset = 0;
             while (offset < payload.Length) {
                 int end = Math.Min(payload.Length, offset + chunk * window);
@@ -182,9 +184,13 @@ internal sealed partial class Session
                         offset + count == end, marker)).ConfigureAwait(false);
                     offset += count;
                 }
-                if (!await completion.Task.WaitAsync(deadline.Token).ConfigureAwait(false))
+                // A slow but advancing file copy is not a failed transfer.
+                if (!await completion.Task.WaitAsync(TimeSpan.FromSeconds(30),deadline.Token).ConfigureAwait(false)) {
+                    if(files)StreamTrace.Write($"clipboard file rejected offset={offset}");
                     return false;
+                }
             }
+            if(files)StreamTrace.Write($"clipboard file wire acknowledged bytes={payload.Length}");
             return true;
         } finally {
             Volatile.Write(ref pendingClipboardReceipt, null);

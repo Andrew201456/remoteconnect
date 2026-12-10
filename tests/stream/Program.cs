@@ -585,7 +585,7 @@ for(long now=11000;now<=180000;now+=1000){
 }
 Check(wanUpload.Kbps==2000,"useful steady delivery grows the Internet budget slowly up to its ceiling");
 Check(wanUpload.FitEncoder(requestedHd,180000).Fps==30,"sustained capacity restores a higher Full HD cadence");
-wanUpload.Acknowledge(181000,64000,280);
+wanUpload.Acknowledge(181000,64000,1200);
 Check(wanUpload.Kbps==1000,"a large increase in delivery delay halves the upload budget");
 Check(wanUpload.FitEncoder(requestedHd,181000).Fps==30&&wanUpload.FitEncoder(requestedHd,182000).Fps==30,
     "a brief rate change does not restart the encoder");
@@ -604,6 +604,16 @@ for(long now=2000;now<9000;now+=500)recoveringUpload.Acknowledge(now,1040,9);
 Check(recoveringUpload.Kbps==ScreenUploadBudget.MinimumKbps,"sparse ACKs respect the congestion cooldown");
 for(long now=9000;now<=36000;now+=500)recoveringUpload.Acknowledge(now,1040,9);
 Check(recoveringUpload.Kbps==512,"healthy ACKs on a sparse desktop restore the safe initial rate without saturating it");
+// Intermittent ACK spikes with prompt ACKs in between must not trap a healthy
+// connection at the minimum upload rate. Real prolonged stalls still back off.
+var jitterUpload=new ScreenUploadBudget(lan:false);
+jitterUpload.Acknowledge(0,1040,3721);
+jitterUpload.Acknowledge(1000,1040,2846);
+for(long now=1100;now<=31000;now+=100){
+    long jitter=now%1000==0?400:12;
+    jitterUpload.Acknowledge(now,jitterUpload.Kbps*12,jitter);
+}
+Check(jitterUpload.Kbps>=512,"isolated decode or network jitter cannot keep a healthy stream at 192 kbps");
 var tightUpload=new ScreenUploadBudget(lan:false);
 tightUpload.Acknowledge(0,1040,3721);
 tightUpload.Acknowledge(1000,1040,2846);

@@ -134,6 +134,7 @@ internal sealed class ClipboardBridge : IDisposable
             if(Clipboard.ContainsFileDropList()){
                 if(!session.ClipboardFiles){
                     sequence=current;
+                    StreamTrace.Write($"clipboard file copy blocked: permission not negotiated live_opt_in={session.ClipboardFileOptIn}");
                     fileNotice(session.ClipboardFileOptIn?FileSharingWaiting:FileSharingHint);
                     return;
                 }
@@ -158,16 +159,23 @@ internal sealed class ClipboardBridge : IDisposable
         string message;
         bool ready=false;
         try{
-            if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return false;
+            if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
+                StreamTrace.Write("clipboard file copy blocked: desktop unavailable");
+                return false;
+            }
+            StreamTrace.Write($"clipboard file copy detected count={paths.Length} host={session.Host}");
             fileNotice("Μεταφορά αρχείων…");
             var files=await Task.Run(()=>ClipboardFileBundle.Pack(paths,session.Token),session.Token);
             if(closed||GetClipboardSequenceNumber()!=current||
-                DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return false;
+                DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
+                StreamTrace.Write("clipboard file copy cancelled: source clipboard or desktop changed");
+                return false;
+            }
             ready=await session.SendClipboardFilesAsync(files,session.Token);
             message=ready?"Τα αρχεία είναι έτοιμα για επικόλληση στο άλλο PC."
                 :"Τα αρχεία δεν μεταφέρθηκαν. Κάνε ξανά αντιγραφή.";
         }catch(OperationCanceledException)when(session.Token.IsCancellationRequested){return false;}
-        catch(InvalidDataException){message="Επίλεξε έως 16 αρχεία από τοπικό δίσκο, έως 12 MB συνολικά.";}
+        catch(InvalidDataException){StreamTrace.Write("clipboard file copy blocked: unsupported file type, count or size");message="Επίλεξε έως 16 αρχεία από τοπικό δίσκο, έως 12 MB συνολικά.";}
         catch(Exception ex){
             StreamTrace.Write($"Clipboard file send failed: {ex.GetType().Name}");
             message="Τα αρχεία δεν μεταφέρθηκαν. Κάνε ξανά αντιγραφή.";

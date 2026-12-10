@@ -10,7 +10,7 @@ internal sealed class ScreenUploadBudget(bool lan)
     int kbps=lan?LanStartingKbps:InternetStartingKbps;
     long nextWriteAt;
     long sampleStarted=-1,acknowledgedBytes,holdGrowthUntil,nextReduction;
-    int encoderCadence,candidateCadence,cleanAcks;
+    int encoderCadence,candidateCadence,cleanAcks,sampleAcks,delayedAcks;
     long candidateSince,cadenceChangedAt;
 
     internal int Kbps=>Volatile.Read(ref kbps);
@@ -49,31 +49,34 @@ internal sealed class ScreenUploadBudget(bool lan)
     internal void Acknowledge(long now,int bytes,long excessDelay)
     {
         lock(feedback){
-            if(excessDelay>=100){
+            // A frame ACK includes decoder/presentation scheduling. Do not treat
+            // an isolated slow frame as proof that the network has lost capacity.
+            delayedAcks=excessDelay>=100?Math.Min(3,delayedAcks+1):0;
+            if(excessDelay>=1000||delayedAcks>=3){
                 Reduce(now,excessDelay>=260);
                 return;
             }
-            if(excessDelay>35){
-                holdGrowthUntil=Math.Max(holdGrowthUntil,now+3000);
-                cleanAcks=0;
-            }else if(cleanAcks<4)cleanAcks++;
             if(sampleStarted<0)sampleStarted=now;
+            sampleAcks++;
+            if(excessDelay<=35)cleanAcks++;
             acknowledgedBytes+=bytes;
             long elapsed=now-sampleStarted;
-            if(elapsed<4000)return;
             int startingRate=lan?LanStartingKbps:InternetStartingKbps;
+            if(elapsed<(kbps<startingRate?2000:4000))return;
+            bool healthy=cleanAcks>=4&&cleanAcks*4L>=sampleAcks*3L;
             bool fillingBudget=acknowledgedBytes*8>=elapsed*kbps*7L/10;
-            if(now>=holdGrowthUntil&&fillingBudget){
-                int ceiling=lan?LanMaximumKbps:InternetMaximumKbps;
-                Volatile.Write(ref kbps,Math.Min(ceiling,kbps+Math.Max(96,kbps/8)));
-            }else if(now>=holdGrowthUntil&&kbps<startingRate&&cleanAcks>=4){
-                // A quiet desktop cannot fill the reduced budget. Let healthy
-                // acknowledgments restore the safe initial rate in small steps.
-                Volatile.Write(ref kbps,Math.Min(startingRate,kbps+64));
+            if(now>=holdGrowthUntil&&healthy){
+                if(kbps<startingRate){
+                    // Probe back to the initial rate even on a quiet desktop.
+                    Volatile.Write(ref kbps,Math.Min(startingRate,kbps+Math.Max(128,kbps/4)));
+                }else if(fillingBudget){
+                    int ceiling=lan?LanMaximumKbps:InternetMaximumKbps;
+                    Volatile.Write(ref kbps,Math.Min(ceiling,kbps+Math.Max(96,kbps/8)));
+                }
             }
             sampleStarted=now;
             acknowledgedBytes=0;
-            cleanAcks=0;
+            cleanAcks=sampleAcks=0;
         }
     }
 
@@ -85,13 +88,17 @@ internal sealed class ScreenUploadBudget(bool lan)
 
     void Reduce(long now,bool severe)
     {
+        if(now<nextReduction)return;
+        nextReduction=now+900;
+        int reduced=Math.Max(MinimumKbps,severe?kbps/2:kbps*3/4);
+        // Repeated stalls at the floor must not extend the recovery hold forever.
+        // Recovery still requires a new sample of predominantly healthy ACKs.
+        if(reduced==kbps)return;
         holdGrowthUntil=now+8000;
         sampleStarted=-1;
         acknowledgedBytes=0;
-        cleanAcks=0;
-        if(now<nextReduction)return;
-        nextReduction=now+900;
-        Volatile.Write(ref kbps,Math.Max(MinimumKbps,severe?kbps/2:kbps*3/4));
+        cleanAcks=sampleAcks=delayedAcks=0;
+        Volatile.Write(ref kbps,reduced);
     }
 
     internal long Remaining(long now)=>Math.Max(0,nextWriteAt-now);
