@@ -1655,9 +1655,9 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
     var message=Children(form).OfType<Label>().Single(l=>l.Name=="UpdateProgress");
     var feedback=(System.Windows.Forms.Timer)typeof(RemoteForm).GetField("updateResultTimer",ports)!.GetValue(form)!;
-    const string upToDate="Έχεις την τελευταία έκδοση.";
+    string upToDate=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
     form.SetUpdateResult(upToDate);
-    Check(message.Visible&&message.Text==upToDate&&feedback.Enabled&&feedback.Interval==5000,
+    Check(message.Visible&&message.Text==upToDate&&message.ForeColor==Theme.Ready&&feedback.Enabled&&feedback.Interval==15000,
         "updater briefly shows the latest-version result");
     feedback.Interval=40;
     long deadline=Environment.TickCount64+2500;
