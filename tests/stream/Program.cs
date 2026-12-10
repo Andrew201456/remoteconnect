@@ -1345,6 +1345,10 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     Check(sessionToolbar.RowCount==2&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton&&
         sessionToolbar.GetControlFromPosition(0,1)==appResources&&sessionToolbar.GetColumnSpan(appResources)==sessionToolbar.ColumnCount,
         "session keeps its actions in one row and displays process resources below them");
+    Check(((ActionButton)settingsButton).Glyph==ButtonGlyph.Sliders&&
+        ((ActionButton)systemButton).Glyph==ButtonGlyph.More&&
+        ((ActionButton)disconnectButton).Glyph==ButtonGlyph.Disconnect,
+        "compact toolbar uses explicit vector action icons");
     Check(fullscreenButton.AccessibleName=="Πλήρης οθόνη"&&fullscreenButton.TabStop,
         "direct display controls are accessible to the keyboard");
     var settingsPanel=settingsButton.ContextMenuStrip!.Items.OfType<ToolStripControlHost>().Single().Control;
@@ -1463,6 +1467,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             toolbarControls.All(c=>c.Visible&&c.Width>0&&sessionToolbar.ClientRectangle.Contains(c.Bounds))&&
             toolbarControls.Zip(toolbarControls.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
             "peer, status and all toolbar actions fit in a single row even at minimum width");
+        Check(new[]{fullscreenButton,settingsButton,systemButton,remoteUpdate,disconnectButton}.All(b=>b.Size==fullscreenButton.Size),
+            "session actions use consistent icon button dimensions");
         var toolTips=(ToolTip)typeof(RemoteForm).GetField("monitorTips",
             System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
         Check(remoteUpdate.Glyph==ButtonGlyph.Update&&remoteUpdate.Size==fullscreenButton.Size&&remoteUpdate.TabStop&&

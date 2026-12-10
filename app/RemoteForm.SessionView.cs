@@ -138,7 +138,7 @@ internal sealed partial class RemoteForm
     {
         static string Percent(double? value)=>value is double v&&double.IsFinite(v)&&v>=0
             ?$"{Math.Clamp(v,0,100):F1}%":"—";
-        return $"CPU {Percent(cpu)} · GPU {Percent(gpu)} · RAM {(ram is >0?$"{ram} MB":"—")}";
+        return $"CPU {Percent(cpu)}  GPU {Percent(gpu)}  RAM {(ram is >0?$"{ram} MB":"—")}";
     }
 
     void UpdateAppResources()
@@ -148,9 +148,9 @@ internal sealed partial class RemoteForm
         var slot=latestDesktop;
         var remote=slot?.HostStats;
         bool fresh=slot!=null&&remote!=null&&Environment.TickCount64-Interlocked.Read(ref slot.HostStatsAt)<5000;
-        string text="Τοπικό app: "+FormatAppResources(local.CpuPercent,local.GpuPercent,local.RamMiB)
-            +"   |   Remote app: "+(fresh&&remote!=null
-                ?FormatAppResources(remote.CpuPercent,remote.GpuPercent,remote.WorkingSetMiB):"—");
+        string text="LOCAL  "+FormatAppResources(local.CpuPercent,local.GpuPercent,local.RamMiB)
+            +"     |     REMOTE  "+(fresh&&remote!=null
+                ?FormatAppResources(remote.CpuPercent,remote.GpuPercent,remote.WorkingSetMiB):FormatAppResources(null,null,null));
         if(appResources.Text!=text){appResources.Text=text;monitorTips.SetToolTip(appResources,text+
             "\r\nCPU: ποσοστό συνολικής ισχύος CPU του PC · GPU: πιο ενεργό engine της διεργασίας · RAM: working set (MiB)."+
             "\r\nΜόνο το FlameDesk, όχι η συνολική χρήση του υπολογιστή. —: μη διαθέσιμη μέτρηση.");}
@@ -160,6 +160,7 @@ internal sealed partial class RemoteForm
     {
         long now=Environment.TickCount64, elapsed=now-lastStatsAt;
         if(elapsed<1000)return;
+        UpdateAppResources();
         RefreshSessionStatus();
         long age=now-lastReceivedAt;
         double fps=receivedFrames*1000.0/elapsed;
@@ -283,6 +284,11 @@ internal sealed partial class RemoteForm
         DpiChanged+=(_,_)=>resourceHeight.Height=LogicalToDeviceUnits(20);
         sessionBar.Font=new Font("Segoe UI",9);
         appResources.Font=new Font("Segoe UI",8.5f);
+        appResources.BackColor=Color.FromArgb(23,28,41);
+        appResources.ForeColor=Color.FromArgb(180,195,220);
+        appResources.Padding=new Padding(9,0,9,0);
+        appResources.Margin=new Padding(0,2,0,0);
+        appResources.AccessibleName="Χρήση πόρων FlameDesk · Τοπικό και απομακρυσμένο PC";
         sessionBar.Controls.Add(appResources,0,1);
         sessionBar.SetColumnSpan(appResources,sessionBar.ColumnCount);
         var details=new TableLayoutPanel{
@@ -301,19 +307,15 @@ internal sealed partial class RemoteForm
         for(int i=0;i<actions.Length;i++){
             var button=actions[i];
             button.AutoSize=false;
-            button.Margin=new Padding(4,0,0,0);
+            button.Margin=new Padding(5,0,0,0);
             button.Anchor=AnchorStyles.Right;
+            button.Padding=Padding.Empty;
+            if(button!=remoteStop)button.BackColor=Color.FromArgb(28,33,48);
             sessionBar.Controls.Add(button,i+2,0);
         }
         void FitMonitors(){
-            bool compact=sessionBar.ClientSize.Width<LogicalToDeviceUnits(880);
-            int inset=LogicalToDeviceUnits(compact?10:18);
-            foreach(var button in actions){
-                if(button==fullScreenButton||button==remoteUpdateButton)continue;
-                int textWidth=TextRenderer.MeasureText(button.Text,button.Font,Size.Empty,
-                    TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width;
-                button.Size=new Size(textWidth+inset,LogicalToDeviceUnits(34));
-            }
+            foreach(var button in actions)
+                button.Size=new Size(LogicalToDeviceUnits(36),LogicalToDeviceUnits(34));
             int actionWidth=actions.Sum(button=>button.Width+button.Margin.Horizontal);
             int budget=sessionBar.ClientSize.Width-sessionBar.Padding.Horizontal-actionWidth-LogicalToDeviceUnits(150);
             toolbarMonitors.SetSlots(toolbarMonitors.FitSlots(budget));
@@ -328,6 +330,9 @@ internal sealed partial class RemoteForm
         toolbarMonitors.MoreRequested+=OpenStreamSettings;
         fullScreenButton.Click+=(_,_)=>ToggleFullscreen();
         monitorTips.SetToolTip(fullScreenButton,"Πλήρης οθόνη (F11)");
+        monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις σύνδεσης και διαγνωστικά (F9)");
+        monitorTips.SetToolTip(systemActionsButton,"Ενέργειες απομακρυσμένου υπολογιστή");
+        monitorTips.SetToolTip(remoteStop,"Αποσύνδεση");
         ConfigureSystemActions();
         remoteUpdateButton.Click+=async (_,_)=>await RequestRemoteUpdateAsync();
         remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");

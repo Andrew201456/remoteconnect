@@ -473,7 +473,7 @@ internal sealed partial class RemoteForm
         CancelClipboardImagePaste();
         timer.Stop(); clipboardTimer.Stop(); clipboardBridge?.Dispose(); clipboardBridge=null;
         localResources?.Dispose();localResources=null;
-        appResources.Text="Τοπικό app: CPU — · GPU — · RAM —   |   Remote app: —";
+        appResources.Text="LOCAL  CPU —  GPU —  RAM —     |     REMOTE  CPU —  GPU —  RAM —";
         streamMenu.Close();streamMenu.SetDiagnostics(null);
         viewerAudio?.SetEnabled(false);viewerAudio=null;
         keyboardSend=Task.CompletedTask;

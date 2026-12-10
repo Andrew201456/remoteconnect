@@ -107,7 +107,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect }
 
 internal sealed class ActionButton : Button
 {
@@ -304,6 +304,20 @@ internal sealed class ActionButton : Button
             graphics.DrawLines(stroke,[new(x+11,y+1),new(x+15,y+1),new(x+15,y+5)]);
             graphics.DrawLines(stroke,[new(x+1,y+11),new(x+1,y+15),new(x+5,y+15)]);
             graphics.DrawLines(stroke,[new(x+11,y+15),new(x+15,y+15),new(x+15,y+11)]);
+        }else if(glyph==ButtonGlyph.Sliders){
+            for(int i=0;i<3;i++){
+                int yy=y+3+i*5,xx=x+(i==1?10:5);
+                graphics.DrawLine(stroke,x+1,yy,x+15,yy);
+                using var knob=new SolidBrush(BackColor);
+                graphics.FillEllipse(knob,xx-2,yy-2,4,4);
+                graphics.DrawEllipse(stroke,xx-2,yy-2,4,4);
+            }
+        }else if(glyph==ButtonGlyph.More){
+            using var dot=new SolidBrush(ink);
+            for(int i=0;i<3;i++)graphics.FillEllipse(dot,x+1+i*6,y+6,3,3);
+        }else if(glyph==ButtonGlyph.Disconnect){
+            graphics.DrawLine(stroke,x+3,y+3,x+13,y+13);
+            graphics.DrawLine(stroke,x+13,y+3,x+3,y+13);
         }else if(glyph==ButtonGlyph.Update){
             graphics.DrawArc(stroke,x+2,y+2,12,12,200,140);
             graphics.DrawLines(stroke,[new(x+14,y+2),new(x+14,y+6),new(x+10,y+6)]);

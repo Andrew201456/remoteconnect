@@ -70,12 +70,12 @@ internal sealed partial class RemoteForm : Form
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
     WindowsKeyCapture? windowsKeyCapture;
-    readonly ActionButton systemActionsButton=new(){Name="SessionSystemActions",Text="Ενέργειες ▾",AccessibleName="Ενέργειες απομακρυσμένου PC",AutoSize=true,Quiet=true};
+    readonly ActionButton systemActionsButton=new(){Name="SessionSystemActions",Text="Ενέργειες",AccessibleName="Ενέργειες απομακρυσμένου PC",AutoSize=false,Glyph=ButtonGlyph.More};
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly TableLayoutPanel sessionBar=new(){
         Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=7,RowCount=2,Margin=Padding.Empty,
-        Padding=new Padding(10,3,9,4),BackColor=Theme.Card
+        Padding=new Padding(12,4,12,3),BackColor=Color.FromArgb(17,20,31)
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
     readonly ConnectionStatusLabel peerLabel=new(){
@@ -91,17 +91,17 @@ internal sealed partial class RemoteForm : Form
     readonly Label appResources=new(){
         Name="SessionAppResources",AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,
         TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(17,0,0,0),
-        Text="Τοπικό app: CPU — · GPU — · RAM —   |   Remote app: —"
+        Text="LOCAL  CPU —  GPU —  RAM —     |     REMOTE  CPU —  GPU —  RAM —"
     };
     ProcessResourceMonitor? localResources;
     int viewerMode;
     readonly MonitorPicker toolbarMonitors=new(inline:true){Name="SessionMonitors"};
     readonly ActionButton fullScreenButton=new(){
         Name="SessionFullscreen",Text="⛶",AccessibleName="Πλήρης οθόνη",AutoSize=false,Size=new Size(36,34),
-        Quiet=true,Glyph=ButtonGlyph.Fullscreen
+        Glyph=ButtonGlyph.Fullscreen
     };
-    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις ▾",AccessibleName="Ρυθμίσεις συνεδρίας",AutoSize=true};
-    readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AutoSize=true,BackColor=Theme.Danger,ForeColor=Theme.Error};
+    readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις",AccessibleName="Ρυθμίσεις συνεδρίας",AutoSize=false,Glyph=ButtonGlyph.Sliders};
+    readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AccessibleName="Αποσύνδεση",AutoSize=false,Glyph=ButtonGlyph.Disconnect,BackColor=Color.FromArgb(61,30,40),ForeColor=Theme.Error};
 
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];
@@ -192,7 +192,7 @@ internal sealed partial class RemoteForm : Form
                 await RegisterAsync(afterUpdate:true);
             }else await ListenAsync();
         };
-        timer.Tick+=(_,_)=>{if(CanControl&&Visible&&WindowState!=FormWindowState.Minimized){UpdateAppResources();UpdateStreamStats();}};
+        timer.Tick+=(_,_)=>{if(CanControl&&Visible&&WindowState!=FormWindowState.Minimized){UpdateStreamStats();}};
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
         screen.MouseMove += async (_,e)=>{
             if(!TryDesktopInputEpoch(out int epoch))return;
