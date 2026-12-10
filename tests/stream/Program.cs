@@ -573,14 +573,31 @@ for(long now=0;now<=60000;now+=200){
     qualityBudget.Acknowledge(now,qualityBudget.Kbps*20,8);
 }
 Check(qualityBudget.EncoderBitrate(8000000)==8000000,"healthy direct path can reach the requested 8 Mbps");
-qualityBudget.Acknowledge(61000,64000,1500);
+qualityBudget.ObserveAckWait(61000,2100,10);
 int congestedQuality=qualityBudget.Kbps;
 Check(congestedQuality<6000,"quality mode still backs off on a genuinely stalled path");
-qualityBudget.ConfigureProfile(8000,true,true,61200);
+qualityBudget.ObserveAckWait(63000,4100,10);
+qualityBudget.ObserveAckWait(65000,6100,10);
+Check(qualityBudget.Kbps==congestedQuality,"a single outstanding WebRTC frame cannot repeatedly halve the bitrate");
+qualityBudget.Acknowledge(65100,64000,6200);
+Check(qualityBudget.Kbps==congestedQuality,"the delayed ACK does not penalize the same stall again");
+qualityBudget.ConfigureProfile(8000,true,true,65200);
 Check(qualityBudget.Kbps==congestedQuality,"reapplying the selected profile never overrides congestion feedback");
-qualityBudget.ConfigureProfile(1200,false,true,62000);
+qualityBudget.ConfigureProfile(1200,false,true,66000);
 Check(qualityBudget.EncoderBitrate(1200000)==1200000&&qualityBudget.Kbps<1500,
     "selecting a lower manual bitrate lowers the transport ceiling");
+var sparseDirect=new ScreenUploadBudget(lan:false);
+sparseDirect.ConfigureProfile(4200,false,true,0);
+for(int i=0;i<5;i++){
+    long t=i*3000;
+    sparseDirect.ObserveAckWait(t,2200,1);
+    sparseDirect.Acknowledge(t+100,1040,2200);
+}
+Check(sparseDirect.Kbps<=340,"repeated independent WebRTC stalls can still lower the rate");
+for(long now=16000;now<=36000;now+=1600)
+    sparseDirect.Acknowledge(now,1040,6);
+Check(sparseDirect.Kbps>=1800,"sparse healthy desktop ACKs restore the direct starting rate even at low measured throughput");
+Check(RtcDesktopTransport.MaxBufferedBytes==48*1024,"WebRTC keeps the queued data bound low for interactive control");
 var relayQualityBudget=new ScreenUploadBudget(lan:false);
 relayQualityBudget.ConfigureProfile(8000,true,false,0);
 Check(relayQualityBudget.Kbps==2200,"relay quality mode also avoids the old 512 kbps starting cap");

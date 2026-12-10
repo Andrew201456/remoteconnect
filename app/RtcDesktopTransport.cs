@@ -10,6 +10,9 @@ using SIPSorcery.Net;
 internal sealed class RtcDesktopTransport : IDisposable
 {
     internal const int MaxRecord=500036,ChunkSize=16384;
+    // Keep the reliable ordered channel short. A large SCTP backlog delays
+    // input, clipboard receipts and newer frames behind older screen data.
+    internal const int MaxBufferedBytes=48*1024;
     readonly RTCPeerConnection peer;
     readonly TaskCompletionSource<bool> opened=new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly RtcReceiveQueue incoming=new();
@@ -88,7 +91,7 @@ internal sealed class RtcDesktopTransport : IDisposable
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(10000);
         for(int offset=0;offset<record.Length;){
-            while(dc.bufferedAmount>256*1024){
+            while(dc.bufferedAmount>MaxBufferedBytes){
                 if(Volatile.Read(ref failed)!=0||dc.readyState!=RTCDataChannelState.open)throw new IOException("WebRTC closed.");
                 await Task.Delay(4,deadline.Token).ConfigureAwait(false);
             }

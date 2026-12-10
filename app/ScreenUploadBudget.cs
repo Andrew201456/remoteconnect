@@ -11,7 +11,7 @@ internal sealed class ScreenUploadBudget(bool lan)
     int startingRate=lan?LanStartingKbps:InternetStartingKbps;
     int ceiling=lan?LanMaximumKbps:InternetMaximumKbps;
     int configuredTarget;
-    bool configuredQuality,configuredDirect;
+    bool configuredQuality,configuredDirect,directWaitReduced;
 
     // The encoder's selected profile supplies the upper bound. The transport
     // remains free to reduce the rate when real congestion persists.
@@ -31,6 +31,7 @@ internal sealed class ScreenUploadBudget(bool lan)
                 next=Math.Max(next,startingRate);
             Volatile.Write(ref kbps,next);
             sampleStarted=-1;acknowledgedBytes=0;cleanAcks=sampleAcks=delayedAcks=0;
+            directWaitReduced=false;
         }
     }
     long nextWriteAt;
@@ -76,9 +77,12 @@ internal sealed class ScreenUploadBudget(bool lan)
         lock(feedback){
             // A frame ACK includes decoder/presentation scheduling. Do not treat
             // an isolated slow frame as proof that the network has lost capacity.
+            bool alreadyReduced=configuredDirect&&directWaitReduced;
+            directWaitReduced=false;
             delayedAcks=excessDelay>=100?Math.Min(3,delayedAcks+1):0;
-            if(excessDelay>=1000||delayedAcks>=3){
-                Reduce(now,excessDelay>=260);
+            if(configuredDirect?(delayedAcks>=3||excessDelay>=1000&&delayedAcks>=2):
+                excessDelay>=1000||delayedAcks>=3){
+                if(!alreadyReduced)Reduce(now,excessDelay>=260);
                 return;
             }
             if(sampleStarted<0)sampleStarted=now;
@@ -87,14 +91,20 @@ internal sealed class ScreenUploadBudget(bool lan)
             acknowledgedBytes+=bytes;
             long elapsed=now-sampleStarted;
             if(elapsed<(kbps<startingRate?2000:configuredTarget!=0?2000:4000))return;
-            bool healthy=cleanAcks>=4&&cleanAcks*4L>=sampleAcks*3L;
+            // A mostly static desktop may send only one frame per second.
+            // Retain a sparse sample until it contains enough evidence instead
+            // of discarding every two-second window before it can recover.
+            int required=configuredDirect&&kbps<startingRate?2:4;
+            if(configuredDirect&&sampleAcks<required&&elapsed<8000)return;
+            bool healthy=cleanAcks>=required&&cleanAcks*4L>=sampleAcks*3L;
             // Allow probes on active desktops even when record overhead or
             // nominal frame pacing prevents the encoder filling 70% of the budget.
             bool fillingBudget=acknowledgedBytes*8>=elapsed*kbps*(configuredTarget!=0?5L:7L)/10;
             if(now>=holdGrowthUntil&&healthy){
                 if(kbps<startingRate){
                     // Probe back to the initial rate even on a quiet desktop.
-                    Volatile.Write(ref kbps,Math.Min(startingRate,kbps+Math.Max(128,kbps/4)));
+                    int increase=configuredDirect?Math.Max(256,kbps/2):Math.Max(128,kbps/4);
+                    Volatile.Write(ref kbps,Math.Min(startingRate,kbps+increase));
                 }else if(fillingBudget){
                     Volatile.Write(ref kbps,Math.Min(ceiling,kbps+Math.Max(configuredTarget!=0?256:96,kbps/(configuredTarget!=0?4:8))));
                 }
@@ -107,8 +117,16 @@ internal sealed class ScreenUploadBudget(bool lan)
 
     internal void ObserveAckWait(long now,long age,long baseline)
     {
-        if(age<Math.Max(650,baseline+250))return;
-        lock(feedback)Reduce(now,age>=Math.Max(1000,baseline+500));
+        lock(feedback){
+            if(configuredDirect){
+                // Polling the same outstanding frame is not independent
+                // congestion evidence. SCTP already controls the network rate.
+                if(age<Math.Max(1200,baseline+750)||directWaitReduced)return;
+                directWaitReduced=true;
+                Reduce(now,age>=Math.Max(2000,baseline+1200));
+            }else if(age>=Math.Max(650,baseline+250))
+                Reduce(now,age>=Math.Max(1000,baseline+500));
+        }
     }
 
     void Reduce(long now,bool severe)
@@ -119,7 +137,7 @@ internal sealed class ScreenUploadBudget(bool lan)
         // Repeated stalls at the floor must not extend the recovery hold forever.
         // Recovery still requires a new sample of predominantly healthy ACKs.
         if(reduced==kbps)return;
-        holdGrowthUntil=now+8000;
+        holdGrowthUntil=now+(configuredDirect?2500:8000);
         sampleStarted=-1;
         acknowledgedBytes=0;
         cleanAcks=sampleAcks=delayedAcks=0;
