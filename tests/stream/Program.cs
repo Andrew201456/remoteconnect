@@ -1218,7 +1218,9 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
 
 }
 var streamButton=Children(form).OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
-Check(streamButton.AccessibleName=="Ρυθμίσεις συνεδρίας"&&streamButton.Text.EndsWith("▾"),"remote toolbar offers a stream dropdown");
+Check(streamButton.AccessibleName=="Ρυθμίσεις συνεδρίας"&&
+    streamButton is ActionButton {Glyph:ButtonGlyph.Sliders}&&streamButton.ContextMenuStrip!=null,
+    "remote toolbar offers a stream dropdown with a settings icon");
 var optionEvents=new List<LiveStreamOptions>();
 var volumeEvents=new List<int>();
 using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
@@ -1341,10 +1343,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionPeer=controls.OfType<Label>().Single(label=>label.Name=="SessionPeer");
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
     Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
-    var appResources=controls.OfType<Label>().Single(label=>label.Name=="SessionAppResources");
-    Check(sessionToolbar.RowCount==2&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton&&
-        sessionToolbar.GetControlFromPosition(0,1)==appResources&&sessionToolbar.GetColumnSpan(appResources)==sessionToolbar.ColumnCount,
-        "session keeps its actions in one row and displays process resources below them");
+    Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton&&
+        !controls.Any(control=>control.Name=="SessionAppResources"),
+        "session has one compact toolbar row with no resource monitor strip");
     Check(((ActionButton)settingsButton).Glyph==ButtonGlyph.Sliders&&
         ((ActionButton)systemButton).Glyph==ButtonGlyph.More&&
         ((ActionButton)disconnectButton).Glyph==ButtonGlyph.Disconnect,
@@ -1455,8 +1456,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         sessionToolbar.PerformLayout();
         Application.DoEvents();
         var viewport=sessionRoot.GetControlFromPosition(0,1)!;
-        Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(66)&&viewport.Top==sessionToolbar.Bottom&&
-            viewport.Height>form.ClientSize.Height*0.8&&appResources.Visible&&sessionToolbar.ClientRectangle.Contains(appResources.Bounds),
+        Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(48)&&viewport.Top==sessionToolbar.Bottom&&
+            viewport.Height>form.ClientSize.Height*0.85,
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         var details=(TableLayoutPanel)sessionPeer.Parent!;
         var toolbarControls=new Control[]{details,toolbarMonitors,fullscreenButton,settingsButton,systemButton,remoteUpdate,disconnectButton};

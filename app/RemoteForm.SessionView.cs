@@ -134,33 +134,10 @@ internal sealed partial class RemoteForm
         viewerAudio?.SetVolume(volume);
     }
 
-    static string FormatAppResources(double? cpu,double? gpu,long? ram)
-    {
-        static string Percent(double? value)=>value is double v&&double.IsFinite(v)&&v>=0
-            ?$"{Math.Clamp(v,0,100):F1}%":"—";
-        return $"CPU {Percent(cpu)}  GPU {Percent(gpu)}  RAM {(ram is >0?$"{ram} MB":"—")}";
-    }
-
-    void UpdateAppResources()
-    {
-        localResources??=new ProcessResourceMonitor();
-        var local=localResources.Current;
-        var slot=latestDesktop;
-        var remote=slot?.HostStats;
-        bool fresh=slot!=null&&remote!=null&&Environment.TickCount64-Interlocked.Read(ref slot.HostStatsAt)<5000;
-        string text="LOCAL  "+FormatAppResources(local.CpuPercent,local.GpuPercent,local.RamMiB)
-            +"     |     REMOTE  "+(fresh&&remote!=null
-                ?FormatAppResources(remote.CpuPercent,remote.GpuPercent,remote.WorkingSetMiB):FormatAppResources(null,null,null));
-        if(appResources.Text!=text){appResources.Text=text;monitorTips.SetToolTip(appResources,text+
-            "\r\nCPU: ποσοστό συνολικής ισχύος CPU του PC · GPU: πιο ενεργό engine της διεργασίας · RAM: working set (MiB)."+
-            "\r\nΜόνο το FlameDesk, όχι η συνολική χρήση του υπολογιστή. —: μη διαθέσιμη μέτρηση.");}
-    }
-
     void UpdateStreamStats()
     {
         long now=Environment.TickCount64, elapsed=now-lastStatsAt;
         if(elapsed<1000)return;
-        UpdateAppResources();
         RefreshSessionStatus();
         long age=now-lastReceivedAt;
         double fps=receivedFrames*1000.0/elapsed;
@@ -271,26 +248,15 @@ internal sealed partial class RemoteForm
             Margin=Padding.Empty,BackColor=Theme.Viewer,Visible=false
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        var railHeight=new RowStyle(SizeType.Absolute,LogicalToDeviceUnits(64));
+        var railHeight=new RowStyle(SizeType.Absolute,LogicalToDeviceUnits(46));
         root.RowStyles.Add(railHeight);
         root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        DpiChanged+=(_,_)=>railHeight.Height=fullscreen?0:LogicalToDeviceUnits(64);
+        DpiChanged+=(_,_)=>railHeight.Height=fullscreen?0:LogicalToDeviceUnits(46);
 
         sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         for(int i=1;i<sessionBar.ColumnCount;i++)sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sessionBar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        var resourceHeight=new RowStyle(SizeType.Absolute,LogicalToDeviceUnits(20));
-        sessionBar.RowStyles.Add(resourceHeight);
-        DpiChanged+=(_,_)=>resourceHeight.Height=LogicalToDeviceUnits(20);
         sessionBar.Font=new Font("Segoe UI",9);
-        appResources.Font=new Font("Segoe UI",8.5f);
-        appResources.BackColor=Color.FromArgb(23,28,41);
-        appResources.ForeColor=Color.FromArgb(180,195,220);
-        appResources.Padding=new Padding(9,0,9,0);
-        appResources.Margin=new Padding(0,2,0,0);
-        appResources.AccessibleName="Χρήση πόρων FlameDesk · Τοπικό και απομακρυσμένο PC";
-        sessionBar.Controls.Add(appResources,0,1);
-        sessionBar.SetColumnSpan(appResources,sessionBar.ColumnCount);
         var details=new TableLayoutPanel{
             Name="SessionDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(2,1,8,1)
         };
@@ -368,7 +334,7 @@ internal sealed partial class RemoteForm
         if(sessionRoot is TableLayoutPanel layout){
             layout.SuspendLayout();
             sessionBar.Visible=!fullscreen;
-            layout.RowStyles[0].Height=fullscreen?0:LogicalToDeviceUnits(64);
+            layout.RowStyles[0].Height=fullscreen?0:LogicalToDeviceUnits(46);
             layout.ResumeLayout(true);
         }
         ConfigureViewport();

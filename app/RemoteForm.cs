@@ -74,7 +74,7 @@ internal sealed partial class RemoteForm : Form
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly TableLayoutPanel sessionBar=new(){
-        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=7,RowCount=2,Margin=Padding.Empty,
+        Name="SessionToolbar",Dock=DockStyle.Fill,ColumnCount=7,RowCount=1,Margin=Padding.Empty,
         Padding=new Padding(12,4,12,3),BackColor=Color.FromArgb(17,20,31)
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
@@ -88,12 +88,6 @@ internal sealed partial class RemoteForm : Form
         TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(17,0,0,0)
     };
 
-    readonly Label appResources=new(){
-        Name="SessionAppResources",AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,
-        TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(17,0,0,0),
-        Text="LOCAL  CPU —  GPU —  RAM —     |     REMOTE  CPU —  GPU —  RAM —"
-    };
-    ProcessResourceMonitor? localResources;
     int viewerMode;
     readonly MonitorPicker toolbarMonitors=new(inline:true){Name="SessionMonitors"};
     readonly ActionButton fullScreenButton=new(){
