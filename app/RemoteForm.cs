@@ -7,18 +7,19 @@ internal sealed partial class RemoteForm : Form
     readonly TextBox ownId = new() { Dock = DockStyle.Fill, ReadOnly = true, Text = "…" };
     readonly TextBox targetId = new() { Dock = DockStyle.Fill, PlaceholderText = "π.χ. 123 456 789" };
     readonly TextBox remotePassword = new() { Dock=DockStyle.Fill, PlaceholderText="Κωδικός του άλλου PC", UseSystemPasswordChar=true, MaxLength=256 };
-    const string UpdateLabel="Έλεγχος για ενημερώσεις";
-    readonly ActionButton update=new(){Text=UpdateLabel,AutoSize=true,Quiet=true,ForeColor=Theme.Text};
+    const string UpdateLabel="↻  Έλεγχος νέων εκδόσεων";
+    readonly ActionButton update=new(){Name="HomeUpdateCheck",Text=UpdateLabel,AutoSize=true,Quiet=false,
+        BackColor=Color.FromArgb(23,26,39),ForeColor=Theme.Text,Padding=new Padding(14,5,14,5)};
     readonly TableLayoutPanel updates=new(){
-        Name="UpdateFooter",Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty,Padding=new Padding(16,0,16,10),
+        Name="UpdateFooter",Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty,Padding=new Padding(18,0,18,12),
         ColumnCount=3,RowCount=3
     };
     readonly Label updateProgress=new(){
         Name="UpdateProgress",AutoSize=true,Visible=false,Anchor=AnchorStyles.Left|AnchorStyles.Right,
-        ForeColor=Theme.Text,Margin=new Padding(9,0,0,6),UseMnemonic=false
+        ForeColor=Theme.Muted,Margin=new Padding(2,3,0,3),UseMnemonic=false
     };
-    readonly System.Windows.Forms.Timer updateResultTimer=new(){Interval=5000};
-    static readonly Padding HomeInsets=new(18,18,18,12);
+    readonly System.Windows.Forms.Timer updateResultTimer=new(){Interval=15000};
+    static readonly Padding HomeInsets=new(18,10,18,10);
     CancellationTokenSource? updateCancel,startupCodecCancel;
     bool closeAfterCancel;
     readonly ActionButton settings=new() { Text = "Ρυθμίσεις", AutoSize = true };

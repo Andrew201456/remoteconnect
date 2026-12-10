@@ -1305,7 +1305,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     using var preview=new Bitmap(form.Width,form.Height);
     form.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
     var controls=Children(form).ToList();
-    Check(controls.OfType<Button>().Count(b=>b.Text=="Έλεγχος για ενημερώσεις")==1,"single home updater");
+    Check(controls.OfType<Button>().Count(b=>b.Name=="HomeUpdateCheck")==1,"single home updater");
     var inputs=controls.OfType<TextBox>().ToList();
     Check(inputs.Count==3,"ID and connection inputs");
     Check(inputs.Count(b=>b.ReadOnly)==1&&inputs.Count(b=>b.UseSystemPasswordChar)==1,
@@ -1318,10 +1318,10 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var deviceCell=workspace.GetCellPosition(devicePanel);
     Check(deviceCell.Column==0&&connectCell.Column==1&&deviceCell.Row==connectCell.Row&&workspace.ColumnCount==2,
         "home shows the local device to the left of the connection form");
-    var navigation=controls.OfType<HomeNavigation>().Single();
-    Check(navigation.Visible&&navigation.Right<=workspace.Parent!.Left&&
+    var navigation=controls.OfType<FlowLayoutPanel>().Single(c=>c.Name=="HomeNavigationBar");
+    Check(navigation.Visible&&navigation.Bottom<=workspace.Parent!.Top&&
         navigation.Controls.OfType<Button>().Select(b=>b.Text).ToHashSet().SetEquals(["Αρχική","Ιστορικό","Σχετικά"]),
-        "home navigation is visible in its own rail");
+        "home navigation is visible in its compact horizontal strip");
     Check(navigation.Controls.OfType<ActionButton>().Count(b=>b.Glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)==3,
         "navigation destinations have matching icons and text");
     Check(controls.OfType<ActionButton>().Single(b=>b.Text=="Αντιγραφή").AccessibleName=="Αντιγραφή του ID μου",
@@ -1367,7 +1367,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     Check(connect.Top-connectionForm.Controls.OfType<Surface>().Max(c=>c.Bottom)<30,
         "connection action follows the password field closely");
     Check(connect.Height==connect.MinimumSize.Height&&connect.Height==connect.MaximumSize.Height,"fixed connect button height");
-    var updateButton=controls.OfType<Button>().Single(b=>b.Text=="Έλεγχος για ενημερώσεις");
+    var updateButton=controls.OfType<Button>().Single(b=>b.Name=="HomeUpdateCheck");
     Check(updateButton.Visible&&updateButton.Bottom<=updateButton.Parent!.ClientSize.Height
         &&form.PointToClient(updateButton.PointToScreen(new Point(0,updateButton.Height))).Y<=form.ClientSize.Height,
         "update action fits in the compact home window");
@@ -1387,7 +1387,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var screenBounds=new Rectangle(form.PointToClient(progress.PointToScreen(Point.Empty)),progress.Size);
     Check(progress.Visible&&progress.Text==progressText&&progress.Width>=measured.Width&&progress.Height>=measured.Height
         &&footer.ClientRectangle.Contains(progress.Bounds)&&form.ClientRectangle.Contains(screenBounds)
-        &&content.Bottom<=footer.Top&&updateButton.Text=="Έλεγχος για ενημερώσεις",
+        &&content.Bottom<=footer.Top&&updateButton.Text.Contains("Έλεγχος νέων εκδόσεων"),
         "download progress remains fully visible in the compact updater footer");
 
     bool captureUi=Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1";

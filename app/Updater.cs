@@ -65,8 +65,12 @@ internal static class Updater
 
     public static async Task<Release?> CheckAsync(CancellationToken token)
     {
-        string json=await Http.GetStringAsync("https://api.github.com/repos/"+Repo+"/releases/latest",token);
-        return Parse(json,Current);
+        using var request=new HttpRequestMessage(HttpMethod.Get,
+            "https://api.github.com/repos/"+Repo+"/releases/latest?check="+DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        request.Headers.CacheControl=new System.Net.Http.Headers.CacheControlHeaderValue{NoCache=true,NoStore=true};
+        using var response=await Http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
+        response.EnsureSuccessStatusCode();
+        return Parse(await response.Content.ReadAsStringAsync(token),Current);
     }
 
     public static async Task<bool> InstallAsync(Release release,Action<string> report,CancellationToken token,

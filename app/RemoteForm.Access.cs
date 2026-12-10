@@ -188,6 +188,10 @@ internal sealed partial class RemoteForm
     {
         updateResultTimer.Stop();
         updateProgress.Text=text??string.Empty;
+        updateProgress.ForeColor=text?.StartsWith("Έχεις την τελευταία έκδοση",StringComparison.Ordinal)==true?Theme.Ready:
+            text?.Contains("απέτυχε",StringComparison.OrdinalIgnoreCase)==true||
+            text?.Contains("δεν ολοκληρώθηκε",StringComparison.OrdinalIgnoreCase)==true?Theme.Error:
+            text?.StartsWith("Διαθέσιμη νέα έκδοση",StringComparison.Ordinal)==true?Theme.Accent:Theme.Muted;
         updateProgress.Visible=text!=null;
     }
 
@@ -249,13 +253,15 @@ internal sealed partial class RemoteForm
             var release=await Updater.CheckAsync(check.Token);
             cancel.Token.ThrowIfCancellationRequested();
             if(release==null){
-                result="Έχεις την τελευταία έκδοση.";
+                result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
             }else if(!closeAfterCancel && MessageBox.Show(this,Updater.ConfirmationText(release.Version),
                 $"{Program.AppName} — Ενημέρωση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2)==DialogResult.Yes){
                 cancel.Token.ThrowIfCancellationRequested();
                 restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token,
                     paused?UpdateStartup.Paused:UpdateStartup.Show);
+            }else if(!closeAfterCancel){
+                result=$"Διαθέσιμη νέα έκδοση v{release.Version.ToString(3)}.";
             }
         }catch(Exception ex){
             StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);

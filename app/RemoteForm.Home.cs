@@ -7,24 +7,15 @@ internal sealed partial class RemoteForm
     Control BuildHomeView()
     {
         var root=new TableLayoutPanel{
-            Dock=DockStyle.Fill,ColumnCount=2,RowCount=3,Margin=Padding.Empty,BackColor=HomeBackground
+            Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Margin=Padding.Empty,BackColor=HomeBackground
         };
-        var navWidth=new ColumnStyle(SizeType.Absolute,128);
-        root.ColumnStyles.Add(navWidth);
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.SizeChanged+=(_,_)=>{
-            float width=root.Width<LogicalToDeviceUnits(780)?LogicalToDeviceUnits(114):LogicalToDeviceUnits(144);
-            if(navWidth.Width!=width)navWidth.Width=width;
-        };
-        var heading=CreateHomeHeading();
-        root.Controls.Add(heading,0,0);
-        root.SetColumnSpan(heading,2);
-        var navigation=CreateHomeNavigation();
-        root.Controls.Add(navigation,0,1);
-        root.SetRowSpan(navigation,2);
+        root.Controls.Add(CreateHomeHeading(),0,0);
+        root.Controls.Add(CreateHomeNavigation(),0,1);
 
         var content=new TableLayoutPanel{
             Name="MainContent",Dock=DockStyle.Fill,Padding=HomeInsets,Margin=Padding.Empty,
@@ -33,9 +24,9 @@ internal sealed partial class RemoteForm
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         content.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         content.Controls.Add(CreateHomeWorkspace(),0,0);
-        root.Controls.Add(content,1,1);
+        root.Controls.Add(content,0,2);
 
-        updates.BackColor=HomePanel;
+        updates.BackColor=HomeBackground;
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -46,20 +37,20 @@ internal sealed partial class RemoteForm
         updates.Controls.Add(footerRule,0,0);
         updates.SetColumnSpan(footerRule,3);
         update.Anchor=AnchorStyles.Left;
-        update.Margin=new Padding(0,4,0,0);
+        update.Margin=new Padding(0,10,12,4);
         updates.Controls.Add(update,0,1);
         var version=Theme.Caption("v"+Updater.Current.ToString(3),9);
         version.Anchor=AnchorStyles.Right;
-        version.Margin=new Padding(0,4,0,0);
+        version.Margin=new Padding(0,10,0,4);
         updates.Controls.Add(version,1,1);
         exitButton.Anchor=AnchorStyles.Right;
-        exitButton.Margin=new Padding(12,4,0,0);
+        exitButton.Margin=new Padding(12,10,0,4);
         exitButton.Click+=(_,_)=>RequestAppExit();
         updates.Controls.Add(exitButton,2,1);
         updates.Controls.Add(updateProgress,0,2);
         updates.SetColumnSpan(updateProgress,3);
         update.Click+=async (_,_)=>await CheckUpdatesAsync();
-        root.Controls.Add(updates,1,2);
+        root.Controls.Add(updates,0,3);
         return root;
     }
 
@@ -67,14 +58,14 @@ internal sealed partial class RemoteForm
     {
         var heading=new TableLayoutPanel{
             Dock=DockStyle.Fill,AutoSize=true,ColumnCount=3,Margin=Padding.Empty,
-            Padding=new Padding(16,10,16,10),BackColor=HomePanel
+            Padding=new Padding(18,9,18,9),BackColor=HomeBackground
         };
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        heading.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(43,43),Anchor=AnchorStyles.Left,Margin=Padding.Empty},0,0);
+        heading.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(38,38),Anchor=AnchorStyles.Left,Margin=Padding.Empty},0,0);
         var brand=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,RowCount=2,Margin=new Padding(9,0,0,0)};
-        var wordmark=Theme.Caption(Program.AppName,23,true);
+        var wordmark=Theme.Caption(Program.AppName,20,true);
         wordmark.Name="AppWordmark";
         wordmark.AccessibleName=Program.AppName;
         wordmark.Margin=Padding.Empty;
@@ -96,10 +87,13 @@ internal sealed partial class RemoteForm
 
     Control CreateHomeNavigation()
     {
-        var rail=new HomeNavigation{Dock=DockStyle.Fill,Padding=new Padding(9,17,9,0),Margin=Padding.Empty,BackColor=HomePanel};
+        var rail=new FlowLayoutPanel{Name="HomeNavigationBar",Dock=DockStyle.Top,AutoSize=true,
+            AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,Padding=new Padding(18,6,18,3),
+            Margin=Padding.Empty,BackColor=HomeBackground};
         ActionButton Link(string name,string text,ButtonGlyph icon,Action action)
         {
-            var button=new ActionButton{Name=name,Text=text,Dock=DockStyle.Top,Height=40,Quiet=true,Glyph=icon};
+            var button=new ActionButton{Name=name,Text=text,Size=new Size(108,34),Quiet=true,Glyph=icon,
+                Margin=new Padding(0,0,6,0)};
             button.Click+=(_,_)=>action();
             return button;
         }
@@ -110,7 +104,7 @@ internal sealed partial class RemoteForm
         var home=Link("HomeNavigation","Αρχική",ButtonGlyph.Home,()=>targetId.Focus());
         home.Quiet=false;
         home.BackColor=Theme.Selected;
-        rail.Controls.AddRange([about,history,home]);
+        rail.Controls.AddRange([home,history,about]);
         return rail;
     }
 
@@ -155,8 +149,8 @@ internal sealed partial class RemoteForm
             Name="HomeWorkspace",Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Margin=Padding.Empty,
             BackColor=HomeBackground
         };
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,49));
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,51));
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,48));
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,52));
         workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         workspace.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         var connection=CreateConnectionPanel();
@@ -205,9 +199,9 @@ internal sealed partial class RemoteForm
     Surface CreateConnectionPanel()
     {
         var connect=new Surface(1){
-            Name="ConnectionForm",RowCount=6,Padding=new Padding(17,16,17,16),
-            BackColor=Color.FromArgb(32,34,55),GradientEnd=Color.FromArgb(19,22,36),
-            BorderTint=Color.FromArgb(68,62,104),CornerRadius=15
+            Name="ConnectionForm",RowCount=6,Padding=new Padding(17,13,17,13),
+            BackColor=Color.FromArgb(24,27,42),GradientEnd=Color.FromArgb(20,23,35),
+            BorderTint=Color.FromArgb(66,62,105),CornerRadius=14
         };
         for(int i=0;i<connect.RowCount;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.Controls.Add(CreateCardHeading("ConnectionHeading","Σύνδεση σε άλλο PC",HomeSymbol.Connect),0,0);
@@ -231,9 +225,9 @@ internal sealed partial class RemoteForm
     Surface CreateDevicePanel()
     {
         var local=new Surface(1){
-            Name="DevicePanel",RowCount=6,Padding=new Padding(17,16,17,16),
-            BackColor=Color.FromArgb(28,30,48),GradientEnd=Color.FromArgb(28,22,42),
-            BorderTint=Color.FromArgb(62,53,92),CornerRadius=15
+            Name="DevicePanel",RowCount=6,Padding=new Padding(17,13,17,13),
+            BackColor=Color.FromArgb(24,27,42),
+            BorderTint=Color.FromArgb(48,55,80),CornerRadius=14
         };
         for(int i=0;i<local.RowCount;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         local.Controls.Add(CreateCardHeading("DeviceHeading","Ο υπολογιστής μου",HomeSymbol.Laptop),0,0);
@@ -272,11 +266,11 @@ internal sealed partial class RemoteForm
     static Control CreateCardHeading(string name,string text,HomeSymbol symbol)
     {
         var heading=new TableLayoutPanel{
-            Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,Margin=new Padding(0,0,0,16),BackColor=Color.Transparent
+            Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,Margin=new Padding(0,0,0,10),BackColor=Color.Transparent
         };
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        var emblem=new HomeEmblem(symbol){Size=new Size(37,37),Margin=new Padding(0,0,8,0)};
+        var emblem=new HomeEmblem(symbol){Size=new Size(32,32),Margin=new Padding(0,0,8,0)};
         heading.Controls.Add(emblem,0,0);
         var title=Theme.Caption(text,13,true);
         title.Name=name;
