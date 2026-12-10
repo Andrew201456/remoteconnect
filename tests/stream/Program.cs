@@ -209,8 +209,13 @@ Check(typeof(ViewerBox).BaseType==typeof(Control),"viewer paints directly withou
 var tileSize=new Size(256,256);
 var tileBefore=new byte[tileSize.Width*tileSize.Height*4];
 var tileAfter=(byte[])tileBefore.Clone();
+for(int i=3;i<tileAfter.Length;i+=4)tileAfter[i]=255;
+int nextDetailTile=0;
+Check(DirtyTileWire.RgbEquals(tileBefore,tileAfter)&&
+    DirtyTileWire.TryPack(tileAfter,tileBefore,tileSize,7,0,ref nextDetailTile)==null,
+    "switching capture alpha leaves the RGB desktop unchanged");
 for(int y=66;y<90;y++)for(int x=70;x<100;x++)tileAfter[(y*tileSize.Width+x)*4+2]=240;
-var tiles=DirtyTileWire.TryPack(tileAfter,tileBefore,tileSize,7);
+var tiles=DirtyTileWire.TryPack(tileAfter,tileBefore,tileSize,7,0,ref nextDetailTile);
 Check(tiles!=null&&DirtyTileWire.Read(tiles)==(tileSize,7)&&tiles.Length<2048,"small desktop changes use a compact lossless patch");
 using(var tileBitmap=new Bitmap(tileSize.Width,tileSize.Height,PixelFormat.Format32bppRgb)){
     using(var g=Graphics.FromImage(tileBitmap))g.Clear(Color.Black);
@@ -219,9 +224,19 @@ using(var tileBitmap=new Bitmap(tileSize.Width,tileSize.Height,PixelFormat.Forma
     try{DirtyTileWire.Apply(tiles![..8],tileBitmap);throw new Exception("Truncated tile accepted");}
     catch(InvalidDataException){}
 }
-Check(DirtyTileWire.TryPack(tileBefore,tileBefore,tileSize,7)==null,"no tile payload for unchanged desktop");
+Check(DirtyTileWire.TryPack(tileBefore,tileBefore,tileSize,7,0,ref nextDetailTile)==null,"no tile payload for unchanged desktop");
+int stationaryPixel=(5*tileSize.Width+5)*4+1;
+tileBefore[stationaryPixel]=tileAfter[stationaryPixel]=220;
+var changedWithDetail=DirtyTileWire.TryPack(tileAfter,tileBefore,tileSize,7,1920,ref nextDetailTile);
+using(var tileBitmap=new Bitmap(tileSize.Width,tileSize.Height,PixelFormat.Format32bppRgb)){
+    using(var g=Graphics.FromImage(tileBitmap))g.Clear(Color.Black);
+    if(changedWithDetail!=null)DirtyTileWire.Apply(changedWithDetail,tileBitmap);
+    Check(changedWithDetail is {Length:<=1920}&&nextDetailTile>0&&
+        tileBitmap.GetPixel(75,75).R==240&&tileBitmap.GetPixel(5,5).G==220,
+        "a paced change repairs stationary RGB pixels while the screen keeps changing");
+}
 Array.Fill(tileAfter,(byte)255);
-Check(DirtyTileWire.TryPack(tileAfter,tileBefore,tileSize,7)==null,"large changes fall back to H264");
+Check(DirtyTileWire.TryPack(tileAfter,tileBefore,tileSize,7,0,ref nextDetailTile)==null,"large changes fall back to H264");
 Check(RemoteSystemActions.SafeIdentityText("PC\nUSER")=="PCUSER","remote identity label removes control characters");
 
 using(var source=new Bitmap(32,32,PixelFormat.Format32bppRgb))
@@ -518,6 +533,16 @@ for(long now=2000;now<9000;now+=500)recoveringUpload.Acknowledge(now,1040,9);
 Check(recoveringUpload.Kbps==ScreenUploadBudget.MinimumKbps,"sparse ACKs respect the congestion cooldown");
 for(long now=9000;now<=36000;now+=500)recoveringUpload.Acknowledge(now,1040,9);
 Check(recoveringUpload.Kbps==512,"healthy ACKs on a sparse desktop restore the safe initial rate without saturating it");
+var tightUpload=new ScreenUploadBudget(lan:false);
+tightUpload.Acknowledge(0,1040,3721);
+tightUpload.Acknowledge(1000,1040,2846);
+var detailHd=tightUpload.FitEncoder(requestedHd,1000);
+var responseUpload=new ScreenUploadBudget(lan:false);
+responseUpload.Acknowledge(0,1040,3721);
+responseUpload.Acknowledge(1000,1040,2846);
+var responseHd=responseUpload.FitEncoder(requestedHd with {Tuning=EncoderTuning.Speed},1000);
+Check(detailHd.Fps==10&&detailHd.Bitrate==163200&&detailHd.Height==1080&&responseHd.Fps==15,
+    "tight Full HD spends more bits per frame while the speed profile preserves cadence");
 const long tickPeriod=333_334;
 var pacer=new CapturePacer();
 int stableStarts=0,previousStarts=0;
@@ -644,6 +669,12 @@ Check(automaticEncoder.SelectEncoder(true,true,true,nvenc)==(H264Backend.Nvenc,f
 Check((automaticEncoder with {Chroma=444}).SelectEncoder(true,true,true,nvenc)==(H264Backend.X264,true),
     "4:4:4 is an explicit H264 choice");
 var encoderPolicy=new SessionEncoders(true,true,true,nvenc|quickSync);
+Check(encoderPolicy.Select(LiveStreamOptions.ForAutomatic(),constrainedPath:true)==(H264Backend.X264,false)&&
+    encoderPolicy.Select(LiveStreamOptions.ForProfile(3),constrainedPath:true)==(H264Backend.X264,false)&&
+    encoderPolicy.Select(LiveStreamOptions.ForAutomatic())==(H264Backend.Nvenc,false)&&
+    encoderPolicy.Select(LiveStreamOptions.ForProfile(1),constrainedPath:true)==(H264Backend.Nvenc,false)&&
+    encoderPolicy.Select(LiveStreamOptions.ForAutomatic() with {Chroma=420},constrainedPath:true)==(H264Backend.Nvenc,false),
+    "constrained automatic and detail prefer the software detail encoder while manual choices and LAN acceleration remain available");
 Check(encoderPolicy.TryReject(H264Backend.Nvenc)&&encoderPolicy.Select(automaticEncoder)==(H264Backend.QuickSync,false)&&
     encoderPolicy.TryReject(H264Backend.QuickSync)&&encoderPolicy.Select(automaticEncoder)==(H264Backend.Windows,false)&&
     encoderPolicy.TryReject(H264Backend.Windows)&&encoderPolicy.Select(automaticEncoder)==(H264Backend.X264,false)&&

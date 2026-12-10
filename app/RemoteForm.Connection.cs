@@ -301,7 +301,8 @@ internal sealed partial class RemoteForm
                 continue;
             }
             if (s.Host || p.Type != "approved" || accepted) throw new InvalidDataException("Unexpected session packet.");
-            StreamTrace.Write($"connect viewer approved_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2}");
+            var installed=RemoteUpdateProgress.ParseVersion(p.AppVersion);
+            StreamTrace.Write($"connect viewer approved_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} local_version={Updater.Current.ToString(3)} host_version={installed?.ToString(3)??"unknown"}");
             s.HostComputer=RemoteSystemActions.SafeIdentityText(p.HostComputer);
             s.HostUser=RemoteSystemActions.SafeIdentityText(p.HostUser);
             s.HostWindowsSession=p.HostWindowsSession;
@@ -317,7 +318,6 @@ internal sealed partial class RemoteForm
             monitorTips.SetToolTip(peerLabel,"Κρυπτογραφημένη σύνδεση · "+s.TransportLabel+"\r\n"+s.HostDescription);
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
             if(reconnect!=null){
-                var installed=RemoteUpdateProgress.ParseVersion(p.AppVersion);
                 FinishRemoteUpdate(installed!=null&&installed>=reconnect.Version
                     ?$"Η ενημέρωση σε v{installed} ολοκληρώθηκε. Η σύνδεση επανήλθε."
                     :"Η σύνδεση επανήλθε. Η εγκατάσταση της νέας έκδοσης δεν επιβεβαιώθηκε.");

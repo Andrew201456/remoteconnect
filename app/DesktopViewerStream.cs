@@ -17,7 +17,7 @@ internal static class DesktopViewerStream
         int lastFullGeneration=-1;
         try{
             bool retriedVideo=false,retriedDefaults=false;
-            int missingVideo=0,rejectedGeneration=-1,decodedCount=0;
+            int missingVideo=0,rejectedGeneration=-1,decodedCount=0,tileCount=0;
             using var clip=new ClipboardWire();
             long lastLog=Environment.TickCount64;
             int epoch=0;
@@ -93,6 +93,8 @@ internal static class DesktopViewerStream
                         configuredGeneration=config.Generation;
                         if(config.Chroma444!=chroma444){avc?.Dispose();avc=null;chroma444=config.Chroma444;}
                         slot.VideoConfig=config;
+                        var backend=config.Encoder==H264Backend.Auto?(config.Ffmpeg?H264Backend.X264:H264Backend.Windows):config.Encoder;
+                        StreamTrace.Write($"viewer encoder={H264Backends.Name(backend)} chroma={(config.Chroma444?"444":"420")} generation={configuredGeneration}");
                     }else if(packet.Type=="monitors"&&s.MultiMonitor&&!listed&&MonitorInfo.Valid(packet.Monitors)){
                         listed=true;await monitors(packet.Monitors!).ConfigureAwait(false);
                     }else if(packet.Type=="monitorChanged"&&s.MultiMonitor&&listed&&packet.MonitorEpoch>=epoch){
@@ -123,6 +125,7 @@ internal static class DesktopViewerStream
                             tileCanvas??=avc.CopyLastBitmap();
                             DirtyTileWire.Apply(data,tileCanvas);
                             image=tileCanvas.Clone(new Rectangle(Point.Empty,tileCanvas.Size),System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+                            tileCount++;
                         }else{
                             tileCanvas?.Dispose();tileCanvas=null;
                             image=s.UseFfmpeg?(avc??=new Avc444Decoder(chroma444)).Decode(data):video.Decode(data);
@@ -164,7 +167,8 @@ internal static class DesktopViewerStream
                     decodedCount=0;
                     StreamTrace.Write($"pipeline viewer codec=h264 count={receive.Count} window_ms={now-lastLog} "+
                         $"receive_ms={receive.Take()} decode_ms={decode.Take()} arrival_gap_ms={arrivalGap.Take()} "+
-                        $"replaced_frames={dropped} process_cpu_pct={cpuSample}");
+                        $"tile_frames={tileCount} replaced_frames={dropped} process_cpu_pct={cpuSample}");
+                    tileCount=0;
                     lastLog=now;
                 }
             }

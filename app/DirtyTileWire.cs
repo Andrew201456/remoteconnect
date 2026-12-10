@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Drawing.Imaging;
 using System.IO.Compression;
+using System.Numerics;
+using System.Runtime.InteropServices;
 
 // A small bounded lossless overlay on the last decoded H.264 frame.
 // The encoder reference frames remain independent of these overlays.
@@ -20,7 +22,26 @@ internal static class DirtyTileWire
         int x=index%columns*Tile,y=index/columns*Tile;
         return new Rectangle(x,y,Math.Min(Tile,size.Width-x),Math.Min(Tile,size.Height-y));
     }
-    internal static byte[]? TryPack(ReadOnlySpan<byte> current,ReadOnlySpan<byte> previous,Size size,int generation){
+
+    // Both capture APIs provide BGR pixels. The fourth byte has no visual meaning.
+    internal static bool RgbEquals(ReadOnlySpan<byte> first,ReadOnlySpan<byte> second){
+        if(first.SequenceEqual(second))return true;
+        if(first.Length!=second.Length)return false;
+        var left=MemoryMarshal.Cast<byte,uint>(first);
+        var right=MemoryMarshal.Cast<byte,uint>(second);
+        const uint rgb=0x00FFFFFF;
+        var mask=new Vector<uint>(rgb);
+        int i=0;
+        for(;i<=left.Length-Vector<uint>.Count;i+=Vector<uint>.Count){
+            var difference=new Vector<uint>(left[i..])^new Vector<uint>(right[i..]);
+            if(!Vector.EqualsAll(difference&mask,Vector<uint>.Zero))return false;
+        }
+        for(;i<left.Length;i++)if(((left[i]^right[i])&rgb)!=0)return false;
+        return true;
+    }
+
+    internal static byte[]? TryPack(ReadOnlySpan<byte> current,ReadOnlySpan<byte> previous,Size size,int generation,
+        int detailLimit,ref int next){
         if(!VideoWire.ValidSize(size)||generation<=0||current.Length!=size.Width*size.Height*4||previous.Length!=current.Length)
             throw new InvalidDataException("Invalid tile source.");
         int stride=size.Width*4;
@@ -32,13 +53,33 @@ internal static class DirtyTileWire
             for(int y=rect.Top;y<rect.Bottom;y++){
                 int offset=y*stride+rect.X*4;
                 int length=rect.Width*4;
-                if(current.Slice(offset,length).SequenceEqual(previous.Slice(offset,length)))continue;
+                if(RgbEquals(current.Slice(offset,length),previous.Slice(offset,length)))continue;
                 if(n==MaxTiles)return null;
                 changed[n++]=i;break;
             }
         }
         if(n==0||n*4>count)return null; // use H.264 for broad changes
-        return Pack(current,size,generation,changed[..n],MaxPacket);
+        var patch=Pack(current,size,generation,changed[..n],ScreenUploadBudget.RecordBytes);
+        if(patch==null||detailLimit-patch.Length<256||next>=count)return patch;
+
+        // A caret or short text edit can carry a few unchanged tiles alongside it.
+        // Both belong to the same current capture. The change always fits on its own.
+        Span<int> indices=stackalloc int[MaxTiles];
+        int capacity=Math.Min(count/4,MaxTiles);
+        for(int batch=Math.Min(4,count-next);batch>0;batch/=2){
+            changed[..n].CopyTo(indices);
+            int combined=n,candidate=next;
+            for(;candidate<next+batch&&combined<capacity;candidate++){
+                if(!changed[..n].Contains(candidate))indices[combined++]=candidate;
+            }
+            if(combined==n){next=candidate;return patch;}
+            indices[..combined].Sort();
+            var detailed=Pack(current,size,generation,indices[..combined],detailLimit);
+            if(detailed==null)continue;
+            next=candidate;
+            return detailed;
+        }
+        return patch;
     }
 
     // Retry a smaller group when textured regions do not fit in one record.

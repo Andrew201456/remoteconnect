@@ -22,6 +22,7 @@ internal sealed class ScreenUploadBudget(bool lan)
         // Use the bits available per pixel. Small canvases can stay fluid on the same link.
         long fullHdRate=(long)bitrate*1920*1080/((long)requested.Width*requested.Height);
         int desired=fullHdRate switch {
+            <300_000 when requested.Tuning!=EncoderTuning.Speed=>10,
             <700_000=>15,
             <1_250_000=>24,
             <2_200_000=>30,

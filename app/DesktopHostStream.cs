@@ -16,7 +16,7 @@ internal static class DesktopHostStream
         var upload=new ScreenUploadBudget(s.IsDirectLan);
         var desktopGate=new DesktopSessionGate();
         int mode=initialMode,videoRestart=0;
-        long lastInputAt=0;
+        long lastInputAt=0,lastActionAt=0;
         var options=s.LiveTuning?LiveStreamOptions.ForProfile(initialMode):new LiveStreamOptions();
         var selection=new MonitorSelection(0,0);
         if(s.MultiMonitor)await s.SendAsync(new Packet("monitors",Monitors:displays.Select((r,i)=>new MonitorInfo(i,r.Width,r.Height)).ToArray())).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
@@ -112,8 +112,11 @@ internal static class DesktopHostStream
                     var current=Volatile.Read(ref selection);
                     if(desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)&&
                         (!s.MultiMonitor||packet.Type=="release"||packet.MonitorEpoch==current.Epoch)){
-                        if(packet.Type is "move" or "down" or "up" or "wheel" or "keyDown" or "keyUp")
-                            Interlocked.Exchange(ref lastInputAt,Environment.TickCount64);
+                        if(packet.Type is "move" or "down" or "up" or "wheel" or "keyDown" or "keyUp"){
+                            long occurred=Environment.TickCount64;
+                            Interlocked.Exchange(ref lastInputAt,occurred);
+                            if(packet.Type!="move")Interlocked.Exchange(ref lastActionAt,occurred);
+                        }
                         await input(packet,displays[current.Index]).ConfigureAwait(false);
                         // Only new viewers request an echo, and at most one write is
                         // outstanding. It measures the complete input round trip.
@@ -280,7 +283,7 @@ internal static class DesktopHostStream
                 var current=Volatile.Read(ref selection);
                 Rectangle desktop=displays[current.Index];
                 var (backend,chroma444)=s.LiveTuning
-                    ?encoders.Select(activeVideo)
+                    ?encoders.Select(activeVideo,constrainedPath:!s.IsDirectLan)
                     :(s.UseFfmpeg?H264Backend.X264:H264Backend.Windows,s.Avc444);
                 var videoSpec=activeVideo.SelectVideo(selected,adaptive,flow.CongestionDelay,desktop.Size,backend==H264Backend.X264,!videoAt60);
                 videoSpec=upload.FitEncoder(videoSpec,now);
@@ -308,9 +311,14 @@ internal static class DesktopHostStream
                 List<VideoFrame>? frames;
                 DesktopAvailability failedDesktop=DesktopAvailability.Interactive;
                 try{
-                    bool refineStillImage=!interacting&&outgoing==null&&flow.Pending==0;
+                    bool roomForDetail=outgoing==null&&flow.Pending==0;
+                    // Bound optional bytes to about 80 ms of upload when piggybacking
+                    // on a change. Pointer movement alone does not pause detail.
+                    int extraDetailLimit=roomForDetail?Math.Min(ScreenUploadBudget.RecordBytes,upload.Kbps*10):0;
+                    long lastAction=Interlocked.Read(ref lastActionAt);
+                    bool refineStillImage=roomForDetail&&(lastAction==0||now-lastAction>=180);
                     frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444,interacting,
-                        tilesEnabled&&backend!=H264Backend.Windows,refineStillImage);
+                        tilesEnabled&&backend!=H264Backend.Windows,refineStillImage,extraDetailLimit);
                     if(video.UsedGdiProbe)Interlocked.Increment(ref gdiProbes);
                 }catch(Exception) when((failedDesktop=probeDesktop())!=DesktopAvailability.Interactive){
                     await ObserveDesktop(failedDesktop,Environment.TickCount64).ConfigureAwait(false);

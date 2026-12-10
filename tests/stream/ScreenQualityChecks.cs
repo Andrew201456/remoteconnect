@@ -44,7 +44,66 @@ internal static class ScreenQualityChecks
         }
         upload.Acknowledge(0,1040,3721);
         upload.Acknowledge(1000,1040,2846);
-        VerifyStillImage(upload.FitEncoder(previous,1000),source);
+        upload.FitEncoder(previous,1000);
+        var constrained=upload.FitEncoder(previous,4000);
+        VerifyStillImage(constrained,source);
+        VerifyBrowserDuringEdits(constrained,upload.Kbps);
+    }
+
+    static void VerifyBrowserDuringEdits(VideoSpec spec,int uploadKbps)
+    {
+        var size=new Size(spec.Width,spec.Height);
+        using var sample=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppRgb);
+        using(var graphics=Graphics.FromImage(sample))
+        using(var small=new Font("Segoe UI",13,GraphicsUnit.Pixel))
+        using(var large=new Font("Segoe UI",80,GraphicsUnit.Pixel))
+        using(var toolbar=new SolidBrush(Color.FromArgb(36,39,47)))
+        using(var secondary=new SolidBrush(Color.FromArgb(173,184,199))){
+            graphics.Clear(Color.FromArgb(6,7,9));
+            graphics.FillRectangle(toolbar,0,0,size.Width,75);
+            graphics.DrawString("Search or enter an address",small,secondary,45,7);
+            for(int i=0;i<16;i++){
+                int left=12+i*115;
+                graphics.FillEllipse(i%2==0?Brushes.DeepSkyBlue:Brushes.Coral,left,40,11,11);
+                graphics.DrawString("Bookmark "+(i+1),small,Brushes.White,left+16,37);
+            }
+            graphics.DrawString("Browser",large,Brushes.White,Math.Max(0,size.Width/2-160),250);
+            graphics.FillRectangle(Brushes.GhostWhite,size.Width/4,397,size.Width/2,36);
+            graphics.DrawString("Search",small,Brushes.DimGray,size.Width/4+24,407);
+        }
+        byte[] source=Pixels(sample);
+        var bar=new Rectangle(0,0,512,64);
+        const int generation=1;
+        using var oldEncoder=new Avc444Encoder(spec with {Fps=15},chroma444:false);
+        using var oldDecoder=new Avc444Decoder(chroma444:false);
+        using var oldImage=oldDecoder.Decode(VideoWire.Pack(oldEncoder.Encode(source),size,generation))!;
+        double oldError=Error(source,oldImage,bar);
+        using var encoder=new Avc444Encoder(spec,chroma444:false);
+        using var decoder=new Avc444Decoder(chroma444:false);
+        using var preview=decoder.Decode(VideoWire.Pack(encoder.Encode(source),size,generation))!;
+        using var canvas=decoder.CopyLastBitmap();
+        double previewError=Error(source,canvas,bar);
+        int next=0,bytes=0;
+        byte[] edit=(byte[])source.Clone();
+        for(int y=405;y<423;y++){
+            int offset=(y*size.Width+size.Width/2)*4;
+            edit.AsSpan(offset,4).Fill(72);
+        }
+        byte[] prior=source;
+        const int updates=12;
+        int limit=uploadKbps*10;
+        for(int i=0;i<updates;i++){
+            byte[] current=i%2==0?edit:source;
+            var patch=DirtyTileWire.TryPack(current,prior,size,generation,limit,ref next);
+            if(patch==null||patch.Length>limit)throw new Exception("Browser edit exceeded its paced record size.");
+            DirtyTileWire.Apply(patch,canvas);
+            bytes+=patch.Length;
+            prior=current;
+        }
+        double finalError=Error(source,canvas,bar);
+        if(oldError<=0||finalError!=0||bytes*8>uploadKbps*updates*100)
+            throw new Exception($"Browser toolbar did not recover during active editing: {oldError:F1} → {previewError:F1} → {finalError:F1} ({next} tiles).");
+        Console.WriteLine($"PASS browser toolbar error {oldError:F1} before → {previewError:F1} in preview → {finalError:F1} during edits at {spec.Bitrate/1000} kbps ({bytes} bytes)");
     }
 
     static void VerifyStillImage(VideoSpec spec,byte[] source)
@@ -86,17 +145,21 @@ internal static class ScreenQualityChecks
         return (Error(source,image),packet);
     }
 
-    static double Error(byte[] source,Bitmap image)
+    static double Error(byte[] source,Bitmap image,Rectangle? region=null)
     {
         byte[] actual=Pixels(image);
+        var area=region??new Rectangle(Point.Empty,image.Size);
         long squaredError=0;
-        for(int i=0;i<source.Length;i+=4){
-            for(int channel=0;channel<3;channel++){
-                int difference=source[i+channel]-actual[i+channel];
-                squaredError+=difference*difference;
+        for(int y=area.Top;y<area.Bottom;y++){
+            int index=(y*image.Width+area.Left)*4;
+            for(int x=area.Left;x<area.Right;x++,index+=4){
+                for(int channel=0;channel<3;channel++){
+                    int difference=source[index+channel]-actual[index+channel];
+                    squaredError+=difference*difference;
+                }
             }
         }
-        return squaredError/(double)(image.Width*image.Height*3);
+        return squaredError/(double)(area.Width*area.Height*3);
     }
 
     static byte[] Pixels(Bitmap bitmap)

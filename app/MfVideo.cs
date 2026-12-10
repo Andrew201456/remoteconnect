@@ -242,7 +242,7 @@ internal sealed class MfDesktopCapture:IDisposable
     bool use444;
     H264Backend encoderBackend;
     byte[]? current,previous,nv12,output;
-    long timestamp,lastEncode,nextBitrateUpdate,lastDxgiFrame,lastGdiProbe;
+    long timestamp,lastEncode,nextBitrateUpdate,lastDxgiFrame,lastGdiProbe,nextRefinement;
     readonly EncoderRateStabilizer rateStabilizer=new();
     bool produced,canUpdateBitrate;
     internal CaptureTiming Timing { get; private set; }
@@ -255,7 +255,7 @@ internal sealed class MfDesktopCapture:IDisposable
     internal static bool ShouldProbeGdi(bool active,long now,long lastDxgi,long lastProbe)=>active&&now-lastDxgi>=50&&now-lastProbe>=33;
 
     internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444,
-        bool interactive=false,bool allowTiles=false,bool refineStillImage=false)
+        bool interactive=false,bool allowTiles=false,bool refineStillImage=false,int extraDetailLimit=0)
     {
         WaitingForDesktopFrame=UsedGdiProbe=false;
         long started=Stopwatch.GetTimestamp();
@@ -308,14 +308,13 @@ internal sealed class MfDesktopCapture:IDisposable
             if(canUpdateBitrate)spec=spec with {Bitrate=requested.Bitrate};
         }
         bool hasTileBaseline=allowTiles&&HasTileBaseline;
-        if(produced&&missing==0&&(hasTileBaseline||now-lastEncode<1000)&&current!.AsSpan().SequenceEqual(previous))
+        if(produced&&missing==0&&(hasTileBaseline||now-lastEncode<1000)&&DirtyTileWire.RgbEquals(current!,previous!))
             return StillFrame(hasTileBaseline&&refineStillImage,now,started);
         // Absolute RGB patches preserve detail between H.264 frames.
         if(hasTileBaseline){
             long patchStarted=Stopwatch.GetTimestamp();
-            var patch=DirtyTileWire.TryPack(current!,previous!,size,generation);
-            // Older viewers only accept tile patches in a single record.
-            if(patch is {Length:<=ScreenUploadBudget.RecordBytes}){
+            int detail=now>=nextRefinement?extraDetailLimit:0;
+            if(DirtyTileWire.TryPack(current!,previous!,size,generation,detail,ref refinementTile) is { } patch){
                 lastEncode=now;
                 (current,previous)=(previous,current);
                 Timing=new CaptureTiming(usedDxgi?"dxgi-tiles":"gdi-tiles",
@@ -362,7 +361,7 @@ internal sealed class MfDesktopCapture:IDisposable
             if(++missing>=12)throw new IOException("H264 encoder produced no output.");
             return null;
         }
-        missing=0;produced=true;refinementTile=0;
+        missing=0;produced=true;refinementTile=0;nextRefinement=now+180;
         Timing=new CaptureTiming(usedDxgi?"dxgi-readback":"gdi-dib",
             Stopwatch.GetElapsedTime(started,copyStarted).TotalMilliseconds,
             Stopwatch.GetElapsedTime(copyStarted,copied).TotalMilliseconds,
@@ -373,13 +372,14 @@ internal sealed class MfDesktopCapture:IDisposable
 
     List<VideoFrame>? StillFrame(bool refine,long now,long started)
     {
-        if(refine&&HasTileBaseline&&now-lastEncode>=250){
+        if(refine&&HasTileBaseline&&now>=nextRefinement){
             long prepare=Stopwatch.GetTimestamp();
             if(DirtyTileWire.Refine(previous!,size,generation,ref refinementTile) is { } patch){
                 Timing=new CaptureTiming("still-tiles",0,Stopwatch.GetElapsedTime(started,prepare).TotalMilliseconds,
                     Stopwatch.GetElapsedTime(prepare).TotalMilliseconds,0);
                 return [new VideoFrame(patch,size,generation,true)];
             }
+            nextRefinement=now+40;
         }
         WaitingForDesktopFrame=true;
         return null;
@@ -398,7 +398,7 @@ internal sealed class MfDesktopCapture:IDisposable
         capture?.Dispose();capture=null;
         current=previous=nv12=output=null;
         produced=canUpdateBitrate=false;
-        timestamp=lastEncode=nextBitrateUpdate=lastDxgiFrame=lastGdiProbe=0;
+        timestamp=lastEncode=nextBitrateUpdate=lastDxgiFrame=lastGdiProbe=nextRefinement=0;
         rateStabilizer.Reset();
         missing=refinementTile=0;
     }
