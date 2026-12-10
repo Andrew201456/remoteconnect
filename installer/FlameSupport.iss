@@ -23,6 +23,7 @@ CloseApplications=yes
 RestartApplications=no
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName=FlameDesk
+VersionInfoDescription=FlameDesk
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 [Files]
