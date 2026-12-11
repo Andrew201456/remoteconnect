@@ -1229,6 +1229,28 @@ using(var settingsWorkspace=new SettingsWorkspace()){
     Check(startupPreference.Parent==generalCard&&startupPreference.Checked,"settings navigation moves the same preference control");
     settingsWorkspace.SelectPage("access");
     Check(startupPreference.Parent==accessCard&&startupPreference.Checked,"settings overview preserves preference state");
+    var nav=Children(settingsWorkspace).OfType<ActionButton>().Single(b=>b.Name=="SettingsNav_general");
+    Check(nav.SettingsNavStyle&&nav.Parent!.BackColor.A==255&&nav.Quiet,
+        "inactive settings navigation has an opaque dark surface");
+    if(!SystemInformation.HighContrast){
+        var enter=typeof(ActionButton).GetMethod("OnMouseEnter",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+        var leave=typeof(ActionButton).GetMethod("OnMouseLeave",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+        var paint=typeof(ActionButton).GetMethod("OnPaint",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+        using var bitmap=new Bitmap(nav.Width,nav.Height);
+        using var graphics=Graphics.FromImage(bitmap);
+        using var paintArgs=new PaintEventArgs(graphics,nav.ClientRectangle);
+        Color Sample(){
+            paint.Invoke(nav,[paintArgs]);
+            return bitmap.GetPixel(nav.Width-12,nav.Height/2);
+        }
+        Check(Sample().ToArgb()==ActionButton.SettingsNavBackground.ToArgb(),"settings tab paints dark when idle");
+        enter.Invoke(nav,[EventArgs.Empty]);WaitForHover(nav,1);
+        Check(Sample().ToArgb()==ActionButton.SettingsNavHover.ToArgb(),"settings tab hover paints dark rather than white");
+        leave.Invoke(nav,[EventArgs.Empty]);WaitForHover(nav,0);
+        nav.Enabled=false;
+        Check(Sample().ToArgb()==ActionButton.SettingsNavBackground.ToArgb(),"disabled settings tab has no bright highlight");
+        nav.Enabled=true;
+    }
 }
 var streamButton=Children(form).OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
 Check(streamButton.AccessibleName=="Ρυθμίσεις συνεδρίας"&&

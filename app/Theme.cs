@@ -134,6 +134,9 @@ internal sealed class ActionButton : Button
     internal MenuSymbol LeadingSymbol;
     internal bool StatusPill;
     internal bool GraphiteStyle;
+    internal bool SettingsNavStyle;
+    internal static readonly Color SettingsNavBackground=Color.FromArgb(16,18,34),
+        SettingsNavHover=Color.FromArgb(30,34,51),SettingsNavBorder=Color.FromArgb(52,58,82);
     ButtonGlyph glyph;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal ButtonGlyph Glyph
@@ -237,7 +240,13 @@ internal sealed class ActionButton : Button
             return;
         }
         var g=e.Graphics;
-        var background=Parent?.BackColor??Theme.Night;
+        // Transparent has RGB 255,255,255. Interpolating it as an opaque
+        // color causes a white flash. Resolve a real opaque surface first.
+        Color background=Theme.Night;
+        for(Control? parent=Parent;parent!=null;parent=parent.Parent){
+            if(parent.BackColor.A==255){background=parent.BackColor;break;}
+        }
+        if(SettingsNavStyle)background=SettingsNavBackground;
         g.Clear(background);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         float hover=Enabled?hoverAmount:0;
@@ -251,7 +260,7 @@ internal sealed class ActionButton : Button
         else if(Enabled){
             var highlight=primary?Color.FromArgb(192,187,255):selected?
                 (GraphiteStyle?Color.FromArgb(59,47,75):Color.FromArgb(85,77,151)):
-                (GraphiteStyle?Theme.GraphiteHover:Theme.Hover);
+                (SettingsNavStyle?SettingsNavHover:GraphiteStyle?Theme.GraphiteHover:Theme.Hover);
             fillColor=Blend(fillColor,highlight,hover);
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
         }
@@ -265,8 +274,9 @@ internal sealed class ActionButton : Button
                 : new SolidBrush(fillColor);
             g.FillPath(fill,shape);
         }
-        if(Focused&&ShowFocusCues||!Quiet&&!primary){
-            Color line=Focused&&ShowFocusCues||selected?accent:Blend(edge,accent,hover*.35f);
+        if(Focused&&ShowFocusCues||!Quiet&&!primary||SettingsNavStyle&&Enabled&&hover>0){
+            Color line=Focused&&ShowFocusCues||selected?accent:
+                SettingsNavStyle&&Quiet?Blend(background,SettingsNavBorder,hover):Blend(edge,accent,hover*.35f);
             using var border=new Pen(line);
             g.DrawPath(border,shape);
         }

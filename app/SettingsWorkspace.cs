@@ -6,7 +6,7 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
     readonly Dictionary<string,(TableLayoutPanel Page,ActionButton Button)> pages=[];
     readonly Panel body=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.FromArgb(13,16,29),Padding=new Padding(22,18,22,18),Margin=Padding.Empty};
     readonly FlowLayoutPanel navigation=new(){Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-        FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10,16,10,0),Margin=Padding.Empty,BackColor=Color.Transparent};
+        FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10,16,10,0),Margin=Padding.Empty,BackColor=ActionButton.SettingsNavBackground};
     string? selected;
     internal event Action<string>? PageChanged;
     internal SettingsWorkspace(){
@@ -31,7 +31,9 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
         Add(page,Heading(title,subtitle,symbol,large:true));
         var button=new ActionButton{Name="SettingsNav_"+key,Text=label,AccessibleName=label,AutoSize=false,Size=new Size(168,42),
             Font=new Font("Segoe UI Semibold",10),LeadingSymbol=symbol,Margin=new Padding(0,0,0,7),
-            BackColor=Color.FromArgb(16,18,34),Quiet=true};
+            BackColor=ActionButton.SettingsNavBackground,Quiet=true,SettingsNavStyle=true};
+        button.FlatAppearance.MouseOverBackColor=ActionButton.SettingsNavHover;
+        button.FlatAppearance.MouseDownBackColor=ActionButton.SettingsNavBackground;
         button.Click+=(_,_)=>SelectPage(key);navigation.Controls.Add(button);
         pages.Add(key,(page,button));return page;
     }
@@ -43,7 +45,7 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
                 if(selected!=null&&pages.TryGetValue(selected,out var old))body.Controls.Remove(old.Page);
                 selected=key;body.Controls.Add(entry.Page);
                 foreach(var (id,value) in pages){
-                    value.Button.Quiet=id!=key;value.Button.BackColor=id==key?Theme.Selected:navigation.Parent!.BackColor;
+                    value.Button.Quiet=id!=key;value.Button.BackColor=id==key?Theme.Selected:ActionButton.SettingsNavBackground;
                     value.Button.VioletAccent=id==key;value.Button.Invalidate();
                 }
                 PageChanged?.Invoke(key);body.AutoScrollPosition=Point.Empty;FitPage();
