@@ -27,7 +27,9 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     bool ClipboardFileOptIn=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
-    bool RtcVideoLane=false);
+    bool RtcVideoLane=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    bool ClipboardPaste=false);
 
 internal sealed class Identity : IDisposable
 {

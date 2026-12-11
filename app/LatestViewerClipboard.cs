@@ -5,7 +5,8 @@ internal sealed class LatestViewerClipboard : IDisposable
     readonly CancellationToken token;
     readonly SemaphoreSlim pending = new(0, 1);
     readonly Task worker;
-    string? latest;
+    sealed record Update(string Value,TaskCompletionSource<bool> Completion);
+    Update? latest;
 
     internal LatestViewerClipboard(Func<string, Task> apply, CancellationToken token)
     {
@@ -15,9 +16,13 @@ internal sealed class LatestViewerClipboard : IDisposable
         worker = Task.Run(RunAsync);
     }
 
-    internal void Post(string value)
+    internal Task<bool> Post(string value)
     {
-        if (Interlocked.Exchange(ref latest, value) == null) pending.Release();
+        var update=new Update(value,new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+        var replaced=Interlocked.Exchange(ref latest,update);
+        if(replaced==null)pending.Release();
+        else replaced.Completion.TrySetResult(false);
+        return update.Completion.Task;
     }
 
     async Task RunAsync()
@@ -27,15 +32,17 @@ internal sealed class LatestViewerClipboard : IDisposable
             while (true)
             {
                 await pending.WaitAsync(token).ConfigureAwait(false);
-                var value = Interlocked.Exchange(ref latest, null)!;
+                var update=Interlocked.Exchange(ref latest,null)!;
                 try
                 {
-                    await apply(value).WaitAsync(token).ConfigureAwait(false);
+                    await apply(update.Value).WaitAsync(token).ConfigureAwait(false);
+                    update.Completion.TrySetResult(true);
                 }
                 catch (Exception ex)
                 {
+                    update.Completion.TrySetResult(false);
                     if (token.IsCancellationRequested) return;
-                    StreamTrace.Write($"Viewer clipboard update failed: {ex.GetType().Name}");
+                    StreamTrace.Write($"Clipboard update failed: {ex.GetType().Name}");
                 }
             }
         }
@@ -48,6 +55,7 @@ internal sealed class LatestViewerClipboard : IDisposable
         try { worker.GetAwaiter().GetResult(); }
         finally
         {
+            Interlocked.Exchange(ref latest,null)?.Completion.TrySetResult(false);
             pending.Dispose();
             stop.Dispose();
         }

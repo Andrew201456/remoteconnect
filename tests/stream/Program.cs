@@ -168,9 +168,10 @@ using(var completed=new ManualResetEventSlim()){
     },CancellationToken.None);
     worker.Post("first");
     Check(started.Wait(TimeSpan.FromSeconds(5)),"viewer clipboard starts without waiting on the receiver");
-    worker.Post("obsolete");worker.Post("latest");
+    var obsolete=worker.Post("obsolete");var latest=worker.Post("latest");
+    Check(!obsolete.GetAwaiter().GetResult()&&!latest.IsCompleted,"clipboard apply barrier waits for the newest update");
     resumeClipboard.SetResult();
-    Check(completed.Wait(TimeSpan.FromSeconds(5))&&clipboardResults.SequenceEqual(new[]{"first","latest"}),
+    Check(latest.Wait(TimeSpan.FromSeconds(5))&&latest.Result&&completed.Wait(TimeSpan.FromSeconds(5))&&clipboardResults.SequenceEqual(new[]{"first","latest"}),
         "viewer clipboard keeps only the newest queued update");
 }
 Check(RemoteForm.PointerButton(MouseButtons.XButton1)==4&&RemoteForm.PointerButton(MouseButtons.XButton2)==5,"side mouse button mapping");
@@ -231,9 +232,15 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     string path=Path.Combine(folder.FullName,"stream.log");
     try{
         File.WriteAllText(path,"Clipboard copy fixture.");
+        const string multilingual="Καλημέρα — English — Привет — العربية — 中文 — 日本語 — עברית — 😀 — e\u0301";
+        Check(bridge.TryApplyRemoteText(multilingual,ClipboardBridge.GetClipboardSequenceNumber())&&
+            Clipboard.GetText(TextDataFormat.UnicodeText)==multilingual,
+            "Windows Unicode clipboard preserves multilingual text and emoji exactly");
         Clipboard.SetText("original clipboard");
         uint stale=ClipboardBridge.GetClipboardSequenceNumber();
         Clipboard.SetText("new local copy");
+        Check(!bridge.TryApplyRemoteText(multilingual,stale)&&Clipboard.GetText()=="new local copy",
+            "incoming text retry never overwrites a newer local clipboard");
         Check(!bridge.TryApplyRemoteFiles([path],stale)&&Clipboard.GetText()=="new local copy",
             "an incoming file does not overwrite a newer local clipboard");
         Check(bridge.TryApplyRemoteFiles([path],ClipboardBridge.GetClipboardSequenceNumber()),
@@ -1074,7 +1081,7 @@ using(var slot=new LatestDesktopFrame()){
 Check(MonitorInfo.Valid([new(0,1920,1080),new(1,2560,1440)]),"monitor list validation");
 Check(!MonitorInfo.Valid([new(1,1920,1080)])&&!MonitorInfo.Valid([]),"invalid monitor list rejected");
 using(var clip=new ClipboardWire()){
-    string sample=string.Concat(Enumerable.Repeat("Καλημέρα 😀\r\n",1500));
+    string sample=string.Concat(Enumerable.Repeat("Καλημέρα | English | Привет | العربية | 中文 | 日本語 | עברית | 😀 | e\u0301\r\n",650));
     string? result=null;
     foreach(var part in ClipboardWire.Split(sample)){
         Check(part.Length+36<=4096,"clipboard relay packet size");

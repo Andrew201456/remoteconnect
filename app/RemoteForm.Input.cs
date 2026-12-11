@@ -24,10 +24,11 @@ internal sealed partial class RemoteForm
             try{
                 await previous;
                 if(session!=active||!TryDesktopInputEpoch(out int currentEpoch)||currentEpoch!=desktopEpoch)return;
-                if(flushClipboard && clipboardBridge is { } bridge)await bridge.FlushAsync();
+                if(flushClipboard && clipboardBridge is { } bridge)await bridge.FlushAsync(explicitTextPaste:true);
                 if(session==active&&TryDesktopInputEpoch(out currentEpoch)&&currentEpoch==desktopEpoch&&
                     (type=="release"||!active.MultiMonitor||epoch==requestedMonitorEpoch))
-                    await SafeSend(new Packet(type,Key:key,MonitorEpoch:epoch,DesktopEpoch:desktopEpoch));
+                    await SafeSend(new Packet(type,Key:key,MonitorEpoch:epoch,DesktopEpoch:desktopEpoch,
+                        ClipboardPaste:flushClipboard&&active.ClipboardText));
             }catch(OperationCanceledException){}catch(Exception ex){if(session==active)EndAfterSendFailure(active,ex);}
         }
     }

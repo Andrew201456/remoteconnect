@@ -416,9 +416,24 @@ internal sealed partial class RemoteForm
         }
     }
 
-    Task ReceiveClipboardAsync(Session s,string text) => InvokeAsync(()=>{
-        if(session==s && accepted && s.ClipboardText)clipboardBridge?.ApplyRemote(text);
-    },s.Token);
+    async Task ReceiveClipboardAsync(Session s,string text)
+    {
+        uint? before=null;
+        for(int attempt=0;attempt<10;attempt++){
+            int result=await InvokeAsync(()=>{
+                if(session!=s||!accepted||!s.Authenticated||!s.ClipboardText||clipboardBridge==null||
+                    DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return -1;
+                uint current=ClipboardBridge.GetClipboardSequenceNumber();
+                before??=current;
+                if(current!=before.Value)return -1;
+                return clipboardBridge.TryApplyRemoteText(text,before.Value)?1:0;
+            },s.Token);
+            if(result==1)return;
+            if(result<0)break;
+            await Task.Delay(40,s.Token).ConfigureAwait(false);
+        }
+        throw new IOException("Clipboard text could not be applied.");
+    }
 
     async Task<bool> ReceiveClipboardFilesAsync(Session s,IReadOnlyList<string> paths,uint sequence)
     {

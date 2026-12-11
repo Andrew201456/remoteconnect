@@ -15,7 +15,9 @@ internal sealed partial class RemoteForm
         try {
             if (Clipboard.ContainsFileDropList())
                 return clipboardBridge?.FilePasteBlocked() == true;
-            if (!Clipboard.ContainsImage())
+            // Browsers and editors may expose both text and an image. A normal
+            // Ctrl+V of selected text should preserve Unicode rather than paste a bitmap.
+            if (Clipboard.ContainsText(TextDataFormat.UnicodeText)||!Clipboard.ContainsImage())
                 return false;
         } catch (ExternalException) {
             return false;

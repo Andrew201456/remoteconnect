@@ -32,6 +32,7 @@ internal static class DesktopHostStream
             // Clipboard/OLE may stall the STA. Never gate input or frame ACKs on it.
             using var clipboardUpdates=new LatestViewerClipboard(clipboard,token);
             Task? inputEcho=null, imagePaste=null;
+            Task<bool>? clipboardApplied=null;
             long lastEcho=0;
             bool requestedVideoRestart=false;
             while(!token.IsCancellationRequested){
@@ -42,7 +43,7 @@ internal static class DesktopHostStream
                 var payload=s.OpenPayload(message.Value.Data);
                 if(payload[0]==ClipboardWire.Marker){
                     if(!s.ClipboardText)throw new InvalidDataException();
-                    var text=clip.Add(payload);if(text!=null)clipboardUpdates.Post(text);
+                    var text=clip.Add(payload);if(text!=null)clipboardApplied=clipboardUpdates.Post(text);
                     continue;
                 }
                 if(payload[0]==ClipboardImagePart.FileMarker){
@@ -120,6 +121,20 @@ internal static class DesktopHostStream
                             long occurred=Environment.TickCount64;
                             Interlocked.Exchange(ref lastInputAt,occurred);
                             if(packet.Type!="move")Interlocked.Exchange(ref lastActionAt,occurred);
+                        }
+                        if(packet.Type=="keyDown"&&packet.Key==(int)Keys.V&&clipboardApplied is { } apply){
+                            // Only a possible paste waits for its preceding clipboard
+                            // write. Ordinary input and streaming ACKs never wait on OLE.
+                            clipboardApplied=null;
+                            bool ready=false;
+                            try{ready=await apply.WaitAsync(TimeSpan.FromMilliseconds(650),token).ConfigureAwait(false);}
+                            catch(TimeoutException){}
+                            if(!ready&&packet.ClipboardPaste){
+                                StreamTrace.Write("clipboard paste skipped: destination not ready");
+                                continue;
+                            }
+                            if(!desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)||
+                                probeDesktop()!=DesktopAvailability.Interactive)continue;
                         }
                         await input(packet,displays[current.Index]).ConfigureAwait(false);
                         // Only new viewers request an echo, and at most one write is

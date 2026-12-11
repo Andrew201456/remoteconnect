@@ -48,7 +48,7 @@ internal sealed class ClipboardBridge : IDisposable
     readonly Session session;
     readonly Action<string> fileNotice;
     uint sequence=GetClipboardSequenceNumber();
-    string? pendingRemote;
+    uint remoteSequence;
     Task? sending;
     Task<bool>? sendingFiles;
     uint fileSequence, remoteFileSequence;
@@ -56,20 +56,18 @@ internal sealed class ClipboardBridge : IDisposable
     internal ClipboardBridge(Session session,Action<string> fileNotice)
     {this.session=session;this.fileNotice=fileNotice;}
 
-    internal void ApplyRemote(string text)
+    internal bool TryApplyRemoteText(string text,uint before)
     {
-        if(closed||session.Token.IsCancellationRequested)return;
-        pendingRemote=text;
-        TryApplyRemote();
-    }
-    bool TryApplyRemote()
-    {
-        if(pendingRemote==null)return true;
+        if(closed||session.Token.IsCancellationRequested||GetClipboardSequenceNumber()!=before)return false;
         try{
-            Clipboard.SetText(pendingRemote,TextDataFormat.UnicodeText);
-            sequence=GetClipboardSequenceNumber();pendingRemote=null;return true;
+            // CF_UNICODETEXT, not simulated typing or a locale-dependent ANSI format.
+            var data=new DataObject();
+            data.SetText(text,TextDataFormat.UnicodeText);
+            Clipboard.SetDataObject(data,copy:true,retryTimes:1,retryDelay:0);
+            sequence=remoteSequence=GetClipboardSequenceNumber();
+            return true;
         }catch(ExternalException){return false;}
-        catch(ArgumentException){pendingRemote=null;return true;}
+        catch(ArgumentException){return false;}
     }
 
     internal bool TryApplyRemoteImage(Bitmap image)
@@ -79,8 +77,7 @@ internal sealed class ClipboardBridge : IDisposable
             var data=new DataObject();
             data.SetImage(image);
             Clipboard.SetDataObject(data,copy:true,retryTimes:1,retryDelay:0);
-            sequence=GetClipboardSequenceNumber();
-            pendingRemote=null;
+            sequence=remoteSequence=GetClipboardSequenceNumber();
             return true;
         }catch(ExternalException){return false;}
     }
@@ -96,8 +93,7 @@ internal sealed class ClipboardBridge : IDisposable
             using var effect=new MemoryStream([1,0,0,0]); // DROPEFFECT_COPY
             data.SetData(PreferredDropEffect,false,effect);
             Clipboard.SetDataObject(data,copy:true,retryTimes:1,retryDelay:0);
-            sequence=remoteFileSequence=GetClipboardSequenceNumber();
-            pendingRemote=null;
+            sequence=remoteSequence=remoteFileSequence=GetClipboardSequenceNumber();
             return true;
         }catch(ExternalException){return false;}
     }
@@ -120,18 +116,20 @@ internal sealed class ClipboardBridge : IDisposable
         return true;
     }
 
-    internal async Task FlushAsync()
+    internal async Task FlushAsync(bool explicitTextPaste=false)
     {
         if(closed||session.Token.IsCancellationRequested)return;
-        if(!TryApplyRemote())return;
         if(sending is {IsCompleted:false} active){
             await active;
             if(closed||session.Token.IsCancellationRequested)return;
         }
         uint current=GetClipboardSequenceNumber();
-        if(current==sequence)return;
+        // A deliberate paste may send local text copied before connecting,
+        // or retry a local copy. Do not echo text received from the other PC.
+        if(current==sequence&&(!explicitTextPaste||current==remoteSequence))return;
         try{
             if(Clipboard.ContainsFileDropList()){
+                if(current==sequence)return;
                 if(!session.ClipboardFiles){
                     sequence=current;
                     StreamTrace.Write($"clipboard file copy blocked: permission not negotiated live_opt_in={session.ClipboardFileOptIn}");
@@ -188,6 +186,6 @@ internal sealed class ClipboardBridge : IDisposable
         try{await session.SendClipboardAsync(text);}catch(OperationCanceledException){}
         catch(Exception){/* Clipboard failure must not end screen streaming. */}
     }
-    public void Dispose(){closed=true;pendingRemote=null;}
+    public void Dispose(){closed=true;}
     [DllImport("user32.dll")] internal static extern uint GetClipboardSequenceNumber();
 }
