@@ -86,6 +86,26 @@ internal sealed class Surface : TableLayoutPanel
     internal Color BorderTint;
     internal bool NeonEdge;
     internal double NeonPulse;
+    internal AmbientGlow? AmbientUnderlay;
+
+    // Draw the same gradient in nested controls, not a rectangular solid
+    // approximation of the parent card's background.
+    internal static bool PaintParentInterior(Graphics g,Control owner){
+        int x=owner.Left,y=owner.Top;
+        for(Control? p=owner.Parent;p!=null;p=p.Parent){
+            if(p is Surface surface){
+                if(surface.Width<2||surface.Height<2)return false;
+                using Brush brush=surface.GradientEnd.IsEmpty||SystemInformation.HighContrast?
+                    new SolidBrush(surface.BackColor):new LinearGradientBrush(new Rectangle(-x,-y,surface.Width,surface.Height),
+                    surface.BackColor,surface.GradientEnd,55f);
+                g.FillRectangle(brush,owner.ClientRectangle);
+                return true;
+            }
+            if(p.BackColor.A==255)return false;
+            x+=p.Left;y+=p.Top;
+        }
+        return false;
+    }
 
     internal Surface(int columns)
     {
@@ -105,9 +125,11 @@ internal sealed class Surface : TableLayoutPanel
     {
         if(Width<2||Height<2)return;
         var g=e.Graphics;
-        g.Clear(Parent?.BackColor??Theme.Night);
+        if(AmbientUnderlay?.PaintUnderlay(g,this)!=true&&!PaintParentInterior(g,this))
+            g.Clear(Parent?.BackColor??Theme.Night);
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var shape=Theme.Round(new Rectangle(0,0,Width-1,Height-1),BackColor==Theme.Field?7:CornerRadius);
+        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+        using var shape=Theme.Round(new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2)),BackColor==Theme.Field?9:CornerRadius);
         bool themed=!SystemInformation.HighContrast;
         using Brush fill=GradientEnd.IsEmpty||!themed?new SolidBrush(BackColor):
             new LinearGradientBrush(ClientRectangle,BackColor,GradientEnd,55f);
@@ -116,10 +138,10 @@ internal sealed class Surface : TableLayoutPanel
         g.FillPath(fill,shape);
         if(NeonEdge&&themed&&Width>8&&Height>8){
             using var glowPath=Theme.Round(new Rectangle(2,2,Width-5,Height-5),Math.Max(5,CornerRadius-2));
-            using var glow=new Pen(Color.FromArgb(28+(int)(NeonPulse*38),139,92,246),4);
+            using var glow=new Pen(Color.FromArgb(32+(int)(NeonPulse*30),139,92,246),3);
             g.DrawPath(glow,glowPath);
             using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(166,99,238),Color.FromArgb(86,123,214),35f);
-            using var edge=new Pen(edgeBrush,1.2f);
+            using var edge=new Pen(edgeBrush,1.1f);
             g.DrawPath(edge,shape);
         }else g.DrawPath(border,shape);
     }
@@ -130,11 +152,22 @@ internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
     internal bool SessionGlass;
+    internal AmbientGlow? AmbientUnderlay;
     internal BufferedLayoutPanel(){
         SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
         DoubleBuffered=true;
     }
     protected override void OnPaintBackground(PaintEventArgs e){
+        if(AmbientUnderlay!=null&&Width>4&&Height>4&&!SystemInformation.HighContrast){
+            var surface=e.Graphics;
+            if(!AmbientUnderlay.PaintUnderlay(surface,this))surface.Clear(BackColor);
+            surface.SmoothingMode=SmoothingMode.AntiAlias;
+            surface.PixelOffsetMode=PixelOffsetMode.HighQuality;
+            using var outline=Theme.Round(new Rectangle(1,1,Width-2,Height-2),LogicalToDeviceUnits(14));
+            using var fill=new SolidBrush(BackColor);surface.FillPath(fill,outline);
+            using var edge=new Pen(Color.FromArgb(67,66,108));surface.DrawPath(edge,outline);
+            return;
+        }
         base.OnPaintBackground(e);
         if(!SessionGlass||SystemInformation.HighContrast||Width<5||Height<5)return;
         var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
@@ -157,6 +190,7 @@ internal sealed class ActionButton : Button
     internal bool Quiet;
     internal bool VioletAccent;
     internal bool HomePrimary;
+    internal AmbientGlow? AmbientUnderlay;
     internal bool SessionGlass,SessionDanger;
     internal float PressAmount=>pressAmount;
     internal float ClickGlow=>clickGlow;
@@ -321,8 +355,10 @@ internal sealed class ActionButton : Button
             if(parent.BackColor.A==255){background=parent.BackColor;break;}
         }
         if(SettingsNavStyle)background=SettingsNavBackground;
-        g.Clear(background);
+        if(AmbientUnderlay?.PaintUnderlay(g,this)!=true&&(SettingsNavStyle||!Surface.PaintParentInterior(g,this)))
+            g.Clear(background);
         g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         float hover=Enabled?hoverAmount:0;
         bool primary=BackColor==Theme.Accent;
         bool selected=BackColor==(GraphiteStyle?Theme.GraphiteSelected:Theme.Selected);
@@ -330,7 +366,7 @@ internal sealed class ActionButton : Button
         Color muted=GraphiteStyle?Theme.GraphiteMuted:Theme.Muted;
         Color edge=GraphiteStyle?Theme.GraphiteLine:Theme.Line;
         var fillColor=Quiet?background:BackColor;
-        if(!Enabled&&!Quiet&&!StatusPill)fillColor=GraphiteStyle?Theme.GraphitePanel:Theme.Card;
+        if(!Enabled&&!Quiet&&!StatusPill)fillColor=HomePrimary?Color.FromArgb(43,37,77):GraphiteStyle?Theme.GraphitePanel:Theme.Card;
         else if(Enabled){
             var highlight=primary?Color.FromArgb(192,187,255):selected?
                 (GraphiteStyle?Color.FromArgb(59,47,75):Color.FromArgb(85,77,151)):

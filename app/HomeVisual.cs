@@ -225,6 +225,9 @@ internal sealed class AmbientGlow : Control
     internal readonly record struct Cutout(Rectangle Bounds,int Radius);
     Cutout[] protectedBounds=[];
     Size maskSize;
+    Bitmap? frame;
+    double paintedPhase=double.NaN;
+    bool paintedHighContrast;
     HomeEmblem? brandEmblem;
     Label? brandTitle,brandSubtitle;
 
@@ -270,17 +273,43 @@ internal sealed class AmbientGlow : Control
         protectedBounds=next;maskSize=ClientSize;
         using var mask=new Region(ClientRectangle);
         foreach(var cutout in next){
-            if(cutout.Radius<=0){mask.Exclude(cutout.Bounds);continue;}
-            // Match the rounded visual contour, not its rectangular HWND.
-            using var outline=Theme.Round(cutout.Bounds,cutout.Radius);
-            mask.Exclude(outline);
+            // Native window regions are binary. Exclude the whole HWND;
+            // the foreground paints its own antialiased edge over our frame.
+            mask.Exclude(cutout.Bounds);
         }
         var previous=Region;
         Region=mask.Clone();
         previous?.Dispose();
         Invalidate();
     }
+    internal const int FrameIntervalMs=16;
     internal void SetPhase(double value){phase=value;if(Visible&&Width>2&&Height>2)Invalidate();}
+
+    bool EnsureFrame(){
+        if(Width<3||Height<3||IsDisposed)return false;
+        if(frame==null||frame.Size!=ClientSize){
+            frame?.Dispose();
+            frame=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            paintedPhase=double.NaN;
+        }
+        bool contrast=SystemInformation.HighContrast;
+        if(paintedPhase!=phase||paintedHighContrast!=contrast){
+            using var g=Graphics.FromImage(frame);
+            PaintScene(g);
+            paintedPhase=phase;paintedHighContrast=contrast;
+        }
+        return true;
+    }
+    internal bool PaintUnderlay(Graphics g,Control owner){
+        if(!EnsureFrame())return false;
+        var bounds=ArtworkBounds(owner);
+        g.DrawImageUnscaled(frame!,-bounds.X,-bounds.Y);
+        return true;
+    }
+    protected override void Dispose(bool disposing){
+        if(disposing){frame?.Dispose();frame=null;}
+        base.Dispose(disposing);
+    }
     protected override void WndProc(ref Message m){
         // Decorative canvas never intercepts clicks or focus.
         if(m.Msg==0x84){m.Result=(IntPtr)(-1);return;}
@@ -288,12 +317,19 @@ internal sealed class AmbientGlow : Control
     }
     protected override void OnPaintBackground(PaintEventArgs e){}
     protected override void OnPaint(PaintEventArgs e){
-        var g=e.Graphics;g.Clear(SystemInformation.HighContrast?SystemColors.Window:BackColor);
-        if(Width<3||Height<3)return;
-        if(SystemInformation.HighContrast){PaintBrand(g);return;}
+        if(!EnsureFrame())return;
+        e.Graphics.DrawImageUnscaled(frame!,0,0);
+        e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+        e.Graphics.PixelOffsetMode=PixelOffsetMode.HighQuality;
+        PaintBrand(e.Graphics);
+    }
+    void PaintScene(Graphics g){
+        g.Clear(SystemInformation.HighContrast?SystemColors.Window:BackColor);
+        if(SystemInformation.HighContrast)return;
         float w=Width,h=Height;
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var ground=new LinearGradientBrush(ClientRectangle,Color.FromArgb(15,17,36),Color.FromArgb(17,15,34),35f);
+        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+        using var ground=new LinearGradientBrush(ClientRectangle,Color.FromArgb(12,15,32),Color.FromArgb(19,14,39),35f);
         g.FillRectangle(ground,ClientRectangle);
         void Halo(float x,float y,float rx,float ry,Color color){
             using var path=new GraphicsPath();
@@ -302,25 +338,23 @@ internal sealed class AmbientGlow : Control
                 CenterColor=color,SurroundColors=[Color.FromArgb(0,BackColor)]};
             g.FillPath(glow,path);
         }
-        Halo(w*(.22f+.16f*(float)Math.Sin(phase)),h*(.25f+.14f*(float)Math.Cos(phase)),w*.53f,h*.8f,Color.FromArgb(92,115,41,227));
-        Halo(w*(.78f+.13f*(float)Math.Cos(phase)),h*(.70f+.14f*(float)Math.Sin(phase)),w*.58f,h*.72f,Color.FromArgb(78,39,81,238));
+        Halo(w*(.22f+.16f*(float)Math.Sin(phase)),h*(.25f+.14f*(float)Math.Cos(phase)),w*.53f,h*.8f,Color.FromArgb(100,122,50,239));
+        Halo(w*(.78f+.13f*(float)Math.Cos(phase)),h*(.70f+.14f*(float)Math.Sin(phase)),w*.58f,h*.72f,Color.FromArgb(94,42,88,245));
+        Halo(w*(.48f+.19f*(float)Math.Sin(phase*.5)),h*.9f,w*.35f,h*.48f,Color.FromArgb(37,194,61,239));
         void Ribbon(float offset,float alpha){
             using var wave=new GraphicsPath();
             float shift=h*.16f*(float)Math.Sin(phase+offset);
             wave.AddBezier(-12,h*(.78f+offset),w*.27f,h*(1.02f+offset)+shift,w*.68f,h*(-.28f+offset)+shift,w+12,h*(.22f+offset));
-            for(int i=30;i>=4;i-=5){
-                using var bloom=new Pen(Color.FromArgb((int)(7*alpha),129,68,248),i);
+            for(int i=56;i>=4;i-=5){
+                using var bloom=new Pen(Color.FromArgb((int)((i>24?3:7)*alpha),129,68,248),i);
                 g.DrawPath(bloom,wave);
             }
             using var fade=new LinearGradientBrush(ClientRectangle,Color.FromArgb(0,BackColor),Color.FromArgb(0,BackColor),0f);
             fade.InterpolationColors=new ColorBlend{
                 Colors=[Color.FromArgb(0,BackColor),Color.FromArgb((int)(190*alpha),168,90,255),Color.FromArgb((int)(155*alpha),81,125,255),Color.FromArgb(0,BackColor)],
                 Positions=[0f,.27f,.75f,1f]};
-            using var line=new Pen(fade,1.7f);g.DrawPath(line,wave);
+            using var line=new Pen(fade,1.45f);g.DrawPath(line,wave);
         }
-        Ribbon(-.16f,1f);Ribbon(.35f,.48f);
-        // Keep semantic controls in the layout for accessibility and scaling,
-        // but composite the logo and text here without their opaque rectangles.
-        PaintBrand(g);
+        Ribbon(-.16f,1f);Ribbon(.35f,.65f);
     }
 }

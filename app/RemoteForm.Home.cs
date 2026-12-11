@@ -12,20 +12,16 @@ internal sealed partial class RemoteForm
         AmbientGlow.Cutout InCanvas(Control control){
             var bounds=control.ClientRectangle;
             for(Control? p=control;p!=null&&p!=homeCanvas;p=p.Parent)bounds.Offset(p.Left,p.Top);
-            int radius=0;
-            if(control is Surface surface){
-                radius=surface.BackColor==Theme.Field?7:surface.CornerRadius;
-                bounds.Width=Math.Max(1,bounds.Width-1);bounds.Height=Math.Max(1,bounds.Height-1);
-            }else if(control is ActionButton){
-                radius=10;bounds.Inflate(-1,-1);
-            }else if(ReferenceEquals(control,updates))radius=LogicalToDeviceUnits(12);
-            return new AmbientGlow.Cutout(bounds,radius);
+            return new AmbientGlow.Cutout(bounds,0);
         }
         homeAmbient.SetProtectedBounds(ambientForeground.Where(c=>c.Visible).Select(InCanvas));
     }
     void ProtectFromAmbient(params Control[] controls){
         foreach(var control in controls){
             ambientForeground.Add(control);
+            if(control is Surface surface)surface.AmbientUnderlay=homeAmbient;
+            else if(control is ActionButton button)button.AmbientUnderlay=homeAmbient;
+            else if(control is BufferedLayoutPanel layout)layout.AmbientUnderlay=homeAmbient;
             control.LocationChanged+=(_,_)=>FitAmbientMask();
             control.SizeChanged+=(_,_)=>FitAmbientMask();
             control.VisibleChanged+=(_,_)=>FitAmbientMask();
@@ -176,7 +172,7 @@ internal sealed partial class RemoteForm
             }
         }finally{scalingHome=false;FitAmbientMask();}
     }
-    readonly System.Windows.Forms.Timer homeMotion=new(){Interval=40};
+    readonly System.Windows.Forms.Timer homeMotion=new(){Interval=AmbientGlow.FrameIntervalMs};
     readonly System.Diagnostics.Stopwatch homeMotionClock=new();
     internal static bool HomeMotionAllowed(bool visible,bool minimized,bool active,bool sessionActive,bool highContrast,bool animationsEnabled)=>
         visible&&!minimized&&active&&!sessionActive&&!highContrast&&animationsEnabled;
@@ -188,10 +184,24 @@ internal sealed partial class RemoteForm
         else if(!run&&homeMotion.Enabled){homeMotion.Stop();homeMotionClock.Stop();}
     }
     void AnimateHome(){
-        double phase=homeMotionClock.Elapsed.TotalSeconds*2*Math.PI/10;
+        double phase=homeMotionClock.Elapsed.TotalSeconds*2*Math.PI/12;
         homeAmbient.SetPhase(phase);
-        // Keep the cards static: repainting a container with native text
-        // boxes and transparent labels can flash even when it is buffered.
+        // Only the perimeter needs a fresh copy of the background. Native
+        // input fields and text children are not invalidated on every tick.
+        foreach(var foreground in ambientForeground){
+            if(!foreground.Visible||foreground.Width<4||foreground.Height<4)continue;
+            if(foreground is ActionButton){foreground.Invalidate();continue;}
+            int radius=foreground is Surface card?card.CornerRadius:LogicalToDeviceUnits(14);
+            int w=foreground.Width,h=foreground.Height,r=Math.Min(radius+3,Math.Min(w,h)/2);
+            foreground.Invalidate(new Rectangle(0,0,r,r),false);
+            foreground.Invalidate(new Rectangle(w-r,0,r,r),false);
+            foreground.Invalidate(new Rectangle(0,h-r,r,r),false);
+            foreground.Invalidate(new Rectangle(w-r,h-r,r,r),false);
+            foreground.Invalidate(new Rectangle(r,0,w-2*r,3),false);
+            foreground.Invalidate(new Rectangle(r,h-3,w-2*r,3),false);
+            foreground.Invalidate(new Rectangle(0,r,3,h-2*r),false);
+            foreground.Invalidate(new Rectangle(w-3,r,3,h-2*r),false);
+        }
         join.HomeLight=(1+Math.Sin(phase-.8))/2;join.Invalidate();
     }
     readonly Label connectingTitle=new(){
@@ -419,7 +429,7 @@ internal sealed partial class RemoteForm
         var connect=new Surface(1){
             Name="ConnectionForm",RowCount=6,Padding=new Padding(17,13,17,13),
             BackColor=Color.FromArgb(30,26,58),GradientEnd=Color.FromArgb(19,24,45),
-            BorderTint=Color.FromArgb(106,82,170),CornerRadius=18,NeonEdge=true
+            BorderTint=Color.FromArgb(106,82,170),CornerRadius=22,NeonEdge=true
         };
         for(int i=0;i<connect.RowCount;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.Controls.Add(CreateCardHeading("ConnectionHeading","Σύνδεση σε άλλο PC",HomeSymbol.Connect),0,0);
@@ -446,7 +456,7 @@ internal sealed partial class RemoteForm
         var local=new Surface(1){
             Name="DevicePanel",RowCount=6,Padding=new Padding(17,13,17,13),
             BackColor=Color.FromArgb(29,31,60),GradientEnd=Color.FromArgb(17,23,43),
-            BorderTint=Color.FromArgb(85,101,176),CornerRadius=18,NeonEdge=true
+            BorderTint=Color.FromArgb(85,101,176),CornerRadius=22,NeonEdge=true
         };
         for(int i=0;i<local.RowCount;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         local.Controls.Add(CreateCardHeading("DeviceHeading","Ο υπολογιστής μου",HomeSymbol.Laptop),0,0);
@@ -475,7 +485,7 @@ internal sealed partial class RemoteForm
         local.Controls.Add(hint,0,3);
 
         var actions=new FlowLayoutPanel{
-            Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty
+            Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty,BackColor=Color.Transparent
         };
         stop.BackColor=Theme.Danger;
         actions.Controls.AddRange(new Control[]{stop,resume,retry});

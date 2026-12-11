@@ -1401,6 +1401,7 @@ Check(RemoteForm.HomeMotionAllowed(true,false,true,false,false,true)&&
     !RemoteForm.HomeMotionAllowed(true,false,true,false,true,true)&&
     !RemoteForm.HomeMotionAllowed(true,false,true,false,false,false),
     "home motion pauses when minimized, unfocused, streaming or system animations are disabled");
+Check(AmbientGlow.FrameIntervalMs==16,"home animation targets a 60 Hz frame cadence");
 Check(RemoteForm.HomeLayoutScale(650,478)==1&&RemoteForm.HomeLayoutScale(1000,510)==1&&
     RemoteForm.HomeLayoutScale(1500,840)==1.5&&RemoteForm.HomeLayoutScale(3840,2160)==1.8&&
     RemoteForm.HomeLayoutScale(1920,478)==1,"home scales by both axes with bounded enlargement");
@@ -1471,7 +1472,12 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     }
     foreach(var foreground in new Control[]{devicePanel,connectionForm,homeSettings,controls.OfType<ActionButton>().Single(b=>b.Name=="HomeHistory")}){
         var corner=ambient.PointToClient(foreground.PointToScreen(new Point(1,1)));
-        Check(ambient.Region!.IsVisible(corner),"animated background extends into rounded foreground corners");
+        Check(!ambient.Region!.IsVisible(corner)&&
+            (foreground is Surface {AmbientUnderlay: not null}||foreground is ActionButton {AmbientUnderlay: not null}),
+            "foreground owns its antialiased corners and composites the shared background instead of binary clipping");
+        using var cornerFrame=new Bitmap(foreground.Width,foreground.Height);
+        using var cornerGraphics=Graphics.FromImage(cornerFrame);
+        Check(ambient.PaintUnderlay(cornerGraphics,foreground),"foreground can paint the full-resolution shared animation frame");
     }
     var logoText=controls.OfType<Label>().Single(b=>b.Name=="AppWordmark");
     var brandCenter=ambient.PointToClient(logoText.PointToScreen(new Point(logoText.Width/2,logoText.Height/2)));

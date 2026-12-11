@@ -10,7 +10,7 @@ internal sealed partial class RemoteForm : Form
     const string UpdateLabel="↻  Έλεγχος νέων εκδόσεων";
     readonly ActionButton update=new(){Name="HomeUpdateCheck",Text=UpdateLabel,AutoSize=true,Quiet=false,
         BackColor=Color.FromArgb(23,26,39),ForeColor=Theme.Text,Padding=new Padding(14,5,14,5)};
-    readonly TableLayoutPanel updates=new(){
+    readonly BufferedLayoutPanel updates=new(){
         Name="UpdateFooter",Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty,Padding=new Padding(18,0,18,12),
         ColumnCount=3,RowCount=3
     };
