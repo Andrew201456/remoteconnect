@@ -263,14 +263,13 @@ internal sealed partial class RemoteForm
             cancel.Token.ThrowIfCancellationRequested();
             if(release==null){
                 result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
-            }else if(!closeAfterCancel && MessageBox.Show(this,Updater.ConfirmationText(release.Version),
-                $"{Program.AppName} — Ενημέρωση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button2)==DialogResult.Yes){
+            }else if(!closeAfterCancel){
+                // The explicit manual update action authorizes downloading and
+                // installing the newer verified release without another prompt.
                 cancel.Token.ThrowIfCancellationRequested();
                 restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token,
                     paused?UpdateStartup.Paused:UpdateStartup.Show);
-            }else if(!closeAfterCancel){
-                result=$"Διαθέσιμη νέα έκδοση v{release.Version.ToString(3)}.";
+                if(!restart)result="Η ενημέρωση δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
             }
         }catch(Exception ex){
             StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);

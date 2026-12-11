@@ -58,8 +58,6 @@ internal static class Updater
         return Process.Start(info)??throw new IOException("Αποτυχία εκκίνησης.");
     }
 
-    internal static string ConfirmationText(Version version)=>
-        $"Υπάρχει μια νέα διαθέσιμη ενημέρωση (v{version.ToString(3)}).\n\nΘέλεις να την εγκαταστήσεις;";
     internal static string DownloadText(Version version,long percent=0)=>
         $"Λήψη νέας έκδοσης v{version.ToString(3)} · {percent}%";
 

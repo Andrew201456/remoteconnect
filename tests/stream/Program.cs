@@ -1124,7 +1124,6 @@ try{
     var release=Updater.Parse(json,new Version(1,0,24,0))!;
     Check(release.Version==new Version(1,0,25,0),"new release");
     Check(Updater.DownloadText(release.Version,42)=="Λήψη νέας έκδοσης v1.0.25 · 42%","update shows version and progress");
-    Check(Updater.ConfirmationText(release.Version).Contains("v1.0.25")&&Updater.ConfirmationText(release.Version).Contains("Θέλεις"),"manual update confirmation");
     var renamed=Updater.Parse(Manifest("RemoteConnect.exe","FlameSupport.exe"),new Version(1,0,24,0))!;
     Check(renamed.Url.AbsolutePath.EndsWith("/FlameSupport.exe"),"renamed update asset");
     var preferred=Updater.Parse(Manifest("RemoteConnect.exe","FlameSupport.exe","FlameDesk.exe"),new Version(1,0,24,0))!;
