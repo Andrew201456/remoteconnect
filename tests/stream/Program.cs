@@ -1230,10 +1230,13 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         hoverButton.Enabled=false;
         hoverButton.Enabled=true;
         enter.Invoke(hoverButton,[EventArgs.Empty]);
-        Check(hoverButton.HoverAmount==0,"hover starts at the resting color");
+        bool animations=RemotePointer.ClientAnimationsEnabled()!=false;
+        Check(hoverButton.HoverAmount==(animations?0f:1f),
+            "hover starts at resting color or immediately applies the highlight when system motion is disabled");
         WaitForHover(hoverButton,1);
         leave.Invoke(hoverButton,[EventArgs.Empty]);
-        Check(hoverButton.HoverAmount==1,"hover exit starts at its current color");
+        Check(hoverButton.HoverAmount==(animations?1f:0f),
+            "hover exit animates from the current color or restores it immediately with reduced motion");
         WaitForHover(hoverButton,0);
     }
 
@@ -1407,9 +1410,15 @@ Check(RemoteForm.HomeLayoutScale(650,478)==1&&RemoteForm.HomeLayoutScale(1000,51
     var scaledTitle=Children(form).OfType<Label>().Single(b=>b.Name=="AppWordmark");
     form.ClientSize=new Size(916,478);form.PerformLayout();
     int baseHeight=scaledButton.Height;float baseFont=scaledTitle.Font.Size;
+    var fixedActions=Children(form).OfType<ActionButton>().Where(b=>b.Name is
+        "HomeSettings" or "HomeHistory" or "HomeUpdateCheck" or "ExitApplication").ToArray();
+    Check(fixedActions.Length==4,"all four home utility actions are present");
+    var fixedSizes=fixedActions.Select(b=>(b.Size,b.Font.Size,b.Padding)).ToArray();
     form.ClientSize=new Size(1500,840);form.PerformLayout();Application.DoEvents();
     double factor=RemoteForm.HomeLayoutScale((int)(form.ClientSize.Width*96d/Math.Max(96,form.DeviceDpi)),
         (int)(form.ClientSize.Height*96d/Math.Max(96,form.DeviceDpi)));
+    Check(fixedActions.Select(b=>(b.Size,b.Font.Size,b.Padding)).SequenceEqual(fixedSizes),
+        "header and footer actions do not enlarge with the window");
     var scaledWorkspace=Children(form).OfType<TableLayoutPanel>().Single(b=>b.Name=="HomeWorkspace");
     Check(factor==1||(scaledButton.Height>baseHeight&&scaledTitle.Font.Size>baseFont&&
         scaledWorkspace.RowStyles[0].Height==50&&scaledWorkspace.RowStyles[2].Height==50),

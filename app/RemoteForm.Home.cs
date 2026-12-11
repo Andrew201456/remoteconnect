@@ -74,6 +74,9 @@ internal sealed partial class RemoteForm
     void CaptureHomeScale(){
         if(homeRoot==null||homeScaleItems.Count!=0)return;
         void Capture(Control control){
+            // The footer and header utility actions are fixed-size chrome,
+            // not part of the responsive content cards.
+            if(ReferenceEquals(control,updates)||ReferenceEquals(control,settings)||ReferenceEquals(control,historyButton))return;
             homeScaleItems.Add(new HomeScaleItem(control,control.Font,control.Padding,control.Margin,
                 control.Size,control.MinimumSize,control.MaximumSize,control is Surface card?card.CornerRadius:0));
             foreach(Control child in control.Controls)Capture(child);
@@ -185,6 +188,17 @@ internal sealed partial class RemoteForm
         strip.Margin=ScaleHomePadding(new Padding(0,13,0,homeConnecting?8:0),homeScale);
     }
 
+    void FixUtilityButton(ActionButton button,int width,int height){
+        button.AutoSize=false;
+        button.Font=new Font("Segoe UI",10);
+        button.MinimumSize=Size.Empty;
+        button.MaximumSize=Size.Empty;
+        var size=new Size(LogicalToDeviceUnits(width),LogicalToDeviceUnits(height));
+        button.MinimumSize=size;
+        button.MaximumSize=size;
+        button.Size=size;
+    }
+
     Control BuildHomeView()
     {
         var root=new TableLayoutPanel{
@@ -220,6 +234,8 @@ internal sealed partial class RemoteForm
         var footerRule=new Panel{Dock=DockStyle.Fill,BackColor=Color.FromArgb(91,74,158),Margin=Padding.Empty};
         updates.Controls.Add(footerRule,0,0);
         updates.SetColumnSpan(footerRule,3);
+        FixUtilityButton(update,216,38);
+        FixUtilityButton(exitButton,82,36);
         update.Anchor=AnchorStyles.Left;
         update.Margin=new Padding(0,10,12,4);
         updates.Controls.Add(update,0,1);
@@ -266,11 +282,11 @@ internal sealed partial class RemoteForm
         settings.Quiet=false;
         settings.BackColor=Color.FromArgb(31,35,59);
         settings.LeadingSymbol=MenuSymbol.Settings;
-        settings.MinimumSize=new Size(128,38);
+        FixUtilityButton(settings,128,38);
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         historyButton.Anchor=AnchorStyles.Right;
         historyButton.BackColor=Color.FromArgb(31,35,59);
-        historyButton.MinimumSize=new Size(96,38);
+        FixUtilityButton(historyButton,106,38);
         historyButton.Margin=new Padding(0,0,8,0);
         Theme.StyleMenu(historyMenu);
         historyButton.Click+=(_,_)=>ShowPeerHistory();
