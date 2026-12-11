@@ -1434,8 +1434,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         "outgoing connection shows a spaced loading bar instead of technical handshake messages");
     form.SetConnectionProgress(false);
     connectionStatus.Text="Το άλλο PC δεν είναι διαθέσιμο.";
-    Check(connectionStatus.Visible&&!connectionLoading.Visible&&!connectingTitle.Visible,
-        "the progress indicator is removed and connection errors stay visible");
+    Check(connectionStatus.Visible&&!connectionLoading.Visible&&!connectingTitle.Visible&&
+        statusStrip.Margin.Bottom==0&&statusStrip.Padding.Vertical==16,
+        "connection errors restore the compact idle layout after hiding the progress indicator");
     Check(connect.Width>150,"full width connect button");
     Check(connect.Top-connectionForm.Controls.OfType<Surface>().Max(c=>c.Bottom)<30,
         "connection action follows the password field closely");

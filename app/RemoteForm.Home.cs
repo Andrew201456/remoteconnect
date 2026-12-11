@@ -15,9 +15,19 @@ internal sealed partial class RemoteForm
 
     internal void SetConnectionProgress(bool connecting)
     {
-        status.Visible=!connecting;
-        connectingTitle.Visible=connecting;
-        connectingProgress.Visible=connecting;
+        var strip=status.Parent;
+        strip?.SuspendLayout();
+        try{
+            status.Visible=!connecting;
+            connectingTitle.Visible=connecting;
+            connectingProgress.Visible=connecting;
+            // Keep the compact idle/update layout unchanged. Extra breathing
+            // room is needed only while the animated connection bar is shown.
+            if(strip!=null){
+                strip.Padding=connecting?new Padding(13,11,13,11):new Padding(13,8,13,8);
+                strip.Margin=new Padding(0,13,0,connecting?8:0);
+            }
+        }finally{strip?.ResumeLayout(true);}
     }
 
     Control BuildHomeView()
@@ -189,7 +199,7 @@ internal sealed partial class RemoteForm
     Surface CreateHomeStatus()
     {
         var strip=new Surface(1){
-            Name="HomeStatus",RowCount=3,Padding=new Padding(13,11,13,11),Margin=new Padding(0,13,0,8),
+            Name="HomeStatus",RowCount=3,Padding=new Padding(13,8,13,8),Margin=new Padding(0,13,0,0),
             BackColor=Color.FromArgb(22,30,43),BorderTint=Color.FromArgb(46,59,77),CornerRadius=9
         };
         status.ForeColor=Theme.Muted;
@@ -273,10 +283,9 @@ internal sealed partial class RemoteForm
         local.Controls.Add(hint,0,3);
 
         var actions=new FlowLayoutPanel{
-            Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=new Padding(0,4,0,0)
+            Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty
         };
         stop.BackColor=Theme.Danger;
-        foreach(var action in new[]{stop,resume,retry})action.Margin=new Padding(0,0,8,4);
         actions.Controls.AddRange(new Control[]{stop,resume,retry});
         local.Controls.Add(CreateHomeStatus(),0,4);
         local.Controls.Add(actions,0,5);
