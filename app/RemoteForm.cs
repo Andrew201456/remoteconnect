@@ -148,10 +148,13 @@ internal sealed partial class RemoteForm : Form
         Controls.Add(homeRoot);
         Controls.Add(sessionRoot);
         ResumeLayout(true);
+        CaptureHomeScale();
+        FitHomeScale();
         homeMotion.Tick+=(_,_)=>AnimateHome();
-        Activated+=(_,_)=>RefreshHomeMotion();
+        Activated+=(_,_)=>{FitHomeScale();RefreshHomeMotion();};
+        DpiChanged+=(_,_)=>FitHomeScale();
         Deactivate+=(_,_)=>{homeMotion.Stop();homeMotionClock.Stop();};
-        Disposed+=(_,_)=>homeMotion.Dispose();
+        Disposed+=(_,_)=>{homeMotion.Dispose();ReleaseHomeScale();};
         Resize += (_,_) => {
             bool minimized=WindowState==FormWindowState.Minimized;
             presentationSuspended=minimized||!Visible;

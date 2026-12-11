@@ -467,6 +467,7 @@ internal sealed partial class RemoteForm
         bool remote=CanControl||IsReconnectingAfterUpdate;
         homeRoot.Visible=!remote;
         sessionRoot.Visible=remote;
+        if(!remote)FitHomeScale();
         if(sessionRoot is TableLayoutPanel layout){
             layout.SuspendLayout();
             ConfigureFullscreenToolbar(layout,remote);

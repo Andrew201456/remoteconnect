@@ -4,6 +4,85 @@ internal sealed partial class RemoteForm
     static readonly Color HomePanel=Color.FromArgb(22,24,37);
     HomeHeroPanel? homeHero;
     Surface? homeDeviceCard,homeConnectCard;
+    TableLayoutPanel? homeContent,homeWorkspace;
+    double homeScale=1;
+    bool homeConnecting,scalingHome;
+    readonly List<HomeScaleItem> homeScaleItems=[];
+    sealed record HomeScaleItem(Control Control,Font Font,Padding Padding,Padding Margin,
+        Size Size,Size Minimum,Size Maximum,int Radius){
+        internal Font? ScaledFont;
+    }
+    internal static double HomeLayoutScale(int width,int height)=>
+        Math.Clamp(Math.Floor(Math.Min(width/1000d,height/560d)*20)/20,1,1.8);
+    static int ScaleHomeValue(int value,double scale)=>(int)Math.Round(value*scale);
+    static Size ScaleHomeSize(Size value,double scale)=>new(ScaleHomeValue(value.Width,scale),ScaleHomeValue(value.Height,scale));
+    static Padding ScaleHomePadding(Padding value,double scale)=>new(ScaleHomeValue(value.Left,scale),
+        ScaleHomeValue(value.Top,scale),ScaleHomeValue(value.Right,scale),ScaleHomeValue(value.Bottom,scale));
+    void CaptureHomeScale(){
+        if(homeRoot==null||homeScaleItems.Count!=0)return;
+        void Capture(Control control){
+            homeScaleItems.Add(new HomeScaleItem(control,control.Font,control.Padding,control.Margin,
+                control.Size,control.MinimumSize,control.MaximumSize,control is Surface card?card.CornerRadius:0));
+            foreach(Control child in control.Controls)Capture(child);
+        }
+        Capture(homeRoot);
+    }
+    void ReleaseHomeScale(){
+        foreach(var item in homeScaleItems)item.ScaledFont?.Dispose();
+        homeScaleItems.Clear();
+    }
+    void FitHomeScale(){
+        if(homeContent==null||homeWorkspace==null||homeRoot==null||homeScaleItems.Count==0||
+            scalingHome||closing||IsDisposed||CanControl||IsReconnectingAfterUpdate||WindowState==FormWindowState.Minimized)return;
+        double scale=HomeLayoutScale((int)(ClientSize.Width*96d/Math.Max(96,DeviceDpi)),
+            (int)(ClientSize.Height*96d/Math.Max(96,DeviceDpi)));
+        scalingHome=true;
+        try{
+            if(scale!=homeScale){
+                homeScale=scale;
+                foreach(var item in homeScaleItems)item.Control.SuspendLayout();
+                try{
+                    foreach(var item in homeScaleItems){
+                        var control=item.Control;
+                        if(control is Label or TextBox or ActionButton){
+                            Font? next=scale==1?null:new Font(item.Font.FontFamily,(float)(item.Font.Size*scale),item.Font.Style,item.Font.Unit);
+                            control.Font=next??item.Font;
+                            item.ScaledFont?.Dispose();item.ScaledFont=next;
+                        }
+                        control.Padding=ScaleHomePadding(item.Padding,scale);
+                        control.Margin=ScaleHomePadding(item.Margin,scale);
+                        // Reset maximum first so increasing and decreasing fixed heights
+                        // cannot be clamped by the previous scale.
+                        control.MaximumSize=Size.Empty;
+                        control.MinimumSize=ScaleHomeSize(item.Minimum,scale);
+                        control.MaximumSize=ScaleHomeSize(item.Maximum,scale);
+                        if(control is HomeEmblem||ReferenceEquals(control,copy))control.Size=ScaleHomeSize(item.Size,scale);
+                        if(ReferenceEquals(control,join)||ReferenceEquals(control,connectingProgress))
+                            control.Height=ScaleHomeValue(item.Size.Height,scale);
+                        if(control is Surface card)card.CornerRadius=ScaleHomeValue(item.Radius,scale);
+                    }
+                    ApplyHomeStatusSpacing();
+                    homeWorkspace.RowStyles[0].Height=scale>1?50:0;
+                    homeWorkspace.RowStyles[2].Height=scale>1?50:100;
+                }finally{
+                    for(int i=homeScaleItems.Count-1;i>=0;i--)homeScaleItems[i].Control.ResumeLayout(false);
+                }
+            }
+            // On ultrawide monitors, limit the two-card group rather than
+            // stretching a single-line text field across half the display.
+            int horizontal=Math.Max(ScaleHomeValue(HomeInsets.Left,scale),
+                (ClientSize.Width-ScaleHomeValue(1060,scale))/2);
+            var inset=new Padding(horizontal,ScaleHomeValue(HomeInsets.Top,scale),horizontal,ScaleHomeValue(HomeInsets.Bottom,scale));
+            if(homeContent.Padding!=inset)homeContent.Padding=inset;
+            homeRoot.PerformLayout();
+            homeContent.PerformLayout();
+            homeWorkspace.PerformLayout();
+            if(status.Parent is { } strip){
+                var limit=new Size(Math.Max(24,strip.DisplayRectangle.Width),status.Font.Height*3);
+                if(status.MaximumSize!=limit)status.MaximumSize=limit;
+            }
+        }finally{scalingHome=false;}
+    }
     readonly System.Windows.Forms.Timer homeMotion=new(){Interval=40};
     readonly System.Diagnostics.Stopwatch homeMotionClock=new();
     internal static bool HomeMotionAllowed(bool visible,bool minimized,bool active,bool sessionActive,bool highContrast,bool animationsEnabled)=>
@@ -41,13 +120,15 @@ internal sealed partial class RemoteForm
             status.Visible=!connecting;
             connectingTitle.Visible=connecting;
             connectingProgress.Visible=connecting;
-            // Keep the compact idle/update layout unchanged. Extra breathing
-            // room is needed only while the animated connection bar is shown.
-            if(strip!=null){
-                strip.Padding=connecting?new Padding(13,11,13,11):new Padding(13,8,13,8);
-                strip.Margin=new Padding(0,13,0,connecting?8:0);
-            }
+            homeConnecting=connecting;
+            ApplyHomeStatusSpacing();
         }finally{strip?.ResumeLayout(true);}
+    }
+
+    void ApplyHomeStatusSpacing(){
+        if(status.Parent is not { } strip)return;
+        strip.Padding=ScaleHomePadding(homeConnecting?new Padding(13,11,13,11):new Padding(13,8,13,8),homeScale);
+        strip.Margin=ScaleHomePadding(new Padding(0,13,0,homeConnecting?8:0),homeScale);
     }
 
     Control BuildHomeView()
@@ -65,6 +146,7 @@ internal sealed partial class RemoteForm
             Name="MainContent",Dock=DockStyle.Fill,Padding=HomeInsets,Margin=Padding.Empty,
             ColumnCount=1,RowCount=1,BackColor=HomeBackground
         };
+        homeContent=content;
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         content.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         content.Controls.Add(CreateHomeWorkspace(),0,0);
@@ -137,11 +219,13 @@ internal sealed partial class RemoteForm
     TableLayoutPanel CreateHomeWorkspace()
     {
         var workspace=new TableLayoutPanel{
-            Name="HomeWorkspace",Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Margin=Padding.Empty,
+            Name="HomeWorkspace",Dock=DockStyle.Fill,ColumnCount=2,RowCount=3,Margin=Padding.Empty,
             BackColor=HomeBackground
         };
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        homeWorkspace=workspace;
+        workspace.RowStyles.Add(new RowStyle(SizeType.Percent,0));
         workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         workspace.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         var connection=CreateConnectionPanel();
@@ -156,8 +240,8 @@ internal sealed partial class RemoteForm
             field.Padding=new Padding(12,8,12,8);
             field.BorderTint=Color.FromArgb(87,79,141);
         }
-        workspace.Controls.Add(device,0,0);
-        workspace.Controls.Add(connection,1,0);
+        workspace.Controls.Add(device,0,1);
+        workspace.Controls.Add(connection,1,1);
         connection.TabIndex=0;
         device.TabIndex=1;
         return workspace;

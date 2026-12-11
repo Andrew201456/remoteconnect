@@ -1395,6 +1395,27 @@ Check(RemoteForm.HomeMotionAllowed(true,false,true,false,false,true)&&
     !RemoteForm.HomeMotionAllowed(true,false,true,false,true,true)&&
     !RemoteForm.HomeMotionAllowed(true,false,true,false,false,false),
     "home motion pauses when minimized, unfocused, streaming or system animations are disabled");
+Check(RemoteForm.HomeLayoutScale(650,478)==1&&RemoteForm.HomeLayoutScale(1000,510)==1&&
+    RemoteForm.HomeLayoutScale(1500,840)==1.5&&RemoteForm.HomeLayoutScale(3840,2160)==1.8&&
+    RemoteForm.HomeLayoutScale(1920,478)==1,"home scales by both axes with bounded enlargement");
+{
+    var original=form.ClientSize;
+    var scaledButton=Children(form).OfType<ActionButton>().Single(b=>b.Text=="Σύνδεση");
+    var scaledTitle=Children(form).OfType<Label>().Single(b=>b.Name=="AppWordmark");
+    form.ClientSize=new Size(916,478);form.PerformLayout();
+    int baseHeight=scaledButton.Height;float baseFont=scaledTitle.Font.Size;
+    form.ClientSize=new Size(1500,840);form.PerformLayout();Application.DoEvents();
+    double factor=RemoteForm.HomeLayoutScale((int)(form.ClientSize.Width*96d/Math.Max(96,form.DeviceDpi)),
+        (int)(form.ClientSize.Height*96d/Math.Max(96,form.DeviceDpi)));
+    var scaledWorkspace=Children(form).OfType<TableLayoutPanel>().Single(b=>b.Name=="HomeWorkspace");
+    Check(factor==1||(scaledButton.Height>baseHeight&&scaledTitle.Font.Size>baseFont&&
+        scaledWorkspace.RowStyles[0].Height==50&&scaledWorkspace.RowStyles[2].Height==50),
+        "larger windows scale text and actions and center the cards");
+    form.ClientSize=new Size(916,478);form.PerformLayout();
+    Check(scaledButton.Height==baseHeight&&scaledTitle.Font.Size==baseFont,
+        "shrinking restores original control sizes without accumulated scaling");
+    form.ClientSize=original;
+}
 const int compactWidth=650,homeHeight=478,wideWidth=916;
 foreach(int width in new[]{wideWidth,compactWidth,780}){
     form.ClientSize=new Size(width,homeHeight);
