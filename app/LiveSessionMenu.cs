@@ -10,10 +10,10 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly Dictionary<int,ActionButton> profileButtons=[];
     // Static row heights plus the outer padding; monitor and volume rows are dynamic.
     const int BaseHeight=340,DisplayActionsWidth=170;
-    static readonly Color PanelBackground=Color.FromArgb(19,22,32),OptionBackground=Color.FromArgb(27,32,46);
+    static readonly Color PanelBackground=Theme.GraphitePanel,OptionBackground=Theme.GraphiteButton;
     readonly RowStyle volumeRow=new(SizeType.Absolute,0);
     readonly TableLayoutPanel volumeControls;
-    readonly MonitorPicker monitorPicker=new(inline:false){Name="SettingsMonitors",Dock=DockStyle.Fill};
+    readonly MonitorPicker monitorPicker=new(inline:false,graphite:true){Name="SettingsMonitors",Dock=DockStyle.Fill};
     readonly RowStyle monitorRow=new(SizeType.Absolute,36);
     readonly ActionButton viewButton=Button("Προσαρμογή"),fullscreenButton=Button("Πλήρης οθόνη"),
         audioButton=Button("Ήχος · Κλειστός"),copyMetrics=Button("Αντιγραφή μετρήσεων"),volumeDown=Button("−"),volumeUp=Button("+");
@@ -40,7 +40,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     internal LiveSessionMenu(Action<LiveStreamOptions> optionChanged,Action<int> volumeChanged)
     {
         this.optionChanged=optionChanged;this.volumeChanged=volumeChanged;
-        Theme.StyleMenu(this);
+        Theme.StyleMenu(this,graphite:true);
         ShowCheckMargin=false;ShowImageMargin=false;Padding=Padding.Empty;BackColor=PanelBackground;
         DropShadowEnabled=true;
         panel=new BufferedLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(424,BaseHeight+36),BackColor=PanelBackground,
@@ -49,7 +49,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             if(panel.Width<3||panel.Height<3)return;
             e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using var outline=Theme.Round(new Rectangle(0,0,panel.Width-1,panel.Height-1),panel.LogicalToDeviceUnits(15));
-            using var pen=new Pen(Color.FromArgb(65,69,87));
+            using var pen=new Pen(Theme.GraphiteLine);
             e.Graphics.DrawPath(pen,outline);
         };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -64,10 +64,10 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));
         var heading=Theme.Caption("Ρυθμίσεις σύνδεσης",13,true);
         heading.Anchor=AnchorStyles.Left;heading.Margin=Padding.Empty;
-        heading.ForeColor=Theme.Text;
+        heading.ForeColor=Theme.GraphiteText;
         header.Controls.Add(heading,0,0);
         peerIdLabel.Anchor=AnchorStyles.Right;peerIdLabel.Margin=new Padding(3,0,3,0);
-        peerIdLabel.ForeColor=Theme.Muted;
+        peerIdLabel.ForeColor=Theme.GraphiteMuted;
         header.Controls.Add(peerIdLabel,1,0);
         copyId.Name="SessionCopyPeerId";copyId.Glyph=ButtonGlyph.Copy;copyId.Quiet=true;
         copyId.MinimumSize=Size.Empty;copyId.AccessibleName="Αντιγραφή ID υπολογιστή";
@@ -101,7 +101,8 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         }
         panel.Controls.Add(profiles,0,3);
         profileHint.AutoSize=false;profileHint.Dock=DockStyle.Fill;profileHint.Margin=new Padding(4,2,0,0);
-        profileHint.BackColor=Color.FromArgb(24,28,40);
+        profileHint.BackColor=Color.FromArgb(31,32,36);
+        profileHint.ForeColor=Theme.GraphiteMuted;
         profileHint.TextAlign=ContentAlignment.MiddleLeft;
         panel.Controls.Add(profileHint,0,4);
         panel.Controls.Add(Divider(),0,5);
@@ -145,7 +146,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             if(!enable())MessageBox.Show("Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.",Program.AppName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
             else if(filePermission.Enabled)ConfigureFileClipboard(true,false,liveFileSetup,enable);
         };
-        copyMetrics.Quiet=true;copyMetrics.ForeColor=Theme.Accent;
+        copyMetrics.Quiet=true;copyMetrics.ForeColor=Theme.GraphiteMuted;
         monitorPicker.Picked+=index=>{Close();monitorChanged?.Invoke(index);};
         viewButton.Click+=(_,_)=>{viewIndex=(viewIndex+1)%ViewNames.Length;viewChanged?.Invoke(viewIndex);RefreshSelections();};
         fullscreenButton.Click+=(_,_)=>{Close();fullscreenChanged?.Invoke();};
@@ -164,7 +165,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         RefreshSelections();
     }
     static Label Section(string text)=>new(){Text=text,AutoSize=false,Dock=DockStyle.Fill,
-        Font=new Font("Segoe UI Semibold",8.5f),ForeColor=Color.FromArgb(164,179,211),
+        Font=new Font("Segoe UI Semibold",8.5f),ForeColor=Theme.GraphiteMuted,
         TextAlign=ContentAlignment.MiddleLeft,Margin=new Padding(1,0,0,0)};
     void UpdateRoundedRegion(){
         if(Width<3||Height<3)return;
@@ -177,7 +178,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         peerIdLabel.Text=peerId.Length==0?string.Empty:"PC "+peerId;
         copyId.Enabled=peerId.Length>0;copyId.Visible=copyId.Enabled;
     }
-    static Control Divider()=>new Panel{BackColor=Color.FromArgb(44,48,63),Height=1,
+    static Control Divider()=>new Panel{BackColor=Color.FromArgb(47,49,54),Height=1,
         Dock=DockStyle.Top,Margin=new Padding(2,4,2,0)};
     static TableLayoutPanel SettingRow(string title,ActionButton action,MenuSymbol symbol){
         var row=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
@@ -194,7 +195,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         return row;
     }
     static ActionButton Button(string text)=>new(){Text=text,AccessibleName=text,Dock=DockStyle.Fill,AutoSize=false,
-        Margin=new Padding(3,3,3,3),Font=new Font("Segoe UI Semibold",9),Padding=new Padding(3),BackColor=OptionBackground,MinimumSize=new Size(0,28)};
+        Margin=new Padding(3,3,3,3),Font=new Font("Segoe UI Semibold",9),Padding=new Padding(3),BackColor=OptionBackground,ForeColor=Theme.GraphiteText,GraphiteStyle=true,MinimumSize=new Size(0,28)};
     static TableLayoutPanel Pair(Control left,Control right){
         var row=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
@@ -231,8 +232,8 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         filePermission.Enabled=!allowed&&!ready;
         filePermission.Text=ready?"Ενεργά":allowed?"Αναμονή άλλου PC":"Ενεργοποίηση";
         filePermission.AccessibleName="Αρχεία · "+filePermission.Text;
-        filePermission.ForeColor=ready?Theme.Ready:Theme.Text;
-        filePermission.BackColor=ready?Color.FromArgb(29,53,49):OptionBackground;
+        filePermission.ForeColor=ready?Theme.GraphiteReady:Theme.GraphiteText;
+        filePermission.BackColor=ready?Color.FromArgb(28,49,40):OptionBackground;
         filePermission.AccessibleDescription=ready?"Η μεταφορά αρχείων είναι ενεργή.":
             liveSetup?"Στο άλλο PC, ενεργοποίησε τα αρχεία στο παράθυρο εισερχόμενης σύνδεσης.":
             "Στο άλλο PC, ενεργοποίησε τα αρχεία από το tray και ξανασυνδέσου.";
@@ -253,13 +254,13 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         base.Dispose(disposing);
     }
     void RefreshSelections(){
-        foreach(var (mode,button) in profileButtons){button.Enabled=liveTuning||mode!=-1;button.BackColor=mode==selectedProfile?Theme.Selected:OptionBackground;button.Invalidate();}
+        foreach(var (mode,button) in profileButtons){button.Enabled=liveTuning||mode!=-1;button.BackColor=mode==selectedProfile?Theme.GraphiteSelected:OptionBackground;button.Invalidate();}
         profileHint.Text="  ⓘ  "+(selectedProfile switch {1=>"Προτεραιότητα στην άμεση απόκριση",0=>"Ισορροπία ευκρίνειας και κίνησης",3=>"Προτεραιότητα στην ευκρίνεια",_=>"Προσαρμόζεται αυτόματα στη σύνδεση"});
         viewButton.Text=ViewNames[viewIndex]+"  ›";
         audioButton.Enabled=canAudio;audioButton.Text=!canAudio?"Μη διαθέσιμος":options.Audio?"Ενεργός":"Κλειστός";
         audioButton.AccessibleName="Ήχος · "+audioButton.Text;
-        audioButton.BackColor=options.Audio&&canAudio?Color.FromArgb(29,53,49):OptionBackground;
-        audioButton.ForeColor=options.Audio&&canAudio?Theme.Ready:Theme.Muted;
+        audioButton.BackColor=options.Audio&&canAudio?Color.FromArgb(28,49,40):OptionBackground;
+        audioButton.ForeColor=options.Audio&&canAudio?Theme.GraphiteReady:Theme.GraphiteMuted;
         volumeDown.Enabled=canAudio&&volume>0;volumeUp.Enabled=canAudio&&volume<100;volumeLabel.Text=volume+"%";
         volumeControls.Visible=canAudio;
         volumeRow.Height=canAudio?36:0;

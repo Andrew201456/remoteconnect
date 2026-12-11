@@ -4,6 +4,7 @@ internal sealed class MonitorPicker : FlowLayoutPanel
     readonly ToolTip tips = new();
     readonly List<ActionButton> choices = [];
     readonly ActionButton more;
+    readonly bool graphite;
     MonitorInfo[] monitors = [];
     int selected = -1;
     int slots = int.MaxValue;
@@ -11,8 +12,9 @@ internal sealed class MonitorPicker : FlowLayoutPanel
     internal event Action<int>? Picked;
     internal event Action? MoreRequested;
 
-    internal MonitorPicker(bool inline)
+    internal MonitorPicker(bool inline,bool graphite=false)
     {
+        this.graphite=graphite;
         AutoSize = inline;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         WrapContents = !inline;
@@ -86,7 +88,8 @@ internal sealed class MonitorPicker : FlowLayoutPanel
             // Keep the selected monitor visible when only some icons can fit in the bar.
             button.Visible = i < shown && (selected < shown || i < shown - 1) ||
                 (shown > 0 && i == selected);
-            button.BackColor = i == selected ? Theme.Selected : Theme.Button;
+            button.BackColor = i == selected ? (graphite?Theme.GraphiteSelected:Theme.Selected) :
+                (graphite?Theme.GraphiteButton:Theme.Button);
             button.AccessibleDescription = i == selected ? "Επιλεγμένη οθόνη" : null;
         }
         more.Visible = overflow;
@@ -94,6 +97,8 @@ internal sealed class MonitorPicker : FlowLayoutPanel
 
     ActionButton CreateButton(string label, string description) => new() {
         Text = label, AccessibleName = description, AutoSize = false, Padding = Padding.Empty,
+        GraphiteStyle=graphite,BackColor=graphite?Theme.GraphiteButton:Theme.Button,
+        ForeColor=graphite?Theme.GraphiteText:Theme.Text,
         Size = new Size(LogicalToDeviceUnits(IconWidth), LogicalToDeviceUnits(IconHeight)),
         MinimumSize = Size.Empty, Margin = new Padding(0, 0, LogicalToDeviceUnits(Gap), LogicalToDeviceUnits(Gap))
     };

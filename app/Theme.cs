@@ -12,6 +12,13 @@ internal static class Theme
         Hover=Color.FromArgb(54,63,103), Ready=Color.FromArgb(151,221,176), Error=Color.FromArgb(255,163,153),
         Viewer=Color.FromArgb(11,13,13);
 
+    // Neutral graphite palette for the session settings popover only.
+    internal static readonly Color GraphitePanel=Color.FromArgb(24,25,28),
+        GraphiteButton=Color.FromArgb(37,39,44),GraphiteHover=Color.FromArgb(48,50,56),
+        GraphiteLine=Color.FromArgb(62,64,70),GraphiteText=Color.FromArgb(242,243,245),
+        GraphiteMuted=Color.FromArgb(178,181,190),GraphiteSelected=Color.FromArgb(45,37,57),
+        GraphiteAccent=Color.FromArgb(193,159,255),GraphiteReady=Color.FromArgb(143,222,180);
+
     internal static GraphicsPath Round(Rectangle r,int radius)
     {
         var path=new GraphicsPath();
@@ -29,24 +36,26 @@ internal static class Theme
         Font=new Font(bold?"Segoe UI Semibold":"Segoe UI",size),Margin=new Padding(0,0,0,6)
     };
 
-    internal static void StyleMenu(ToolStripDropDown menu)
+    internal static void StyleMenu(ToolStripDropDown menu,bool graphite=false)
     {
         if(SystemInformation.HighContrast)return;
-        menu.ForeColor=Text;
-        menu.Renderer=new ToolStripProfessionalRenderer(new MenuPalette());
+        menu.ForeColor=graphite?GraphiteText:Text;
+        menu.Renderer=new ToolStripProfessionalRenderer(new MenuPalette(graphite));
     }
 
-    sealed class MenuPalette : ProfessionalColorTable
+    sealed class MenuPalette(bool graphite) : ProfessionalColorTable
     {
-        public override Color ToolStripDropDownBackground=>Card;
-        public override Color ImageMarginGradientBegin=>Card;
-        public override Color ImageMarginGradientMiddle=>Card;
-        public override Color ImageMarginGradientEnd=>Card;
-        public override Color MenuItemSelected=>Hover;
-        public override Color MenuItemBorder=>Line;
-        public override Color MenuBorder=>Line;
-        public override Color SeparatorDark=>Line;
-        public override Color SeparatorLight=>Line;
+        Color Background=>graphite?GraphitePanel:Card;
+        Color Edge=>graphite?GraphiteLine:Line;
+        public override Color ToolStripDropDownBackground=>Background;
+        public override Color ImageMarginGradientBegin=>Background;
+        public override Color ImageMarginGradientMiddle=>Background;
+        public override Color ImageMarginGradientEnd=>Background;
+        public override Color MenuItemSelected=>graphite?GraphiteHover:Hover;
+        public override Color MenuItemBorder=>Edge;
+        public override Color MenuBorder=>Edge;
+        public override Color SeparatorDark=>Edge;
+        public override Color SeparatorLight=>Edge;
     }
 
     internal static Surface Input(TextBox box,string label)
@@ -124,6 +133,7 @@ internal sealed class ActionButton : Button
     internal string? SecondaryText;
     internal MenuSymbol LeadingSymbol;
     internal bool StatusPill;
+    internal bool GraphiteStyle;
     ButtonGlyph glyph;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal ButtonGlyph Glyph
@@ -232,11 +242,16 @@ internal sealed class ActionButton : Button
         g.SmoothingMode=SmoothingMode.AntiAlias;
         float hover=Enabled?hoverAmount:0;
         bool primary=BackColor==Theme.Accent;
-        bool selected=BackColor==Theme.Selected;
+        bool selected=BackColor==(GraphiteStyle?Theme.GraphiteSelected:Theme.Selected);
+        Color accent=GraphiteStyle?Theme.GraphiteAccent:Theme.Accent;
+        Color muted=GraphiteStyle?Theme.GraphiteMuted:Theme.Muted;
+        Color edge=GraphiteStyle?Theme.GraphiteLine:Theme.Line;
         var fillColor=Quiet?background:BackColor;
-        if(!Enabled&&!Quiet&&!StatusPill)fillColor=Theme.Card;
+        if(!Enabled&&!Quiet&&!StatusPill)fillColor=GraphiteStyle?Theme.GraphitePanel:Theme.Card;
         else if(Enabled){
-            var highlight=primary?Color.FromArgb(192,187,255):selected?Color.FromArgb(85,77,151):Theme.Hover;
+            var highlight=primary?Color.FromArgb(192,187,255):selected?
+                (GraphiteStyle?Color.FromArgb(59,47,75):Color.FromArgb(85,77,151)):
+                (GraphiteStyle?Theme.GraphiteHover:Theme.Hover);
             fillColor=Blend(fillColor,highlight,hover);
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
         }
@@ -251,19 +266,19 @@ internal sealed class ActionButton : Button
             g.FillPath(fill,shape);
         }
         if(Focused&&ShowFocusCues||!Quiet&&!primary){
-            Color line=Focused&&ShowFocusCues||selected?Theme.Accent:Blend(Theme.Line,Theme.Accent,hover*.65f);
+            Color line=Focused&&ShowFocusCues||selected?accent:Blend(edge,accent,hover*.35f);
             using var border=new Pen(line);
             g.DrawPath(border,shape);
         }
-        Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):StatusPill?ForeColor:Theme.Muted;
+        Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):StatusPill?ForeColor:muted;
         if(glyph==ButtonGlyph.None&&SecondaryText is {Length:>0} subtitle){
             int left=LeadingSymbol==MenuSymbol.None?10:32;
-            if(LeadingSymbol!=MenuSymbol.None)MenuSymbols.Draw(g,LeadingSymbol,new Rectangle(9,(Height-16)/2,16,16),selected?Theme.Accent:Theme.Muted);
+            if(LeadingSymbol!=MenuSymbol.None)MenuSymbols.Draw(g,LeadingSymbol,new Rectangle(9,(Height-16)/2,16,16),selected?accent:muted);
             var titleRect=new Rectangle(left,2,Math.Max(1,Width-left-7),Math.Max(1,Height/2));
             TextRenderer.DrawText(g,Text,Font,titleRect,ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
             using var small=new Font(Font.FontFamily,8f);
             TextRenderer.DrawText(g,subtitle,small,new Rectangle(left,Height/2,Math.Max(1,Width-left-7),Math.Max(1,Height/2-2)),
-                Enabled?Theme.Muted:Theme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+                muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         }else if(glyph==ButtonGlyph.None)
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
@@ -303,7 +318,8 @@ internal sealed class ActionButton : Button
             int width=LogicalToDeviceUnits(23),height=LogicalToDeviceUnits(17);
             var display=new Rectangle((Width-width)/2,(Height-height-LogicalToDeviceUnits(4))/2,width,height);
             using var outline=Theme.Round(display,LogicalToDeviceUnits(2));
-            using var strokeMonitor=new Pen(BackColor==Theme.Selected?Theme.Accent:ink,1.3f){
+            using var strokeMonitor=new Pen(BackColor==(GraphiteStyle?Theme.GraphiteSelected:Theme.Selected)?
+                (GraphiteStyle?Theme.GraphiteAccent:Theme.Accent):ink,1.3f){
                 StartCap=LineCap.Round,EndCap=LineCap.Round
             };
             graphics.DrawPath(strokeMonitor,outline);
