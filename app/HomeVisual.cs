@@ -338,23 +338,69 @@ internal sealed class AmbientGlow : Control
                 CenterColor=color,SurroundColors=[Color.FromArgb(0,BackColor)]};
             g.FillPath(glow,path);
         }
-        Halo(w*(.22f+.16f*(float)Math.Sin(phase)),h*(.25f+.14f*(float)Math.Cos(phase)),w*.53f,h*.8f,Color.FromArgb(100,122,50,239));
-        Halo(w*(.78f+.13f*(float)Math.Cos(phase)),h*(.70f+.14f*(float)Math.Sin(phase)),w*.58f,h*.72f,Color.FromArgb(94,42,88,245));
-        Halo(w*(.48f+.19f*(float)Math.Sin(phase*.5)),h*.9f,w*.35f,h*.48f,Color.FromArgb(37,194,61,239));
-        void Ribbon(float offset,float alpha){
+        float t=(float)(phase%(2*Math.PI));
+        const float tau=2*MathF.PI;
+        // Deep moving aurora: independent violet, electric blue and magenta lobes.
+        Halo(w*(.18f+.15f*MathF.Sin(t)),h*(.24f+.19f*MathF.Cos(t)),w*.52f,h*.8f,Color.FromArgb(155,118,36,255));
+        Halo(w*(.79f+.13f*MathF.Cos(t)),h*(.66f+.18f*MathF.Sin(t)),w*.55f,h*.72f,Color.FromArgb(145,35,92,255));
+        Halo(w*(.48f+.24f*MathF.Sin(t+1.6f)),h*(.86f+.12f*MathF.Cos(t)),w*.39f,h*.59f,Color.FromArgb(105,239,41,194));
+
+        void Ribbon(int index,float offset,float intensity,Color left,Color right){
+            float angle=t+index*1.35f;
+            PointF a=new(-w*.06f,h*(.78f+offset+.12f*MathF.Sin(angle)));
+            PointF b=new(w*.30f,h*(1.12f+offset+.24f*MathF.Cos(angle)));
+            PointF d=new(w*1.06f,h*(.16f+offset+.13f*MathF.Cos(angle)));
+            PointF cc=new(w*.68f,h*(-.45f+offset+.24f*MathF.Sin(angle)));
             using var wave=new GraphicsPath();
-            float shift=h*.16f*(float)Math.Sin(phase+offset);
-            wave.AddBezier(-12,h*(.78f+offset),w*.27f,h*(1.02f+offset)+shift,w*.68f,h*(-.28f+offset)+shift,w+12,h*(.22f+offset));
-            for(int i=56;i>=4;i-=5){
-                using var bloom=new Pen(Color.FromArgb((int)((i>24?3:7)*alpha),129,68,248),i);
+            wave.AddBezier(a,b,cc,d);
+            using var spectrum=new LinearGradientBrush(ClientRectangle,left,right,0f);
+            spectrum.InterpolationColors=new ColorBlend{
+                Colors=[Color.FromArgb(0,left),Color.FromArgb((int)(220*intensity),left),
+                    Color.FromArgb((int)(220*intensity),right),Color.FromArgb(0,right)],
+                Positions=[0f,.20f,.75f,1f]};
+            // Broad translucent light ribbons with a narrow luminous core.
+            foreach(var width in new[]{76f,44f,24f,10f}){
+                using var bloom=new Pen(Color.FromArgb((int)((width>24?7:15)*intensity),left),width);
                 g.DrawPath(bloom,wave);
             }
-            using var fade=new LinearGradientBrush(ClientRectangle,Color.FromArgb(0,BackColor),Color.FromArgb(0,BackColor),0f);
-            fade.InterpolationColors=new ColorBlend{
-                Colors=[Color.FromArgb(0,BackColor),Color.FromArgb((int)(190*alpha),168,90,255),Color.FromArgb((int)(155*alpha),81,125,255),Color.FromArgb(0,BackColor)],
-                Positions=[0f,.27f,.75f,1f]};
-            using var line=new Pen(fade,1.45f);g.DrawPath(line,wave);
+            using var inner=new Pen(spectrum,3.8f);g.DrawPath(inner,wave);
+            using var core=new Pen(Color.FromArgb((int)(100*intensity),231,211,255),.85f);
+            g.DrawPath(core,wave);
+
+            PointF At(float u){
+                float v=1-u;
+                return new PointF(v*v*v*a.X+3*v*v*u*b.X+3*v*u*u*cc.X+u*u*u*d.X,
+                    v*v*v*a.Y+3*v*v*u*b.Y+3*v*u*u*cc.Y+u*u*u*d.Y);
+            }
+            // Traveling light pulses, fading at both ends so the loop is seamless.
+            for(int j=0;j<3;j++){
+                float u=(t/tau*(index%2==0?2:1)+j/3f+index*.17f)%1f;
+                float fade=MathF.Sin(MathF.PI*u);
+                var p=At(u);var tail=At(Math.Max(0,u-.027f));
+                using var trail=new Pen(Color.FromArgb((int)(190*fade*intensity),right),3.2f){StartCap=LineCap.Round,EndCap=LineCap.Round};
+                g.DrawLine(trail,tail,p);
+                using var pulse=new SolidBrush(Color.FromArgb((int)(210*fade*intensity),246,228,255));
+                g.FillEllipse(pulse,p.X-2,p.Y-2,4,4);
+            }
         }
-        Ribbon(-.16f,1f);Ribbon(.35f,.65f);
+        Ribbon(0,-.23f,1f,Color.FromArgb(209,69,255),Color.FromArgb(71,151,255));
+        Ribbon(1,.03f,.74f,Color.FromArgb(91,93,255),Color.FromArgb(183,83,255));
+        Ribbon(2,.35f,.86f,Color.FromArgb(247,62,199),Color.FromArgb(82,137,255));
+
+        // Deterministic drifting sparkles: no random allocation or per-frame
+        // particle simulation, just smooth phase-based motion.
+        using var sparkle=new SolidBrush(Color.White);
+        using var soft=new SolidBrush(Color.White);
+        for(int i=0;i<36;i++){
+            float seed=(i*37%101)/101f,second=(i*61%103)/103f;
+            float x=w*(seed+.035f*MathF.Sin(t+i*1.71f));
+            float y=h*(second+.05f*MathF.Cos(t+i*.81f));
+            float twinkle=.22f+.78f*(.5f+.5f*MathF.Sin(t*2+i*2.39f));
+            float r=.75f+(i%4)*.36f;
+            soft.Color=Color.FromArgb((int)(25*twinkle),164,107,255);
+            g.FillEllipse(soft,x-r*3,y-r*3,r*6,r*6);
+            sparkle.Color=Color.FromArgb((int)(175*twinkle),i%3==0?Color.FromArgb(241,161,255):Color.FromArgb(185,211,255));
+            g.FillEllipse(sparkle,x-r,y-r,r*2,r*2);
+        }
     }
 }

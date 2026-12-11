@@ -1479,6 +1479,23 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         using var cornerGraphics=Graphics.FromImage(cornerFrame);
         Check(ambient.PaintUnderlay(cornerGraphics,foreground),"foreground can paint the full-resolution shared animation frame");
     }
+    if(!SystemInformation.HighContrast){
+        using var firstFrame=new Bitmap(devicePanel.Width,devicePanel.Height);
+        using var secondFrame=new Bitmap(devicePanel.Width,devicePanel.Height);
+        using(var graphics=Graphics.FromImage(firstFrame)){
+            ambient.SetPhase(0);
+            Check(ambient.PaintUnderlay(graphics,devicePanel),"aurora renders its initial frame");
+        }
+        using(var graphics=Graphics.FromImage(secondFrame)){
+            ambient.SetPhase(Math.PI/2);
+            Check(ambient.PaintUnderlay(graphics,devicePanel),"aurora renders its next frame");
+        }
+        Check(Enumerable.Range(1,4).Any(x=>Enumerable.Range(1,4).Any(y=>
+            firstFrame.GetPixel(firstFrame.Width*x/5,firstFrame.Height*y/5).ToArgb()!=
+            secondFrame.GetPixel(secondFrame.Width*x/5,secondFrame.Height*y/5).ToArgb())),
+            "animated aurora changes the shared background with time");
+        ambient.SetPhase(0);
+    }
     var logoText=controls.OfType<Label>().Single(b=>b.Name=="AppWordmark");
     var brandCenter=ambient.PointToClient(logoText.PointToScreen(new Point(logoText.Width/2,logoText.Height/2)));
     Check(ambient.Region!.IsVisible(brandCenter),"branding is composited on the continuous background without a dark rectangle");

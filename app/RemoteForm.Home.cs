@@ -184,7 +184,7 @@ internal sealed partial class RemoteForm
         else if(!run&&homeMotion.Enabled){homeMotion.Stop();homeMotionClock.Stop();}
     }
     void AnimateHome(){
-        double phase=homeMotionClock.Elapsed.TotalSeconds*2*Math.PI/12;
+        double phase=homeMotionClock.Elapsed.TotalSeconds*2*Math.PI/9;
         homeAmbient.SetPhase(phase);
         // Only the perimeter needs a fresh copy of the background. Native
         // input fields and text children are not invalidated on every tick.
