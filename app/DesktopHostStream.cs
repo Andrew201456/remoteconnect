@@ -349,9 +349,12 @@ internal static class DesktopHostStream
                     bool roomForDetail=outgoing==null&&flow.Pending==0;
                     // Bound optional bytes to about 80 ms of upload when piggybacking
                     // on a change. Pointer movement alone does not pause detail.
-                    int extraDetailLimit=roomForDetail?Math.Min(ScreenUploadBudget.RecordBytes,(engine?.Kbps??upload.Kbps)*10):0;
                     long lastAction=Interlocked.Read(ref lastActionAt);
-                    bool refineStillImage=roomForDetail&&(lastAction==0||now-lastAction>=180);
+                    bool quiet=lastAction==0||now-lastAction>=180;
+                    // During interaction, send changed pixels first. Optional
+                    // lossless refinement resumes as soon as the desktop settles.
+                    bool refineStillImage=roomForDetail&&quiet;
+                    int extraDetailLimit=refineStillImage?Math.Min(ScreenUploadBudget.RecordBytes,(engine?.Kbps??upload.Kbps)*10):0;
                     frames=video.Capture(desktop,videoSpec,current.Epoch,backend,chroma444,interacting,
                         tilesEnabled&&backend!=H264Backend.Windows,refineStillImage,extraDetailLimit);
                     if(video.UsedGdiProbe)Interlocked.Increment(ref gdiProbes);

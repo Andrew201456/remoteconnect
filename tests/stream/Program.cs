@@ -626,11 +626,23 @@ int initialEngineRate=newEngine.Kbps;
 newEngine.FrameSent(100,30000,2,false,71);
 Check(!newEngine.CanCapture(101,false,false)&&newEngine.CanCapture(200,false,false),
     "frame bytes are paced without sleeping between every encrypted record");
-Check(newEngine.SendWaitMs(140)>0&&newEngine.CanPrepare(140,false,0,false,12),
+long prepareAt=100+newEngine.SendWaitMs(100)-10;
+Check(newEngine.SendWaitMs(prepareAt)>0&&newEngine.CanPrepare(prepareAt,false,0,false,12),
     "next frame can be prepared just before its transmission deadline");
 Check(newEngine.CanPrepare(150,true,5,false,5)&&!newEngine.CanPrepare(150,true,30,false,5)&&
     !newEngine.CanPrepare(150,false,0,true,5),"short sends overlap capture but stalled sends never accumulate frames");
 Check(newEngine.SendWaitMs(200)==0,"ready frames may be transmitted immediately at their deadline");
+var burstEngine=new DesktopStreamEngine();
+burstEngine.Configure(4_200_000,0);
+int burstRate=burstEngine.Kbps;
+burstEngine.FrameSent(1000,burstRate*2,0,false,0);
+Check(burstEngine.SendWaitMs(1000)==0,"one frame interval of idle credit gives immediate interactive response");
+burstEngine.FrameSent(1000,burstRate*2,0,false,0);
+Check(burstEngine.SendWaitMs(1000)==16,"consecutive frames consume bounded credit instead of bursting");
+burstEngine.FrameSent(2000,burstRate*2,0,true,0);
+Check(burstEngine.SendWaitMs(2000)==16,"transport pressure disables idle burst credit");
+Check(burstEngine.CaptureFps(60,40)==30&&burstEngine.CaptureFps(60,25)==30&&burstEngine.CaptureFps(60,12)==60,
+    "capture cadence uses separate slowdown and recovery thresholds");
 for(long t=300;t<=4000;t+=100)
     newEngine.FrameSent(t,30000,2,false,387);
 Check(newEngine.Kbps==initialEngineRate,"ACK delay alone cannot collapse the new stream quality");

@@ -113,7 +113,9 @@ internal sealed class RtcDesktopTransport : IDisposable
         for(int offset=0;offset<record.Length;){
             while(dc.bufferedAmount>MaxBufferedBytes){
                 if(Volatile.Read(ref failed)!=0||dc.readyState!=RTCDataChannelState.open)throw new IOException("WebRTC closed.");
-                await Task.Delay(4,deadline.Token).ConfigureAwait(false);
+                // Short asynchronous waits keep a full video lane from
+                // introducing a coarse scheduler tick after each drain.
+                await Task.Delay(2,deadline.Token).ConfigureAwait(false);
             }
             deadline.Token.ThrowIfCancellationRequested();
             if(Volatile.Read(ref failed)!=0||dc.readyState!=RTCDataChannelState.open)throw new IOException("WebRTC closed.");

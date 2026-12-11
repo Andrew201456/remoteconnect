@@ -3,10 +3,14 @@
 // encrypted record protocol remain independent and interchangeable.
 internal sealed class DesktopStreamEngine
 {
-    internal const string Name="FlameStream 1.1";
+    internal const string Name="FlameStream 1.2";
+    // Credit at most one frame interval, never build up an unlimited idle burst.
+    internal const int BurstCreditMs=16;
     internal static long ClockMs=> (long)System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
     int requestedKbps,wireCeiling,wireKbps,badFrames;
     long nextFrameAt,nextChange;
+    double pacingDeadline;
+    int captureFps=60;
     internal int Kbps=>Volatile.Read(ref wireKbps);
 
     internal void Configure(int requestedBitrate,long now)
@@ -20,6 +24,8 @@ internal sealed class DesktopStreamEngine
         badFrames=0;
         nextChange=now+800;
         nextFrameAt=now;
+        pacingDeadline=now;
+        captureFps=60;
     }
 
     internal VideoSpec FitEncoder(VideoSpec requested)
@@ -34,8 +40,11 @@ internal sealed class DesktopStreamEngine
     {
         int rate=Kbps;
         int available=rate<1800?30:rate<2800?45:60;
-        if(captureCostMs>30)available=Math.Min(available,30);
-        return Math.Max(1,Math.Min(target,available));
+        // Avoid jumping between 30 and 60 after a single expensive keyframe.
+        int wanted=Math.Max(1,Math.Min(target,available));
+        if(captureCostMs>30)captureFps=Math.Min(captureFps,30);
+        else if(captureCostMs<=20)captureFps=wanted;
+        return Math.Min(wanted,captureFps);
     }
 
     internal bool CanCapture(long now,bool sending,bool transportBackedUp)=>
@@ -47,7 +56,7 @@ internal sealed class DesktopStreamEngine
     internal bool CanPrepare(long now,bool sending,long sendingAgeMs,bool transportBackedUp,int captureCostMs)
     {
         if(transportBackedUp||sending&&sendingAgeMs>16)return false;
-        int lead=Math.Clamp(captureCostMs,2,12);
+        int lead=Math.Clamp(captureCostMs+2,3,16);
         return now+lead>=Volatile.Read(ref nextFrameAt);
     }
 
@@ -55,14 +64,21 @@ internal sealed class DesktopStreamEngine
 
     // Called after a complete batch was accepted by the transport. Credit
     // time already spent sending; do not insert an additional packet delay.
-    // No idle credit accumulates, and the next capture is always fresh.
+    // A bounded one-frame credit absorbs short idle gaps and capture jitter.
+    // Charge all bytes, including consecutive large frames, against the same clock.
     internal void FrameSent(long now,int bytes,double sendMs,bool backedUp,long excessAckMs)
     {
         if(wireKbps<=0)return;
         double expectedMs=bytes*8d/wireKbps;
-        nextFrameAt=now+(long)Math.Ceiling(Math.Max(0,expectedMs-sendMs));
         bool congested=sendMs>Math.Max(100,expectedMs*1.5+30)||
             backedUp&&excessAckMs>200;
+        // Anchor to the beginning of the write; elapsed write/capture time
+        // is not charged twice. Under pressure, remove idle credit entirely.
+        double start=now-Math.Max(0,sendMs);
+        double credit=congested||backedUp?0:BurstCreditMs;
+        pacingDeadline=Math.Max(pacingDeadline,start-credit)+expectedMs;
+        if(congested||backedUp)pacingDeadline=Math.Max(pacingDeadline,now);
+        Volatile.Write(ref nextFrameAt,(long)Math.Ceiling(Math.Max(now,pacingDeadline)));
         if(congested)badFrames=Math.Min(8,badFrames+1);
         else badFrames=Math.Max(0,badFrames-1);
         if(now<nextChange)return;
