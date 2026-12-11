@@ -25,7 +25,9 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly ActionButton filePermission=Button("Ενεργοποίηση αρχείων σε αυτό το PC");
     readonly ToolTip hints=new(){AutoPopDelay=8000};
     readonly TableLayoutPanel panel;
-    readonly ToolStripControlHost host;
+    readonly SettingsHost host;
+    bool fittingHost;
+    const int MenuInset=2,ContentWidth=424;
     LiveStreamOptions options=new();
     int selectedProfile=-1,volume=100,viewIndex;
     bool canAudio,liveTuning=true;
@@ -42,16 +44,12 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         this.optionChanged=optionChanged;this.volumeChanged=volumeChanged;
         Theme.StyleMenu(this,graphite:true);
         ShowCheckMargin=false;ShowImageMargin=false;Padding=Padding.Empty;BackColor=PanelBackground;
-        DropShadowEnabled=true;
-        panel=new BufferedLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(424,BaseHeight+36),BackColor=PanelBackground,
+        // A single, explicitly sized popup; no native shadow or second panel outline.
+        DropShadowEnabled=false;
+        AutoSize=false;
+        if(!SystemInformation.HighContrast)Renderer=new SettingsRenderer();
+        panel=new BufferedLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(ContentWidth,BaseHeight+36),BackColor=PanelBackground,
             ColumnCount=1,RowCount=13,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
-        panel.Paint+=(_,e)=>{
-            if(panel.Width<3||panel.Height<3)return;
-            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var outline=Theme.Round(new Rectangle(0,0,panel.Width-1,panel.Height-1),panel.LogicalToDeviceUnits(15));
-            using var pen=new Pen(Theme.GraphiteLine);
-            e.Graphics.DrawPath(pen,outline);
-        };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         foreach(int h in new[]{36,9,20,94,23,9,23})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(monitorRow);
@@ -77,7 +75,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         header.Controls.Add(copyId,2,0);
         copyMetrics.Name="SessionCopyMetrics";copyMetrics.Glyph=ButtonGlyph.Copy;
         copyMetrics.AccessibleName="Αντιγραφή μετρήσεων";
-        copyMetrics.Text=string.Empty;copyMetrics.Margin=new Padding(0,0,0,4);
+        copyMetrics.Text=string.Empty;copyMetrics.Margin=Padding.Empty;
         copyMetrics.MinimumSize=Size.Empty;
         hints.SetToolTip(copyMetrics,"Αντιγραφή διαγνωστικών");
         panel.Controls.Add(header,0,0);
@@ -100,7 +98,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             profiles.Controls.Add(button,column%2,column/2);column++;
         }
         panel.Controls.Add(profiles,0,3);
-        profileHint.AutoSize=false;profileHint.Dock=DockStyle.Fill;profileHint.Margin=new Padding(4,2,0,0);
+        profileHint.AutoSize=false;profileHint.Dock=DockStyle.Fill;profileHint.Margin=new Padding(3,2,3,0);
         profileHint.BackColor=Color.FromArgb(31,32,36);
         profileHint.ForeColor=Theme.GraphiteMuted;
         profileHint.TextAlign=ContentAlignment.MiddleLeft;
@@ -153,24 +151,69 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         audioButton.Click+=(_,_)=>{if(canAudio)SelectOptions(options with {Audio=!options.Audio});};
         volumeDown.Click+=(_,_)=>SetVolume(volume-10);volumeUp.Click+=(_,_)=>SetVolume(volume+10);
         copyMetrics.Click+=(_,_)=>{if(diagnostics!=null)try{Clipboard.SetText(diagnostics);copyMetrics.Glyph=ButtonGlyph.Check;}catch(System.Runtime.InteropServices.ExternalException){}};
-        host=new ToolStripControlHost(panel){AutoSize=false,Size=panel.Size,Padding=Padding.Empty,Margin=Padding.Empty};
+        host=new SettingsHost(panel){AutoSize=false,Size=panel.Size,Padding=Padding.Empty,Margin=Padding.Empty};
         Items.Add(host);
         Opening+=(_,_)=>{
             var source=SourceControl;
             menuArea=source==null?Screen.FromPoint(Cursor.Position).WorkingArea:Screen.FromControl((Control?)source.FindForm()??source).WorkingArea;
             copyMetrics.Glyph=copyId.Glyph=ButtonGlyph.Copy;
+            FitHostedPanel();
         };
         SizeChanged+=(_,_)=>UpdateRoundedRegion();
-        Opened+=(_,_)=>{UpdateRoundedRegion();var point=ClampMenuLocation(Bounds,menuArea);if(Location!=point)Location=point;};
+        Opened+=(_,_)=>{FitHostedPanel();UpdateRoundedRegion();var point=ClampMenuLocation(Bounds,menuArea);if(Location!=point)Location=point;};
         RefreshSelections();
+        FitHostedPanel();
     }
-    static Label Section(string text)=>new(){Text=text,AutoSize=false,Dock=DockStyle.Fill,
-        Font=new Font("Segoe UI Semibold",8.5f),ForeColor=Theme.GraphiteMuted,
+    static Label Section(string text)=>new(){Text=text,AutoSize=false,Dock=DockStyle.Fill,UseMnemonic=false,
+        Font=new Font("Segoe UI Semibold",9f),ForeColor=Theme.GraphiteMuted,
         TextAlign=ContentAlignment.MiddleLeft,Margin=new Padding(1,0,0,0)};
+    sealed class SettingsHost(Control control):ToolStripControlHost(control)
+    {
+        internal void Fit(Rectangle rectangle)
+        {
+            if(Bounds!=rectangle)SetBounds(rectangle);
+            if(Control.Bounds!=rectangle)Control.Bounds=rectangle;
+        }
+    }
+
+    sealed class SettingsRenderer:ToolStripProfessionalRenderer
+    {
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using var brush=new SolidBrush(PanelBackground);
+            e.Graphics.FillRectangle(brush,e.AffectedBounds);
+        }
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            if(e.ToolStrip.Width<4||e.ToolStrip.Height<4)return;
+            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var outline=Theme.Round(new Rectangle(0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1),e.ToolStrip.LogicalToDeviceUnits(12));
+            using var pen=new Pen(Theme.GraphiteLine);
+            e.Graphics.DrawPath(pen,outline);
+        }
+    }
+
+    internal Size PopupSize=>new(ContentWidth+2*MenuInset,BaseHeight+(int)monitorRow.Height+(int)volumeRow.Height+2*MenuInset);
+
+    void FitHostedPanel()
+    {
+        if(host==null||fittingHost||IsDisposed)return;
+        fittingHost=true;
+        try{
+            var menuSize=PopupSize;
+            if(ClientSize!=menuSize)ClientSize=menuSize;
+            host.Fit(new Rectangle(MenuInset,MenuInset,menuSize.Width-2*MenuInset,menuSize.Height-2*MenuInset));
+        }finally{fittingHost=false;}
+    }
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        FitHostedPanel();
+    }
     void UpdateRoundedRegion(){
         if(Width<3||Height<3)return;
         if(SystemInformation.HighContrast){Region=null;return;}
-        using var shape=Theme.Round(ClientRectangle,LogicalToDeviceUnits(15));
+        using var shape=Theme.Round(ClientRectangle,LogicalToDeviceUnits(12));
         Region=new Region(shape);
     }
     internal void SetPeerId(string? id){
@@ -220,10 +263,13 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         ResizePanel();
     }
     void ResizePanel(){
-        int height=BaseHeight+(int)monitorRow.Height+(int)volumeRow.Height;
-        if(panel.Height==height)return;
-        host.Size=panel.Size=new Size(panel.Width,height);
+        if(ClientSize==PopupSize&&panel.Height==PopupSize.Height-2*MenuInset)return;
+        FitHostedPanel();
         PerformLayout();
+        if(Visible&&!menuArea.IsEmpty){
+            var point=ClampMenuLocation(Bounds,menuArea);
+            if(Location!=point)Location=point;
+        }
     }
     internal void SetDiagnostics(string? text){diagnostics=text;copyMetrics.Enabled=text!=null;if(text==null)copyMetrics.Glyph=ButtonGlyph.Copy;}
     internal void ConfigureFileClipboard(bool allowed,bool ready,bool liveSetup,Func<bool> enable){

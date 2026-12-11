@@ -1237,14 +1237,26 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
         "profile cards show concise descriptions without changing their actions");
     streamMenu.Show(form,new Point(20,35));Application.DoEvents();
     Check(Screen.FromControl(form).WorkingArea.Contains(streamMenu.Bounds),"settings stay inside the session display");
+    void CheckPopupGeometry(){
+        var origin=streamMenu.PointToClient(panel.PointToScreen(Point.Empty));
+        Check(!streamMenu.DropShadowEnabled&&streamMenu.ClientSize==streamMenu.PopupSize&&
+            origin==new Point(2,2)&&panel.Width==streamMenu.ClientSize.Width-4&&panel.Height==streamMenu.ClientSize.Height-4,
+            "settings popup has a single border and symmetric two-pixel host inset");
+        Check(Children(panel).OfType<ActionButton>().Where(b=>b.Visible).All(b=>
+            panel.ClientRectangle.Contains(new Rectangle(panel.PointToClient(b.PointToScreen(Point.Empty)),b.Size))),
+            "visible settings actions fit entirely inside the popup");
+    }
+    CheckPopupGeometry();
     Check(new[]{"ΠΡΟΦΙΛ ΡΟΗΣ","ΟΘΟΝΗ & ΠΡΟΒΟΛΗ","Ήχος","Μεταφορά αρχείων"}.All(title=>Children(panel).OfType<Label>().Any(l=>l.Text==title)),
         "settings separate stream, display, sound and files");
     int audioHeight=panel.Height;
     streamMenu.Configure(LiveSessionMenu.BalancedProfile,84,true,true,true,false);
     Check(panel.Height==audioHeight-36&&!buttons.Single(x=>x.Text=="−").Visible,
         "unavailable audio hides the redundant volume controls");
+    CheckPopupGeometry();
     streamMenu.Configure(LiveSessionMenu.BalancedProfile,84,true,true,true,true);
     Check(panel.Height==audioHeight,"supported audio restores volume controls");
+    CheckPopupGeometry();
     void ClickPanel(ActionButton button){if(!streamMenu.Visible){streamMenu.Show(form,new Point(20,35));Application.DoEvents();}button.PerformClick();Application.DoEvents();}
     int fileEnables=0;
     streamMenu.ConfigureFileClipboard(false,false,true,()=>{fileEnables++;return true;});
@@ -1278,6 +1290,7 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     streamMenu.Show(form,new Point(20,35));Application.DoEvents();
     var monitorPicker=Children(panel).OfType<MonitorPicker>().Single();
     Check(monitorPicker.Parent?.Name=="SessionDisplayRow","display controls share one row");
+    CheckPopupGeometry();
     var menuMonitors=monitorPicker.Controls.OfType<ActionButton>().Where(x=>x.Visible).ToArray();
     Check(menuMonitors.Length==16&&menuMonitors[0].Text=="1"&&menuMonitors[^1].Text=="16"&&
         menuMonitors.All(b=>monitorPicker.ClientRectangle.Contains(b.Bounds)),
