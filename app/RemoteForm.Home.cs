@@ -6,11 +6,11 @@ internal sealed partial class RemoteForm
     readonly Label connectingTitle=new(){
         Name="ConnectingTitle",Text="Σύνδεση…",AutoSize=true,Visible=false,
         Font=new Font("Segoe UI Semibold",10),ForeColor=Theme.Text,
-        Margin=new Padding(0,0,0,7),BackColor=Color.Transparent
+        Margin=new Padding(0,0,0,10),BackColor=Color.Transparent
     };
     readonly ConnectionLoadingBar connectingProgress=new(){
-        Name="ConnectingProgress",Visible=false,Dock=DockStyle.Fill,Height=7,
-        Margin=Padding.Empty,MinimumSize=new Size(1,7),AccessibleName="Σύνδεση σε εξέλιξη"
+        Name="ConnectingProgress",Visible=false,Dock=DockStyle.Fill,Height=8,
+        Margin=new Padding(0,0,0,2),MinimumSize=new Size(1,8),AccessibleName="Σύνδεση σε εξέλιξη"
     };
 
     internal void SetConnectionProgress(bool connecting)
@@ -189,7 +189,7 @@ internal sealed partial class RemoteForm
     Surface CreateHomeStatus()
     {
         var strip=new Surface(1){
-            Name="HomeStatus",RowCount=3,Padding=new Padding(13,8,13,8),Margin=new Padding(0,13,0,0),
+            Name="HomeStatus",RowCount=3,Padding=new Padding(13,11,13,11),Margin=new Padding(0,13,0,8),
             BackColor=Color.FromArgb(22,30,43),BorderTint=Color.FromArgb(46,59,77),CornerRadius=9
         };
         status.ForeColor=Theme.Muted;
@@ -273,9 +273,10 @@ internal sealed partial class RemoteForm
         local.Controls.Add(hint,0,3);
 
         var actions=new FlowLayoutPanel{
-            Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=Padding.Empty
+            Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,Margin=new Padding(0,4,0,0)
         };
         stop.BackColor=Theme.Danger;
+        foreach(var action in new[]{stop,resume,retry})action.Margin=new Padding(0,0,8,4);
         actions.Controls.AddRange(new Control[]{stop,resume,retry});
         local.Controls.Add(CreateHomeStatus(),0,4);
         local.Controls.Add(actions,0,5);

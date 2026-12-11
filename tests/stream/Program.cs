@@ -877,7 +877,7 @@ var encoderPolicy=new SessionEncoders(true,true,true,nvenc|quickSync);
 Check(encoderPolicy.Select(LiveStreamOptions.ForAutomatic(),constrainedPath:true)==(H264Backend.X264,false)&&
     encoderPolicy.Select(LiveStreamOptions.ForProfile(3),constrainedPath:true)==(H264Backend.X264,false)&&
     encoderPolicy.Select(LiveStreamOptions.ForAutomatic())==(H264Backend.Nvenc,false)&&
-    encoderPolicy.Select(LiveStreamOptions.ForProfile(1),constrainedPath:true)==(H264Backend.Nvenc,false)&&
+    encoderPolicy.Select(LiveStreamOptions.ForProfile(1),constrainedPath:true)==(H264Backend.X264,false)&&
     encoderPolicy.Select(LiveStreamOptions.ForAutomatic() with {Chroma=420},constrainedPath:true)==(H264Backend.Nvenc,false),
     "constrained automatic and detail prefer the software detail encoder while manual choices and LAN acceleration remain available");
 Check(encoderPolicy.TryReject(H264Backend.Nvenc)&&encoderPolicy.Select(automaticEncoder)==(H264Backend.QuickSync,false)&&
@@ -895,7 +895,7 @@ foreach(int profile in new[]{0,1,3}){
     var preset=LiveStreamOptions.ForProfile(profile);
     var video=preset.SelectVideo(0,1,0,fullHd,false,false);
     Check(video.Width==1920&&video.Height==1080&&video.Bitrate==preset.BitrateKbps*1000&&video.Fps==preset.Fps&&
-        video.Tuning==(profile==1?EncoderTuning.Speed:profile==3?EncoderTuning.Default:EncoderTuning.Balanced),
+        video.Tuning==(profile==3?EncoderTuning.Default:EncoderTuning.Balanced),
         "every complete profile preserves full HD and applies its own bitrate, FPS and encoder tuning");
     Check(preset.SelectVideo(0,1,450,fullHd,false,false).Bitrate==video.Bitrate&&
         preset.SelectVideo(0,1,450,fullHd,false,false).Width==video.Width,"manual profile keeps selected bitrate and resolution");
@@ -1326,8 +1326,15 @@ Check(!MfDesktopCapture.BitrateRestartNeeded(3200000,3000000)&&MfDesktopCapture.
 Check(!MfDesktopCapture.ShouldProbeGdi(false,1000,0,0)&&!MfDesktopCapture.ShouldProbeGdi(true,1000,975,0)&&
     !MfDesktopCapture.ShouldProbeGdi(true,1000,800,990)&&MfDesktopCapture.ShouldProbeGdi(true,1000,965,980),
     "desktop verification probes are interaction-only and rate limited");
-Check(LiveStreamOptions.ForProfile(1).BitrateKbps==3200&&LiveStreamOptions.ForProfile(3).BitrateKbps==8000,
-    "stream presets preserve higher quality without reducing resolution");
+Check(LiveStreamOptions.ForProfile(1).BitrateKbps==5200&&LiveStreamOptions.ForProfile(0).BitrateKbps==6500&&LiveStreamOptions.ForProfile(3).BitrateKbps==8000,
+    "stream presets improve bitrate without reducing resolution");
+foreach(int profile in new[]{0,1}){
+    var preset=LiveStreamOptions.ForProfile(profile);
+    var software=preset.SelectVideo(0,2,0,fullHd,true,false);
+    var hardwareVideo=preset.SelectVideo(0,2,0,fullHd,false,false);
+    Check(software.Fps==30&&hardwareVideo.Fps==60&&software.Tuning==EncoderTuning.Balanced&&hardwareVideo.Tuning==EncoderTuning.Balanced,
+        "manual responsive profiles share automatic encoder tuning and sustainable software cadence");
+}
 var rateGate=new EncoderRateStabilizer();
 Check(!rateGate.ShouldRestart(3200000,2000000,12000,12000)&&!rateGate.ShouldRestart(3200000,3200000,12500,12000)&&
     !rateGate.ShouldRestart(3200000,2000000,13000,12000)&&!rateGate.ShouldRestart(3200000,2000000,15499,12000)&&
@@ -1422,8 +1429,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     statusStrip.PerformLayout();form.PerformLayout();Application.DoEvents();
     Check(!connectionStatus.Visible&&connectingTitle.Visible&&connectingTitle.Text=="Σύνδεση…"&&
         connectionLoading.Visible&&statusStrip.ClientRectangle.Contains(connectionLoading.Bounds)&&
-        connectionLoading.Width>100,
-        "outgoing connection shows a loading bar instead of technical handshake messages");
+        connectionLoading.Width>100&&connectionLoading.Top-connectingTitle.Bottom>=8&&
+        statusStrip.Margin.Bottom>=8,
+        "outgoing connection shows a spaced loading bar instead of technical handshake messages");
     form.SetConnectionProgress(false);
     connectionStatus.Text="Το άλλο PC δεν είναι διαθέσιμο.";
     Check(connectionStatus.Visible&&!connectionLoading.Visible&&!connectingTitle.Visible,

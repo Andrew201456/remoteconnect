@@ -93,7 +93,7 @@ internal sealed class HomeNavigation : Panel
 // Unknown-duration loading indicator: no invented completion percentage.
 internal sealed class ConnectionLoadingBar : Control
 {
-    readonly System.Windows.Forms.Timer animation=new(){Interval=24};
+    readonly System.Windows.Forms.Timer animation=new(){Interval=15};
     readonly System.Diagnostics.Stopwatch clock=new();
     internal ConnectionLoadingBar()
     {
@@ -121,12 +121,23 @@ internal sealed class ConnectionLoadingBar : Control
         using var track=new SolidBrush(SystemInformation.HighContrast?SystemColors.ControlDark:Color.FromArgb(43,47,66));
         g.FillPath(track,shape);
         int segment=Math.Max(4,Width/3);
-        double phase=(clock.Elapsed.TotalMilliseconds%1250)/1250d;
-        int x=SystemInformation.HighContrast?0:(int)((Width+segment)*phase)-segment;
+        double phase=(clock.Elapsed.TotalMilliseconds%2200)/2200d;
+        double travel=(1-Math.Cos(phase*2*Math.PI))/2;
+        int x=SystemInformation.HighContrast?0:(int)Math.Round((Width-segment-1)*travel);
         var state=g.Save();
         g.SetClip(shape);
-        using var fill=new SolidBrush(SystemInformation.HighContrast?SystemColors.Highlight:Color.FromArgb(166,112,255));
-        g.FillRectangle(fill,x,0,segment,Height);
+        var highlight=new Rectangle(x,0,segment,Height-1);
+        using var capsule=Theme.Round(highlight,Height/2);
+        if(SystemInformation.HighContrast){
+            using var fill=new SolidBrush(SystemColors.Highlight);
+            g.FillPath(fill,capsule);
+        }else{
+            using var fill=new LinearGradientBrush(highlight,Color.FromArgb(112,72,215),Color.FromArgb(112,72,215),0f);
+            fill.InterpolationColors=new ColorBlend{
+                Colors=[Color.FromArgb(112,72,215),Color.FromArgb(200,158,255),Color.FromArgb(112,72,215)],
+                Positions=[0f,.5f,1f]};
+            g.FillPath(fill,capsule);
+        }
         g.Restore(state);
     }
     protected override void Dispose(bool disposing){
