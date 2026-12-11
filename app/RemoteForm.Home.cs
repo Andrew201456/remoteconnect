@@ -2,6 +2,27 @@ internal sealed partial class RemoteForm
 {
     static readonly Color HomeBackground=Color.FromArgb(12,15,30);
     static readonly Color HomePanel=Color.FromArgb(22,24,37);
+    HomeHeroPanel? homeHero;
+    Surface? homeDeviceCard,homeConnectCard;
+    readonly System.Windows.Forms.Timer homeMotion=new(){Interval=40};
+    readonly System.Diagnostics.Stopwatch homeMotionClock=new();
+    internal static bool HomeMotionAllowed(bool visible,bool minimized,bool active,bool sessionActive,bool highContrast,bool animationsEnabled)=>
+        visible&&!minimized&&active&&!sessionActive&&!highContrast&&animationsEnabled;
+    void RefreshHomeMotion(){
+        if(closing||IsDisposed||homeHero==null)return;
+        bool run=HomeMotionAllowed(Visible,WindowState==FormWindowState.Minimized,Form.ActiveForm==this,
+            accepted||IsReconnectingAfterUpdate,SystemInformation.HighContrast,RemotePointer.ClientAnimationsEnabled()!=false);
+        if(run&&!homeMotion.Enabled){homeMotionClock.Start();homeMotion.Start();}
+        else if(!run&&homeMotion.Enabled){homeMotion.Stop();homeMotionClock.Stop();}
+    }
+    void AnimateHome(){
+        double phase=homeMotionClock.Elapsed.TotalSeconds*2*Math.PI/10;
+        double pulse=(1+Math.Sin(phase))/2;
+        if(homeHero!=null){homeHero.Phase=phase;homeHero.Invalidate(true);}
+        foreach(var card in new[]{homeDeviceCard,homeConnectCard})
+            if(card!=null){card.NeonPulse=pulse;card.Invalidate();}
+        join.HomeLight=(1+Math.Sin(phase-.8))/2;join.Invalidate();
+    }
     readonly Label connectingTitle=new(){
         Name="ConnectingTitle",Text="Σύνδεση…",AutoSize=true,Visible=false,
         Font=new Font("Segoe UI Semibold",10),ForeColor=Theme.Text,
@@ -87,6 +108,7 @@ internal sealed partial class RemoteForm
             Name="HomeHero",Dock=DockStyle.Fill,AutoSize=true,ColumnCount=3,Margin=Padding.Empty,
             Padding=new Padding(22,12,22,12),BackColor=HomeBackground
         };
+        homeHero=heading;
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -124,6 +146,7 @@ internal sealed partial class RemoteForm
         workspace.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         var connection=CreateConnectionPanel();
         var device=CreateDevicePanel();
+        homeConnectCard=connection;homeDeviceCard=device;
         connection.Dock=DockStyle.Fill;
         connection.Margin=new Padding(7,0,0,0);
         device.Dock=DockStyle.Fill;

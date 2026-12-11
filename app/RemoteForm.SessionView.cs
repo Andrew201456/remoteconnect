@@ -59,7 +59,7 @@ internal sealed partial class RemoteForm
             mouse.X>=sessionBar.Left&&mouse.X<sessionBar.Right&&fullscreenBarProgress>0;
         if(active&&(atEdge||overBar||overGap||streamMenu.Visible||systemActionsMenu.Visible))
             fullscreenBarHoldUntil=now+500;
-        bool reveal=active&&(atEdge||overBar||overGap||streamMenu.Visible||systemActionsMenu.Visible||now<fullscreenBarHoldUntil);
+        bool reveal=active&&(atEdge||overBar||overGap||streamMenu.Visible||systemActionsMenu.Visible||remoteUpdatePending!=0||now<fullscreenBarHoldUntil);
         double step=SystemInformation.HighContrast?1:elapsed/(reveal?235d:275d);
         fullscreenBarProgress=Math.Clamp(fullscreenBarProgress+(reveal?step:-step),0,1);
         if(fullscreenBarProgress>0){
@@ -401,7 +401,9 @@ internal sealed partial class RemoteForm
             int width=sessionBar.ClientSize.Width;
             brand.Visible=width>=LogicalToDeviceUnits(780);
             foreach(var button in actions)
-                button.Size=new Size(LogicalToDeviceUnits(button==remoteStop&&width>=LogicalToDeviceUnits(780)?115:36),LogicalToDeviceUnits(34));
+                button.Size=new Size(LogicalToDeviceUnits(
+                    button==remoteStop&&width>=LogicalToDeviceUnits(780)?115:
+                    button==remoteUpdateButton&&button.ShowsUpdateProgress&&width>=LogicalToDeviceUnits(780)?90:36),LogicalToDeviceUnits(34));
             int actionWidth=actions.Sum(button=>button.Width+button.Margin.Horizontal);
             int extra=width>=LogicalToDeviceUnits(780)?LogicalToDeviceUnits(120):0;
             int budget=width-sessionBar.Padding.Horizontal-actionWidth-extra-LogicalToDeviceUnits(150);
@@ -411,6 +413,7 @@ internal sealed partial class RemoteForm
                 sessionBar.Region=new Region(shape);
             }
         }
+        refitToolbarActions=FitMonitors;
         sessionBar.SizeChanged+=(_,_)=>FitMonitors();
         DpiChanged+=(_,_)=>FitMonitors();
         sessionBar.Paint+=(_,e)=>{

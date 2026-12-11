@@ -146,9 +146,10 @@ internal sealed class ConnectionLoadingBar : Control
     }
 }
 
-// Static, double-buffered hero artwork: no animation or polling while idle.
+// Double-buffered hero artwork. The owner pauses motion while streaming or hidden.
 internal sealed class HomeHeroPanel : TableLayoutPanel
 {
+    internal double Phase;
     internal HomeHeroPanel(){
         DoubleBuffered=true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
@@ -162,9 +163,10 @@ internal sealed class HomeHeroPanel : TableLayoutPanel
         g.FillRectangle(fill,ClientRectangle);
         using var wave=new GraphicsPath();
         float w=Width,h=Height;
-        wave.AddBezier(w*.46f,h+3,w*.73f,h+8,w*.67f,-h*.35f,w*1.03f,h*.12f);
-        for(int i=14;i>=2;i-=3){
-            using var glow=new Pen(Color.FromArgb(10,151,73,255),i){StartCap=LineCap.Round,EndCap=LineCap.Round};
+        float shift=(float)Math.Sin(Phase)*h*.19f;
+        wave.AddBezier(w*.46f,h+3,w*.73f,h+8+shift,w*.67f,-h*.35f+shift,w*1.03f,h*.12f-shift*.4f);
+        for(int i=20;i>=2;i-=3){
+            using var glow=new Pen(Color.FromArgb(8+(int)(5*(1+Math.Cos(Phase))),151,73,255),i){StartCap=LineCap.Round,EndCap=LineCap.Round};
             g.DrawPath(glow,wave);
         }
         using var color=new LinearGradientBrush(ClientRectangle,Color.FromArgb(106,79,204),Color.FromArgb(97,129,255),0f);
@@ -174,4 +176,65 @@ internal sealed class HomeHeroPanel : TableLayoutPanel
         using var line=new Pen(color,1.5f);
         g.DrawPath(line,wave);
     }
+}
+
+// Real download progress, with interpolation between reports and a marquee
+// only during stages for which no completion percentage exists.
+internal sealed class UpdateProgressMotion : IDisposable
+{
+    readonly Control owner;
+    readonly System.Windows.Forms.Timer timer=new(){Interval=25};
+    readonly System.Diagnostics.Stopwatch clock=new();
+    double from,display;
+    long changedAt;
+    internal bool Active{get;private set;}
+    internal int? Percent{get;private set;}
+    internal UpdateProgressMotion(Control owner){
+        this.owner=owner;
+        timer.Tick+=(_,_)=>{
+            Advance();
+            owner.Invalidate();
+            if(Percent.HasValue&&Math.Abs(display-Percent.Value)<.01)timer.Stop();
+        };
+    }
+    internal void Set(bool active,int? percent){
+        if(!active)percent=null;
+        if(percent.HasValue)percent=Math.Clamp(percent.Value,0,100);
+        if(Active==active&&Percent==percent)return;
+        Advance();
+        if(!Active||!Percent.HasValue)display=0;
+        Active=active;Percent=percent;from=display;
+        if(!active){timer.Stop();clock.Reset();display=0;}
+        else{
+            if(!clock.IsRunning)clock.Start();
+            changedAt=clock.ElapsedMilliseconds;
+            RefreshVisibility();
+        }
+        owner.Invalidate();
+    }
+    void Advance(){
+        if(!Active||Percent is not int target)return;
+        double p=Math.Clamp((clock.ElapsedMilliseconds-changedAt)/180d,0,1);
+        display=from+(target-from)*p*p*(3-2*p);
+    }
+    internal void RefreshVisibility(){
+        if(!Active||!owner.Visible||owner.IsDisposed||SystemInformation.HighContrast)timer.Stop();
+        else if(Percent==null||Math.Abs(display-Percent.Value)>.01)timer.Start();
+    }
+    internal void Draw(Graphics g,Rectangle bounds){
+        if(bounds.Width<2||bounds.Height<2)return;
+        using var shape=Theme.Round(bounds,bounds.Height/2);
+        using var track=new SolidBrush(Color.FromArgb(48,52,75));
+        g.FillPath(track,shape);
+        var saved=g.Save();g.SetClip(shape);
+        int width=Percent.HasValue?(int)Math.Round(bounds.Width*(SystemInformation.HighContrast?Percent.Value:display)/100):Math.Max(2,bounds.Width/3);
+        int x=Percent.HasValue?bounds.Left:bounds.Left+(int)((bounds.Width-width)*(1-Math.Cos(clock.ElapsedMilliseconds%1800/1800d*2*Math.PI))/2);
+        if(width>0){
+            var fillBounds=new Rectangle(x,bounds.Y,width,bounds.Height);
+            using var fill=new LinearGradientBrush(fillBounds,Color.FromArgb(141,77,239),Color.FromArgb(187,157,255),0f);
+            g.FillRectangle(fill,fillBounds);
+        }
+        g.Restore(saved);
+    }
+    public void Dispose()=>timer.Dispose();
 }

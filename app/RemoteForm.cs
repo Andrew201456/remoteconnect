@@ -148,13 +148,18 @@ internal sealed partial class RemoteForm : Form
         Controls.Add(homeRoot);
         Controls.Add(sessionRoot);
         ResumeLayout(true);
+        homeMotion.Tick+=(_,_)=>AnimateHome();
+        Activated+=(_,_)=>RefreshHomeMotion();
+        Deactivate+=(_,_)=>{homeMotion.Stop();homeMotionClock.Stop();};
+        Disposed+=(_,_)=>homeMotion.Dispose();
         Resize += (_,_) => {
             bool minimized=WindowState==FormWindowState.Minimized;
             presentationSuspended=minimized||!Visible;
             if(minimized!=minimizing){minimizing=minimized;StreamTrace.Write("window "+(minimized?"minimized":"restored"));}
             if(!minimized) { ApplyViewerLayout(); PresentLatestDesktop(); screen.Invalidate(); }
+            RefreshHomeMotion();
         };
-        VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();};
+        VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();RefreshHomeMotion();};
         LoadSettings();
         UpdateButtons();
         if(startServices)Shown+=async (_,_)=>await StartServicesAsync(updated.HasValue);

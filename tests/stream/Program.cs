@@ -1387,6 +1387,14 @@ Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rec
     LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
     "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
+Check(RemoteForm.HomeMotionAllowed(true,false,true,false,false,true)&&
+    !RemoteForm.HomeMotionAllowed(true,false,true,true,false,true)&&
+    !RemoteForm.HomeMotionAllowed(true,true,true,false,false,true)&&
+    !RemoteForm.HomeMotionAllowed(false,false,true,false,false,true)&&
+    !RemoteForm.HomeMotionAllowed(true,false,false,false,false,true)&&
+    !RemoteForm.HomeMotionAllowed(true,false,true,false,true,true)&&
+    !RemoteForm.HomeMotionAllowed(true,false,true,false,false,false),
+    "home motion pauses when minimized, unfocused, streaming or system animations are disabled");
 const int compactWidth=650,homeHeight=478,wideWidth=916;
 foreach(int width in new[]{wideWidth,compactWidth,780}){
     form.ClientSize=new Size(width,homeHeight);
@@ -1503,6 +1511,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     Application.DoEvents();
     var measured=TextRenderer.MeasureText(progressText,progress.Font,Size.Empty,TextFormatFlags.SingleLine);
     var screenBounds=new Rectangle(form.PointToClient(progress.PointToScreen(Point.Empty)),progress.Size);
+    Check(updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:52},
+        "local updater displays the real download percentage in a progress bar");
     Check(progress.Visible&&progress.Text==progressText&&progress.Width>=measured.Width&&progress.Height>=measured.Height
         &&footer.ClientRectangle.Contains(progress.Bounds)&&form.ClientRectangle.Contains(screenBounds)
         &&content.Bottom<=footer.Top&&updateButton.Text.Contains("Έλεγχος νέων εκδόσεων"),
@@ -1531,7 +1541,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     }
     form.SetUpdateProgress(null);
     updateButton.Enabled=true;
-    Check(!progress.Visible,"updater footer releases its progress row after the download");
+    Check(!progress.Visible&&updateButton is ActionButton {ShowsUpdateProgress:false},"updater footer releases its progress row after the download");
     if((width==wideWidth||width==compactWidth)&&captureUi){
         foreach(var input in inputs.Where(b=>!b.ReadOnly))input.Enabled=true;
         connect.Enabled=true;
@@ -1714,7 +1724,8 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         long deadline=Environment.TickCount64+2000;
         while(updateButton.Text!="42%"&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
         var updateStatus=Children(form).OfType<Label>().Single(l=>l.Name=="SessionStatus");
-        Check(updateButton.Text=="42%"&&!updateButton.Enabled&&updateStatus.Text.Contains("42%"),
+        Check(updateButton.Text=="42%"&&!updateButton.Enabled&&updateStatus.Text.Contains("42%")&&
+            updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:42},
             "authenticated download progress appears in the toolbar without enabling another request");
         var delayedProgress=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",21);
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,delayedProgress])!)&&updateButton.Text=="42%",

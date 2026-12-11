@@ -162,6 +162,7 @@ internal sealed partial class RemoteForm
         systemActionsButton.Enabled=CanControl;
         remoteStop.Enabled=CanControl||IsReconnectingAfterUpdate;
         RefreshRemoteUpdateButton();
+        RefreshHomeMotion();
         resume.Visible=paused&&Configured&&session==null&&!busy;
         RefreshTray();
     }
@@ -214,11 +215,26 @@ internal sealed partial class RemoteForm
             text?.Contains("δεν ολοκληρώθηκε",StringComparison.OrdinalIgnoreCase)==true?Theme.Error:
             text?.StartsWith("Διαθέσιμη νέα έκδοση",StringComparison.Ordinal)==true?Theme.Accent:Theme.Muted;
         updateProgress.Visible=text!=null;
+        bool working=text!=null&&(text.StartsWith("Έλεγχος για νέα έκδοση",StringComparison.Ordinal)||
+            text.StartsWith("Λήψη νέας έκδοσης",StringComparison.Ordinal)||
+            text.StartsWith("Έλεγχος αρχείου",StringComparison.Ordinal)||
+            text.StartsWith("Προετοιμασία H.264",StringComparison.Ordinal)||
+            text.StartsWith("Λήψη H.264",StringComparison.Ordinal)||
+            text.StartsWith("Εγκατάσταση H.264",StringComparison.Ordinal))&&
+            !text.Contains("απέτυχε",StringComparison.OrdinalIgnoreCase);
+        int? percent=null;
+        if(working&&text!.EndsWith('%')){
+            int start=text.LastIndexOf('·');
+            if(start>=0&&int.TryParse(text.AsSpan(start+1,text.Length-start-2).Trim(),out int value))
+                percent=Math.Clamp(value,0,100);
+        }
+        update.SetUpdateIndicator(working,percent);
     }
 
     internal void SetUpdateResult(string? text)
     {
         SetUpdateProgress(text);
+        update.SetUpdateIndicator(false);
         if(text!=null)updateResultTimer.Start();
     }
 

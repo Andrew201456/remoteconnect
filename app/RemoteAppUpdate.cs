@@ -44,6 +44,7 @@ internal sealed partial class RemoteForm
     object? viewerJoin;
     int updateRequestId,remoteUpdatePending;
     int? remoteUpdatePercent;
+    Action? refitToolbarActions;
     string? remoteUpdateNotice;
     long remoteUpdateNoticeUntil;
 
@@ -62,6 +63,9 @@ internal sealed partial class RemoteForm
             remoteUpdateButton.Glyph=ButtonGlyph.Update;
             remoteUpdateButton.Text="↻";
         }
+        bool wasProgress=remoteUpdateButton.ShowsUpdateProgress;
+        remoteUpdateButton.SetUpdateIndicator(remoteUpdatePending!=0,remoteUpdatePercent);
+        if(wasProgress!=remoteUpdateButton.ShowsUpdateProgress)refitToolbarActions?.Invoke();
         remoteUpdateButton.AccessibleDescription=description;
         monitorTips.SetToolTip(remoteUpdateButton,RemoteUpdateLabel+"\r\n"+description);
     }

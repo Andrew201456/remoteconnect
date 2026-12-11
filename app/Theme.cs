@@ -85,6 +85,7 @@ internal sealed class Surface : TableLayoutPanel
     internal Color GradientEnd;
     internal Color BorderTint;
     internal bool NeonEdge;
+    internal double NeonPulse;
 
     internal Surface(int columns)
     {
@@ -115,7 +116,7 @@ internal sealed class Surface : TableLayoutPanel
         g.FillPath(fill,shape);
         if(NeonEdge&&themed&&Width>8&&Height>8){
             using var glowPath=Theme.Round(new Rectangle(2,2,Width-5,Height-5),Math.Max(5,CornerRadius-2));
-            using var glow=new Pen(Color.FromArgb(28,139,92,246),4);
+            using var glow=new Pen(Color.FromArgb(28+(int)(NeonPulse*38),139,92,246),4);
             g.DrawPath(glow,glowPath);
             using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(166,99,238),Color.FromArgb(86,123,214),35f);
             using var edge=new Pen(edgeBrush,1.2f);
@@ -139,6 +140,12 @@ internal sealed class ActionButton : Button
     internal bool Quiet;
     internal bool VioletAccent;
     internal bool HomePrimary;
+    internal double HomeLight;
+    internal readonly UpdateProgressMotion ProgressMotion;
+    internal bool ShowsUpdateProgress=>ProgressMotion.Active;
+    internal int? UpdatePercent=>ProgressMotion.Percent;
+    internal void SetUpdateIndicator(bool active,int? percent=null)=>ProgressMotion.Set(active,percent);
+
     internal string? SecondaryText;
     internal MenuSymbol LeadingSymbol;
     internal bool StatusPill;
@@ -162,6 +169,7 @@ internal sealed class ActionButton : Button
 
     internal ActionButton()
     {
+        ProgressMotion=new UpdateProgressMotion(this);
         DoubleBuffered=true;
         FlatStyle=FlatStyle.Flat;
         FlatAppearance.BorderSize=0;
@@ -186,6 +194,7 @@ internal sealed class ActionButton : Button
     {
         base.OnVisibleChanged(e);
         if(!Visible)ResetHover();
+        ProgressMotion?.RefreshVisibility();
     }
 
     void SetHover(bool isHovered)
@@ -229,6 +238,7 @@ internal sealed class ActionButton : Button
         if(disposing){
             hoverTimer?.Dispose();
             hoverTimer=null;
+            ProgressMotion.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -287,6 +297,15 @@ internal sealed class ActionButton : Button
                 : new SolidBrush(fillColor);
             g.FillPath(fill,shape);
             if(HomePrimary&&Enabled){
+                if(HomeLight>0){
+                    var saved=g.Save();g.SetClip(shape);
+                    using var sheen=new LinearGradientBrush(ClientRectangle,Color.Transparent,Color.Transparent,0f);
+                    float center=(float)(.12+HomeLight*.76);
+                    sheen.InterpolationColors=new ColorBlend{
+                        Colors=[Color.Transparent,Color.Transparent,Color.FromArgb(38,255,255,255),Color.Transparent,Color.Transparent],
+                        Positions=[0f,Math.Max(.001f,center-.12f),center,Math.Min(.999f,center+.12f),1f]};
+                    g.FillRectangle(sheen,ClientRectangle);g.Restore(saved);
+                }
                 using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(233,170,255),Color.FromArgb(142,157,255),0f);
                 using var edgePen=new Pen(edgeBrush,1.3f);
                 g.DrawPath(edgePen,shape);
@@ -299,6 +318,15 @@ internal sealed class ActionButton : Button
             g.DrawPath(border,shape);
         }
         Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):StatusPill?ForeColor:muted;
+        if(ShowsUpdateProgress){
+            int pad=LogicalToDeviceUnits(5),height=LogicalToDeviceUnits(5);
+            var track=new Rectangle(pad,Height-height-LogicalToDeviceUnits(6),Math.Max(1,Width-pad*2),height);
+            TextRenderer.DrawText(g,UpdatePercent is int pct&&Name=="RemoteAppUpdate"?$"{pct}%":
+                Name=="RemoteAppUpdate"?"…":Text,Font,new Rectangle(pad,1,Math.Max(1,Width-pad*2),Math.Max(1,track.Top-2)),
+                Theme.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+            ProgressMotion.Draw(g,track);
+            return;
+        }
         if(glyph==ButtonGlyph.None&&SecondaryText is {Length:>0} subtitle){
             int left=LeadingSymbol==MenuSymbol.None?10:32;
             if(LeadingSymbol!=MenuSymbol.None)MenuSymbols.Draw(g,LeadingSymbol,new Rectangle(9,(Height-16)/2,16,16),selected?accent:muted);
