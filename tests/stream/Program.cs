@@ -1778,8 +1778,9 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         }while(ready?.Type=="release");
         Check(ready is {Type:"appUpdateReady"}&&ready.UpdateRequestId==request.UpdateRequestId,
             "viewer acknowledges restart only after recording the pending reconnect");
-        Check(((ActionButton)updateButton).Glyph==ButtonGlyph.Update&&updateStatus.Text.Contains("Επανεκκίνηση"),
-            "restart restores the update icon and advances the status");
+        Check(updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:90}&&
+            updateStatus.Text.Contains("Επανεκκίνηση"),
+            "restart preserves installation progress until the new version is confirmed");
         Check(Press(Keys.F11)&&form.FormBorderStyle==FormBorderStyle.None,"enter fullscreen before the planned interruption");
         var oldBounds=form.Bounds;
         formType.GetMethod("End",ports)!.Invoke(form,["Offline",true]);
