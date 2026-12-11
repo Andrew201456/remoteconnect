@@ -1420,8 +1420,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         homeSettings.Parent?.Name=="HomeHero","settings remain accessible in the hero header");
     Check(connectionForm is Surface {NeonEdge:true}&&devicePanel is Surface {NeonEdge:true}&&
         controls.OfType<ActionButton>().Single(b=>b.Text=="Σύνδεση") is ActionButton {HomePrimary:true},"home cards and connection action use the neon theme");
-    Check(navigation.Controls.OfType<ActionButton>().Count(b=>b.Glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)==3,
-        "navigation destinations have matching icons and text");
+    Check(!controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Glyph is (ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)),
+        "obsolete home navigation icons are absent");
     Check(controls.OfType<ActionButton>().Single(b=>b.Text=="Αντιγραφή").AccessibleName=="Αντιγραφή του ID μου",
         "copy icon has an accessible name");
     Check(connectionForm.Controls.OfType<Label>().Any(l=>l.Text=="ID υπολογιστή")
