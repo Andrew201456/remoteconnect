@@ -26,7 +26,7 @@ internal sealed class HomeEmblem : Control
         g.Restore(state);
     }
 
-    static void DrawFlame(Graphics g)
+    internal static void DrawFlame(Graphics g)
     {
         using var shape=new GraphicsPath();
         shape.AddBezier(16,37,5,34,4,23,11,15);
@@ -222,8 +222,40 @@ internal sealed class UpdateProgressMotion : IDisposable
 internal sealed class AmbientGlow : Control
 {
     double phase;
-    Rectangle[] protectedBounds=[];
+    internal readonly record struct Cutout(Rectangle Bounds,int Radius);
+    Cutout[] protectedBounds=[];
     Size maskSize;
+    HomeEmblem? brandEmblem;
+    Label? brandTitle,brandSubtitle;
+
+    internal void SetBrandArtwork(HomeEmblem emblem,Label title,Label subtitle){
+        brandEmblem=emblem;brandTitle=title;brandSubtitle=subtitle;
+        Invalidate();
+    }
+
+    Rectangle ArtworkBounds(Control control){
+        var bounds=control.ClientRectangle;
+        for(Control? p=control;p!=null&&p!=Parent;p=p.Parent)bounds.Offset(p.Left,p.Top);
+        return bounds;
+    }
+
+    void PaintBrand(Graphics g){
+        if(brandEmblem is {Visible:true,IsDisposed:false} emblem){
+            var bounds=ArtworkBounds(emblem);
+            var saved=g.Save();
+            g.TranslateTransform(bounds.X,bounds.Y);
+            g.ScaleTransform(bounds.Width/40f,bounds.Height/40f);
+            HomeEmblem.DrawFlame(g);
+            g.Restore(saved);
+        }
+        foreach(var label in new[]{brandTitle,brandSubtitle}){
+            if(label is not {Visible:true,IsDisposed:false})continue;
+            var bounds=ArtworkBounds(label);
+            TextRenderer.DrawText(g,label.Text,label.Font,bounds,
+                SystemInformation.HighContrast?SystemColors.WindowText:label.ForeColor,
+                TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+        }
+    }
     internal AmbientGlow(){
         SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|
             ControlStyles.Opaque|ControlStyles.ResizeRedraw,true);
@@ -232,12 +264,17 @@ internal sealed class AmbientGlow : Control
         BackColor=Color.FromArgb(12,15,30);
         AccessibleRole=AccessibleRole.Graphic;
     }
-    internal void SetProtectedBounds(IEnumerable<Rectangle> bounds){
-        var next=bounds.Where(r=>r.Width>0&&r.Height>0).ToArray();
+    internal void SetProtectedBounds(IEnumerable<Cutout> bounds){
+        var next=bounds.Where(r=>r.Bounds.Width>0&&r.Bounds.Height>0).ToArray();
         if(maskSize==ClientSize&&protectedBounds.SequenceEqual(next)&&Region!=null)return;
         protectedBounds=next;maskSize=ClientSize;
         using var mask=new Region(ClientRectangle);
-        foreach(var rect in next)mask.Exclude(rect);
+        foreach(var cutout in next){
+            if(cutout.Radius<=0){mask.Exclude(cutout.Bounds);continue;}
+            // Match the rounded visual contour, not its rectangular HWND.
+            using var outline=Theme.Round(cutout.Bounds,cutout.Radius);
+            mask.Exclude(outline);
+        }
         var previous=Region;
         Region=mask.Clone();
         previous?.Dispose();
@@ -251,8 +288,9 @@ internal sealed class AmbientGlow : Control
     }
     protected override void OnPaintBackground(PaintEventArgs e){}
     protected override void OnPaint(PaintEventArgs e){
-        var g=e.Graphics;g.Clear(BackColor);
-        if(SystemInformation.HighContrast||Width<3||Height<3)return;
+        var g=e.Graphics;g.Clear(SystemInformation.HighContrast?SystemColors.Window:BackColor);
+        if(Width<3||Height<3)return;
+        if(SystemInformation.HighContrast){PaintBrand(g);return;}
         float w=Width,h=Height;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using var ground=new LinearGradientBrush(ClientRectangle,Color.FromArgb(15,17,36),Color.FromArgb(17,15,34),35f);
@@ -281,5 +319,8 @@ internal sealed class AmbientGlow : Control
             using var line=new Pen(fade,1.7f);g.DrawPath(line,wave);
         }
         Ribbon(-.16f,1f);Ribbon(.35f,.48f);
+        // Keep semantic controls in the layout for accessibility and scaling,
+        // but composite the logo and text here without their opaque rectangles.
+        PaintBrand(g);
     }
 }

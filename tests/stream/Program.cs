@@ -1469,6 +1469,13 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         var center=ambient.PointToClient(foreground.PointToScreen(new Point(foreground.Width/2,foreground.Height/2)));
         Check(ambient.Region!=null&&!ambient.Region.IsVisible(center),"ambient region excludes foreground controls");
     }
+    foreach(var foreground in new Control[]{devicePanel,connectionForm,homeSettings,controls.OfType<ActionButton>().Single(b=>b.Name=="HomeHistory")}){
+        var corner=ambient.PointToClient(foreground.PointToScreen(new Point(1,1)));
+        Check(ambient.Region!.IsVisible(corner),"animated background extends into rounded foreground corners");
+    }
+    var logoText=controls.OfType<Label>().Single(b=>b.Name=="AppWordmark");
+    var brandCenter=ambient.PointToClient(logoText.PointToScreen(new Point(logoText.Width/2,logoText.Height/2)));
+    Check(ambient.Region!.IsVisible(brandCenter),"branding is composited on the continuous background without a dark rectangle");
     var gap=ambient.PointToClient(devicePanel.PointToScreen(new Point(devicePanel.Width+6,devicePanel.Height/2)));
     Check(ambient.Region!.IsVisible(gap)&&connectionForm.Left-devicePanel.Right>=18,
         "cards are separated by a continuous animated background gutter");

@@ -9,10 +9,17 @@ internal sealed partial class RemoteForm
     readonly List<Control> ambientForeground=[];
     void FitAmbientMask(){
         if(homeCanvas==null||homeCanvas.IsDisposed||homeAmbient.IsDisposed)return;
-        Rectangle InCanvas(Control control){
+        AmbientGlow.Cutout InCanvas(Control control){
             var bounds=control.ClientRectangle;
             for(Control? p=control;p!=null&&p!=homeCanvas;p=p.Parent)bounds.Offset(p.Left,p.Top);
-            return bounds;
+            int radius=0;
+            if(control is Surface surface){
+                radius=surface.BackColor==Theme.Field?7:surface.CornerRadius;
+                bounds.Width=Math.Max(1,bounds.Width-1);bounds.Height=Math.Max(1,bounds.Height-1);
+            }else if(control is ActionButton){
+                radius=10;bounds.Inflate(-1,-1);
+            }else if(ReferenceEquals(control,updates))radius=LogicalToDeviceUnits(12);
+            return new AmbientGlow.Cutout(bounds,radius);
         }
         homeAmbient.SetProtectedBounds(ambientForeground.Where(c=>c.Visible).Select(InCanvas));
     }
@@ -336,7 +343,10 @@ internal sealed partial class RemoteForm
         targetId.EnabledChanged+=(_,_)=>historyButton.Enabled=targetId.Enabled;
         heading.Controls.Add(historyButton,3,0);
         heading.Controls.Add(settings,4,0);
-        ProtectFromAmbient(emblem,brand,historyButton,settings);
+        homeAmbient.SetBrandArtwork(emblem,wordmark,subtitle);
+        // The ambient canvas composites branding; only interactive buttons
+        // need native-window cutouts in this row.
+        ProtectFromAmbient(historyButton,settings);
         return heading;
     }
 
