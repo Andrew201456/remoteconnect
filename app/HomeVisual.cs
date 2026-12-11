@@ -88,3 +88,49 @@ internal sealed class HomeNavigation : Panel
         g.DrawLine(divider,Width-1,0,Width-1,bottom);
     }
 }
+
+
+// Unknown-duration loading indicator: no invented completion percentage.
+internal sealed class ConnectionLoadingBar : Control
+{
+    readonly System.Windows.Forms.Timer animation=new(){Interval=24};
+    readonly System.Diagnostics.Stopwatch clock=new();
+    internal ConnectionLoadingBar()
+    {
+        SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|
+            ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
+        TabStop=false;
+        animation.Tick+=(_,_)=>Invalidate();
+    }
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if(Visible&&!IsDisposed&&!SystemInformation.HighContrast){
+            clock.Restart();animation.Start();
+        }else{
+            animation.Stop();clock.Reset();
+        }
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if(Width<3||Height<3)return;
+        var g=e.Graphics;
+        g.Clear(Parent?.BackColor??Theme.Night);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using var shape=Theme.Round(new Rectangle(0,0,Width-1,Height-1),Height/2);
+        using var track=new SolidBrush(SystemInformation.HighContrast?SystemColors.ControlDark:Color.FromArgb(43,47,66));
+        g.FillPath(track,shape);
+        int segment=Math.Max(4,Width/3);
+        double phase=(clock.Elapsed.TotalMilliseconds%1250)/1250d;
+        int x=SystemInformation.HighContrast?0:(int)((Width+segment)*phase)-segment;
+        var state=g.Save();
+        g.SetClip(shape);
+        using var fill=new SolidBrush(SystemInformation.HighContrast?SystemColors.Highlight:Color.FromArgb(166,112,255));
+        g.FillRectangle(fill,x,0,segment,Height);
+        g.Restore(state);
+    }
+    protected override void Dispose(bool disposing){
+        if(disposing)animation.Dispose();
+        base.Dispose(disposing);
+    }
+}

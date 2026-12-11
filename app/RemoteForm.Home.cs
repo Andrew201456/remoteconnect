@@ -3,6 +3,22 @@ internal sealed partial class RemoteForm
     static readonly Color HomeBackground=Color.FromArgb(13,15,25);
     static readonly Color HomePanel=Color.FromArgb(22,24,37);
     readonly List<string> recentConnections=[];
+    readonly Label connectingTitle=new(){
+        Name="ConnectingTitle",Text="Σύνδεση…",AutoSize=true,Visible=false,
+        Font=new Font("Segoe UI Semibold",10),ForeColor=Theme.Text,
+        Margin=new Padding(0,0,0,7),BackColor=Color.Transparent
+    };
+    readonly ConnectionLoadingBar connectingProgress=new(){
+        Name="ConnectingProgress",Visible=false,Dock=DockStyle.Fill,Height=7,
+        Margin=Padding.Empty,MinimumSize=new Size(1,7),AccessibleName="Σύνδεση σε εξέλιξη"
+    };
+
+    internal void SetConnectionProgress(bool connecting)
+    {
+        status.Visible=!connecting;
+        connectingTitle.Visible=connecting;
+        connectingProgress.Visible=connecting;
+    }
 
     Control BuildHomeView()
     {
@@ -173,7 +189,7 @@ internal sealed partial class RemoteForm
     Surface CreateHomeStatus()
     {
         var strip=new Surface(1){
-            Name="HomeStatus",Padding=new Padding(13,8,13,8),Margin=new Padding(0,13,0,0),
+            Name="HomeStatus",RowCount=3,Padding=new Padding(13,8,13,8),Margin=new Padding(0,13,0,0),
             BackColor=Color.FromArgb(22,30,43),BorderTint=Color.FromArgb(46,59,77),CornerRadius=9
         };
         status.ForeColor=Theme.Muted;
@@ -187,7 +203,10 @@ internal sealed partial class RemoteForm
             if(!CanControl)monitorTips.SetToolTip(status,status.Text);
         };
 
+        for(int i=0;i<3;i++)strip.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         strip.Controls.Add(status,0,0);
+        strip.Controls.Add(connectingTitle,0,1);
+        strip.Controls.Add(connectingProgress,0,2);
         strip.SizeChanged+=(_,_)=>{
             int width=strip.DisplayRectangle.Width;
             var limit=new Size(width,status.Font.Height*3);

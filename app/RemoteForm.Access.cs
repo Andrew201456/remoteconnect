@@ -143,6 +143,7 @@ internal sealed partial class RemoteForm
         join.Enabled=registered&&idle&&startupCodecCancel==null;
         targetId.Enabled=remotePassword.Enabled=idle;
         stop.Visible=session!=null&&!listening;
+        SetConnectionProgress(session is {Host:false}&&!accepted&&!IsReconnectingAfterUpdate);
         SetSessionDot(CanControl&&screen.Image!=null?Theme.Ready:
             CanControl?Color.FromArgb(237,185,104):Theme.Muted);
         streamOptionsButton.Enabled=CanControl;

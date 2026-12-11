@@ -1383,6 +1383,21 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     Check(statusStrip.Name=="HomeStatus"&&statusStrip.Parent==devicePanel&&
         statusStrip.ClientRectangle.Contains(connectionStatus.Bounds)&&
         statusStrip.Parent!.ClientRectangle.Contains(statusStrip.Bounds),"connection feedback fits inside the local-device card");
+    var connectionLoading=controls.OfType<ConnectionLoadingBar>().Single(c=>c.Name=="ConnectingProgress");
+    var connectingTitle=controls.OfType<Label>().Single(c=>c.Name=="ConnectingTitle");
+    Check(!connectionLoading.Visible&&!connectingTitle.Visible&&connectionStatus.Visible,
+        "connection progress is hidden when idle");
+    form.SetConnectionProgress(true);
+    connectionStatus.Text="Έλεγχος WebRTC P2P…";
+    statusStrip.PerformLayout();form.PerformLayout();Application.DoEvents();
+    Check(!connectionStatus.Visible&&connectingTitle.Visible&&connectingTitle.Text=="Σύνδεση…"&&
+        connectionLoading.Visible&&statusStrip.ClientRectangle.Contains(connectionLoading.Bounds)&&
+        connectionLoading.Width>100,
+        "outgoing connection shows a loading bar instead of technical handshake messages");
+    form.SetConnectionProgress(false);
+    connectionStatus.Text="Το άλλο PC δεν είναι διαθέσιμο.";
+    Check(connectionStatus.Visible&&!connectionLoading.Visible&&!connectingTitle.Visible,
+        "the progress indicator is removed and connection errors stay visible");
     Check(connect.Width>150,"full width connect button");
     Check(connect.Top-connectionForm.Controls.OfType<Surface>().Max(c=>c.Bottom)<30,
         "connection action follows the password field closely");
