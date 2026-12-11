@@ -25,8 +25,8 @@ internal sealed class GpuDesktopPresenter : IDisposable
            client.Width<=0||client.Height<=0||rect.IsEmpty)return false;
         try{
             if(target==null||window!=hwnd||clientSize!=client){
-                Reset();
-                factory=D2D1.D2D1CreateFactory<ID2D1Factory>();
+                ReleaseTarget();
+                factory??=D2D1.D2D1CreateFactory<ID2D1Factory>();
                 var format=new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm,Vortice.DCommon.AlphaMode.Ignore);
                 target=factory.CreateHwndRenderTarget(
                     new RenderTargetProperties(RenderTargetType.Hardware,format,96,96,RenderTargetUsage.None,Vortice.Direct2D1.FeatureLevel.Default),
@@ -63,10 +63,13 @@ internal sealed class GpuDesktopPresenter : IDisposable
     }
     internal static bool NeedsBackgroundClear(System.Drawing.Size client,Rectangle rect)=>
         rect.Left>0||rect.Top>0||rect.Right<client.Width||rect.Bottom<client.Height;
-    internal void Reset(){
+    void ReleaseTarget(){
         uploaded=null;texture?.Dispose();texture=null;
-        target?.Dispose();target=null;factory?.Dispose();factory=null;
+        target?.Dispose();target=null;
         window=0;clientSize=imageSize=System.Drawing.Size.Empty;
+    }
+    internal void Reset(){
+        ReleaseTarget();factory?.Dispose();factory=null;
     }
     public void Dispose()=>Reset();
 }

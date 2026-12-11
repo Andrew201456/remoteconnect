@@ -1230,6 +1230,8 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     Check(streamMenu.Items.Count==1&&!streamMenu.Items.OfType<ToolStripMenuItem>().Any(),"custom settings panel has no native cascading menus");
     Check(buttons.Count(x=>x.Name.StartsWith("StreamProfile"))==4&&buttons.Single(x=>x.Text==LiveSessionMenu.BalancedLabel).BackColor==Theme.Selected,
         "four profile buttons with selected state");
+    Check(buttons.Where(x=>x.Name.StartsWith("StreamProfile")).All(b=>!string.IsNullOrEmpty(b.SecondaryText)),
+        "profile cards show concise descriptions without changing their actions");
     streamMenu.Show(form,new Point(20,35));Application.DoEvents();
     Check(Screen.FromControl(form).WorkingArea.Contains(streamMenu.Bounds),"settings stay inside the session display");
     Check(new[]{"ΠΡΟΦΙΛ ΡΟΗΣ","ΟΘΟΝΗ","ΗΧΟΣ","ΑΡΧΕΙΑ"}.All(title=>Children(panel).OfType<Label>().Any(l=>l.Text==title)),

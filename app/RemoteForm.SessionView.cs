@@ -5,14 +5,14 @@ internal sealed partial class RemoteForm
     bool monitorShortcutDown;
     string? sessionNotice;
     long sessionNoticeUntil;
-    readonly System.Windows.Forms.Timer fullscreenBarTimer=new(){Interval=16};
+    readonly System.Windows.Forms.Timer fullscreenBarTimer=new(){Interval=12};
     double fullscreenBarProgress;
     long fullscreenBarTick,fullscreenBarHoldUntil;
 
     internal static int FullscreenBarOffset(int height,double progress)
     {
         double p=Math.Clamp(progress,0,1);
-        double eased=p*p*(3-2*p);
+        double eased=p*p*p*(p*(p*6-15)+10);
         return (int)Math.Round(-height*(1-eased));
     }
 
@@ -34,7 +34,9 @@ internal sealed partial class RemoteForm
         if(width<=0)return;
         var bounds=new Rectangle((ClientSize.Width-width)/2,
             FullscreenBarOffset(height,fullscreenBarProgress)+(int)Math.Round(LogicalToDeviceUnits(7)*fullscreenBarProgress),width,height);
-        if(sessionBar.Bounds!=bounds)sessionBar.Bounds=bounds;
+        // A slide is a position change, not a relayout of all child controls.
+        if(sessionBar.Size!=bounds.Size)sessionBar.Bounds=bounds;
+        else if(sessionBar.Location!=bounds.Location)sessionBar.Location=bounds.Location;
     }
 
     void AnimateFullscreenBar()
@@ -44,17 +46,21 @@ internal sealed partial class RemoteForm
             return;
         }
         long now=Environment.TickCount64;
-        long elapsed=fullscreenBarTick==0?16:Math.Clamp(now-fullscreenBarTick,0,50);
-        fullscreenBarTick=now;
+        long tick=Stopwatch.GetTimestamp();
+        double elapsed=fullscreenBarTick==0?12:Math.Clamp(Stopwatch.GetElapsedTime(fullscreenBarTick,tick).TotalMilliseconds,0,100);
+        fullscreenBarTick=tick;
         var mouse=PointToClient(Cursor.Position);
         bool inWindow=ClientRectangle.Contains(mouse);
         bool active=Form.ActiveForm==this||streamMenu.Visible||systemActionsMenu.Visible;
         bool atEdge=inWindow&&mouse.Y<LogicalToDeviceUnits(5);
         bool overBar=sessionBar.Visible&&sessionBar.Bounds.Contains(mouse);
-        if(active&&(atEdge||overBar||streamMenu.Visible||systemActionsMenu.Visible))
-            fullscreenBarHoldUntil=now+350;
-        bool reveal=active&&(atEdge||overBar||streamMenu.Visible||systemActionsMenu.Visible||now<fullscreenBarHoldUntil);
-        double step=SystemInformation.HighContrast?1:elapsed/180d;
+        // The small gap above the floating bar is part of its hover region.
+        bool overGap=inWindow&&mouse.Y<LogicalToDeviceUnits(12)&&
+            mouse.X>=sessionBar.Left&&mouse.X<sessionBar.Right&&fullscreenBarProgress>0;
+        if(active&&(atEdge||overBar||overGap||streamMenu.Visible||systemActionsMenu.Visible))
+            fullscreenBarHoldUntil=now+500;
+        bool reveal=active&&(atEdge||overBar||overGap||streamMenu.Visible||systemActionsMenu.Visible||now<fullscreenBarHoldUntil);
+        double step=SystemInformation.HighContrast?1:elapsed/(reveal?235d:275d);
         fullscreenBarProgress=Math.Clamp(fullscreenBarProgress+(reveal?step:-step),0,1);
         if(fullscreenBarProgress>0){
             PositionFullscreenBar();

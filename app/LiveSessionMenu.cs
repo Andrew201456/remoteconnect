@@ -9,8 +9,8 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly Action<int> volumeChanged;
     readonly Dictionary<int,ActionButton> profileButtons=[];
     // Static row heights plus the outer padding; monitor and volume rows are dynamic.
-    const int BaseHeight=290;
-    static readonly Color PanelBackground=Color.FromArgb(17,20,31);
+    const int BaseHeight=342;
+    static readonly Color PanelBackground=Color.FromArgb(19,22,32),OptionBackground=Color.FromArgb(27,32,46);
     readonly RowStyle volumeRow=new(SizeType.Absolute,0);
     readonly TableLayoutPanel volumeControls;
     readonly MonitorPicker monitorPicker=new(inline:false){Name="SettingsMonitors",Dock=DockStyle.Fill};
@@ -39,20 +39,21 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         this.optionChanged=optionChanged;this.volumeChanged=volumeChanged;
         Theme.StyleMenu(this);
         ShowCheckMargin=false;ShowImageMargin=false;Padding=Padding.Empty;BackColor=PanelBackground;
-        panel=new TableLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(356,BaseHeight),BackColor=PanelBackground,
-            ColumnCount=1,RowCount=11,Padding=new Padding(12,10,12,10),Margin=Padding.Empty };
+        panel=new BufferedLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(378,BaseHeight),BackColor=PanelBackground,
+            ColumnCount=1,RowCount=11,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        foreach(int h in new[]{34,20,76,23,22})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+        foreach(int h in new[]{36,22,110,24,24})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(monitorRow);
-        foreach(int h in new[]{35,30})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+        foreach(int h in new[]{36,32})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(volumeRow);
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute,30));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute,0));
         var header=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,32));
         var heading=Theme.Caption("Ρυθμίσεις σύνδεσης",13,true);
         heading.Anchor=AnchorStyles.Left;heading.Margin=Padding.Empty;
+        heading.ForeColor=Theme.Text;
         header.Controls.Add(heading,0,0);
         copyMetrics.Name="SessionCopyMetrics";copyMetrics.Glyph=ButtonGlyph.Copy;
         copyMetrics.AccessibleName="Αντιγραφή μετρήσεων";
@@ -70,6 +71,8 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             button.Name="StreamProfile"+mode;
             button.Font=new Font("Segoe UI Semibold",10);
             button.Padding=Padding.Empty;
+            button.SecondaryText=mode switch{1=>"Άμεση απόκριση",0=>"Ομαλή κίνηση",3=>"Μέγιστη ευκρίνεια",_=>"Προσαρμογή ροής"};
+            button.AccessibleDescription=button.SecondaryText;
             int captured=mode;
             button.Click+=(_,_)=>SelectProfile(captured);
             profileButtons.Add(mode,button);
@@ -82,6 +85,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         panel.Controls.Add(monitorPicker,0,5);
         panel.Controls.Add(Pair(viewButton,fullscreenButton),0,6);
         panel.Controls.Add(SettingRow("ΗΧΟΣ",audioButton),0,7);
+        audioButton.Quiet=true;filePermission.Quiet=true;
         var audioRow=volumeControls=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
         audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
@@ -130,7 +134,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         return row;
     }
     static ActionButton Button(string text)=>new(){Text=text,AccessibleName=text,Dock=DockStyle.Fill,AutoSize=false,
-        Margin=new Padding(2,2,2,4),Font=new Font("Segoe UI Semibold",9),Padding=new Padding(3),MinimumSize=new Size(0,28)};
+        Margin=new Padding(3,3,3,3),Font=new Font("Segoe UI Semibold",9),Padding=new Padding(3),BackColor=OptionBackground,MinimumSize=new Size(0,28)};
     static TableLayoutPanel Pair(Control left,Control right){
         var row=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
@@ -189,7 +193,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         base.Dispose(disposing);
     }
     void RefreshSelections(){
-        foreach(var (mode,button) in profileButtons){button.Enabled=liveTuning||mode!=-1;button.BackColor=mode==selectedProfile?Theme.Selected:Theme.Button;button.Invalidate();}
+        foreach(var (mode,button) in profileButtons){button.Enabled=liveTuning||mode!=-1;button.BackColor=mode==selectedProfile?Theme.Selected:OptionBackground;button.Invalidate();}
         profileHint.Text=selectedProfile switch {1=>"Προτεραιότητα στην άμεση απόκριση",0=>"Ισορροπία ευκρίνειας και κίνησης",3=>"Προτεραιότητα στην ευκρίνεια",_=>"Προσαρμόζεται αυτόματα στη σύνδεση"};
         viewButton.Text=ViewNames[viewIndex]+"  ›";
         audioButton.Enabled=canAudio;audioButton.Text=!canAudio?"Μη διαθέσιμος":options.Audio?"Ενεργός":"Κλειστός";

@@ -109,10 +109,19 @@ internal sealed class Surface : TableLayoutPanel
 
 internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect }
 
+internal sealed class BufferedLayoutPanel : TableLayoutPanel
+{
+    internal BufferedLayoutPanel(){
+        SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
+        DoubleBuffered=true;
+    }
+}
+
 internal sealed class ActionButton : Button
 {
     internal bool Quiet;
     internal bool VioletAccent;
+    internal string? SecondaryText;
     ButtonGlyph glyph;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal ButtonGlyph Glyph
@@ -245,7 +254,13 @@ internal sealed class ActionButton : Button
             g.DrawPath(border,shape);
         }
         Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):Theme.Muted;
-        if(glyph==ButtonGlyph.None)
+        if(glyph==ButtonGlyph.None&&SecondaryText is {Length:>0} subtitle){
+            var titleRect=new Rectangle(10,4,Math.Max(1,Width-20),Math.Max(1,Height/2));
+            TextRenderer.DrawText(g,Text,Font,titleRect,ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+            using var small=new Font(Font.FontFamily,8f);
+            TextRenderer.DrawText(g,subtitle,small,new Rectangle(10,Height/2+2,Math.Max(1,Width-20),Math.Max(1,Height/2-5)),
+                Enabled?Theme.Muted:Theme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        }else if(glyph==ButtonGlyph.None)
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         else if(glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)DrawNavigation(g,ink);

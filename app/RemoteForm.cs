@@ -73,7 +73,7 @@ internal sealed partial class RemoteForm : Form
     readonly ActionButton systemActionsButton=new(){Name="SessionSystemActions",Text="Ενέργειες",AccessibleName="Ενέργειες απομακρυσμένου PC",AutoSize=false,Glyph=ButtonGlyph.More};
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
-    readonly TableLayoutPanel sessionBar=new(){
+    readonly BufferedLayoutPanel sessionBar=new(){
         Name="SessionToolbar",Dock=DockStyle.None,Anchor=AnchorStyles.None,ColumnCount=8,RowCount=1,Margin=Padding.Empty,
         Padding=new Padding(12,4,12,3),BackColor=Color.FromArgb(24,28,40)
     };
