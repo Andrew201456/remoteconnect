@@ -179,7 +179,9 @@ internal sealed partial class RemoteForm
                     homeWorkspace.RowStyles[0].Height=scale>1?50:0;
                     homeWorkspace.RowStyles[2].Height=scale>1?50:100;
                 }finally{
-                    for(int i=homeScaleItems.Count-1;i>=0;i--)homeScaleItems[i].Control.ResumeLayout(false);
+                    // Resume pending child layout after changing fonts and fixed
+                    // sizes. This runs only once after the interactive resize.
+                    for(int i=homeScaleItems.Count-1;i>=0;i--)homeScaleItems[i].Control.ResumeLayout(true);
                 }
             }
             // On ultrawide monitors, limit the two-card group rather than

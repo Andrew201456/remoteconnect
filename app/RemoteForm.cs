@@ -149,6 +149,11 @@ internal sealed partial class RemoteForm : Form
         Controls.Add(sessionRoot);
         ResumeLayout(true);
         CaptureHomeScale();
+        // Resize is not guaranteed to run after ClientSize and the docked
+        // home layout have both settled. Keep both notifications: FitHomeScale
+        // already ignores them during an interactive drag and reentrant layout.
+        ClientSizeChanged+=(_,_)=>FitHomeScale();
+        homeRoot.SizeChanged+=(_,_)=>FitHomeScale();
         FitHomeScale();
         homeMotion=new HomeAnimationPump(this,AnimateHome);
         ResizeBegin+=(_,_)=>BeginHomeResize();
