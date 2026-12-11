@@ -1462,10 +1462,16 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var homeSettings=controls.OfType<ActionButton>().Single(b=>b.Name=="HomeSettings");
     Check(homeSettings.Visible&&homeSettings.LeadingSymbol==MenuSymbol.Settings&&
         homeSettings.Parent?.Name=="HomeHero","settings remain accessible in the hero header");
-    Check(controls.OfType<AmbientGlow>().Count()==2&&controls.OfType<AmbientGlow>().All(a=>a.Controls.Count==0),
-        "ambient animations occupy independent empty workspace cells");
-    Check(controls.OfType<HomeWave>().Single().Parent==homeSettings.Parent&&
-        controls.OfType<HomeWave>().Single().Controls.Count==0,"animated wave has no interactive child controls to repaint");
+    var ambient=controls.OfType<AmbientGlow>().Single();
+    Check(ambient.Bounds==ambient.Parent!.ClientRectangle&&ambient.Controls.Count==0&&!ambient.TabStop,
+        "one continuous noninteractive ambient canvas fills the home window");
+    foreach(var foreground in new Control[]{devicePanel,connectionForm,homeSettings,controls.OfType<ActionButton>().Single(b=>b.Name=="HomeHistory")}){
+        var center=ambient.PointToClient(foreground.PointToScreen(new Point(foreground.Width/2,foreground.Height/2)));
+        Check(ambient.Region!=null&&!ambient.Region.IsVisible(center),"ambient region excludes foreground controls");
+    }
+    var gap=ambient.PointToClient(devicePanel.PointToScreen(new Point(devicePanel.Width+6,devicePanel.Height/2)));
+    Check(ambient.Region!.IsVisible(gap)&&connectionForm.Left-devicePanel.Right>=18,
+        "cards are separated by a continuous animated background gutter");
     Check(connectionForm is Surface {NeonEdge:true}&&devicePanel is Surface {NeonEdge:true}&&
         controls.OfType<ActionButton>().Single(b=>b.Text=="Σύνδεση") is ActionButton {HomePrimary:true},"home cards and connection action use the neon theme");
     Check(!controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Glyph is (ButtonGlyph.Home or ButtonGlyph.Info)),

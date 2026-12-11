@@ -150,46 +150,9 @@ internal sealed class ConnectionLoadingBar : Control
 // the parent and its transparent labels/buttons on every animation tick.
 internal sealed class HomeHeroPanel : TableLayoutPanel
 {
-    internal readonly HomeWave Wave=new(){Name="HomeWave",Dock=DockStyle.Fill,Margin=Padding.Empty};
     internal HomeHeroPanel(){
         DoubleBuffered=true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
-    }
-    internal void SetPhase(double phase)=>Wave.SetPhase(phase);
-}
-internal sealed class HomeWave : Control
-{
-    double phase;
-    internal HomeWave(){
-        SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|
-            ControlStyles.OptimizedDoubleBuffer|ControlStyles.Opaque|ControlStyles.ResizeRedraw,true);
-        TabStop=false;BackColor=Color.FromArgb(12,15,30);
-    }
-    internal void SetPhase(double value){phase=value;Invalidate();}
-    protected override void OnPaintBackground(PaintEventArgs e){}
-    protected override void OnPaint(PaintEventArgs e){
-        e.Graphics.Clear(BackColor);
-        if(SystemInformation.HighContrast||Width<2||Height<2)return;
-        var g=e.Graphics;
-        g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var fill=new LinearGradientBrush(ClientRectangle,BackColor,Color.FromArgb(25,19,53),0f);
-        fill.InterpolationColors=new ColorBlend{
-            Colors=[BackColor,Color.FromArgb(25,19,53),BackColor],Positions=[0f,.65f,1f]};
-        g.FillRectangle(fill,ClientRectangle);
-        using var wave=new GraphicsPath();
-        float w=Width,h=Height;
-        float shift=(float)Math.Sin(phase)*h*.19f;
-        wave.AddBezier(-8,h+3,w*.40f,h+8+shift,w*.52f,-h*.35f+shift,w+8,h*.12f-shift*.4f);
-        for(int i=20;i>=2;i-=3){
-            using var glow=new Pen(Color.FromArgb(8+(int)(5*(1+Math.Cos(phase))),151,73,255),i){StartCap=LineCap.Round,EndCap=LineCap.Round};
-            g.DrawPath(glow,wave);
-        }
-        using var color=new LinearGradientBrush(ClientRectangle,Color.FromArgb(106,79,204),Color.FromArgb(97,129,255),0f);
-        color.InterpolationColors=new ColorBlend{
-            Colors=[Color.FromArgb(26,23,55),Color.FromArgb(205,100,255),Color.FromArgb(83,116,245)],
-            Positions=[0f,.72f,1f]};
-        using var line=new Pen(color,1.5f);
-        g.DrawPath(line,wave);
     }
 }
 
@@ -254,24 +217,46 @@ internal sealed class UpdateProgressMotion : IDisposable
     public void Dispose()=>timer.Dispose();
 }
 
- // Independent ambient art in the free space around the cards, never behind
- // native edit controls. A single shared home timer drives these surfaces.
+// One continuous canvas in window coordinates. Its native window region
+// excludes the foreground controls, so animation never paints their HWNDs.
 internal sealed class AmbientGlow : Control
 {
     double phase;
+    Rectangle[] protectedBounds=[];
+    Size maskSize;
     internal AmbientGlow(){
         SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|
             ControlStyles.Opaque|ControlStyles.ResizeRedraw,true);
+        SetStyle(ControlStyles.Selectable,false);
         TabStop=false;Margin=Padding.Empty;Dock=DockStyle.Fill;
         BackColor=Color.FromArgb(12,15,30);
+        AccessibleRole=AccessibleRole.Graphic;
+    }
+    internal void SetProtectedBounds(IEnumerable<Rectangle> bounds){
+        var next=bounds.Where(r=>r.Width>0&&r.Height>0).ToArray();
+        if(maskSize==ClientSize&&protectedBounds.SequenceEqual(next)&&Region!=null)return;
+        protectedBounds=next;maskSize=ClientSize;
+        using var mask=new Region(ClientRectangle);
+        foreach(var rect in next)mask.Exclude(rect);
+        var previous=Region;
+        Region=mask.Clone();
+        previous?.Dispose();
+        Invalidate();
     }
     internal void SetPhase(double value){phase=value;if(Visible&&Width>2&&Height>2)Invalidate();}
+    protected override void WndProc(ref Message m){
+        // Decorative canvas never intercepts clicks or focus.
+        if(m.Msg==0x84){m.Result=(IntPtr)(-1);return;}
+        base.WndProc(ref m);
+    }
     protected override void OnPaintBackground(PaintEventArgs e){}
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;g.Clear(BackColor);
         if(SystemInformation.HighContrast||Width<3||Height<3)return;
         float w=Width,h=Height;
         g.SmoothingMode=SmoothingMode.AntiAlias;
+        using var ground=new LinearGradientBrush(ClientRectangle,Color.FromArgb(15,17,36),Color.FromArgb(17,15,34),35f);
+        g.FillRectangle(ground,ClientRectangle);
         void Halo(float x,float y,float rx,float ry,Color color){
             using var path=new GraphicsPath();
             path.AddEllipse(x-rx,y-ry,rx*2,ry*2);
@@ -279,15 +264,22 @@ internal sealed class AmbientGlow : Control
                 CenterColor=color,SurroundColors=[Color.FromArgb(0,BackColor)]};
             g.FillPath(glow,path);
         }
-        Halo(w*(.34f+.16f*(float)Math.Sin(phase)),h*.55f,w*.55f,Math.Max(24,h*.9f),Color.FromArgb(42,109,48,217));
-        Halo(w*(.72f+.13f*(float)Math.Cos(phase)),h*.45f,w*.46f,Math.Max(24,h*.85f),Color.FromArgb(36,51,95,239));
-        using var wave=new GraphicsPath();
-        float shift=h*.14f*(float)Math.Sin(phase);
-        wave.AddBezier(-4,h*.9f,w*.36f,h+shift,w*.62f,-h*.1f+shift,w+4,h*.18f);
-        using var fade=new LinearGradientBrush(ClientRectangle,Color.FromArgb(0,BackColor),Color.FromArgb(0,BackColor),0f);
-        fade.InterpolationColors=new ColorBlend{
-            Colors=[Color.FromArgb(0,BackColor),Color.FromArgb(80,147,72,242),Color.FromArgb(65,75,111,240),Color.FromArgb(0,BackColor)],
-            Positions=[0f,.35f,.7f,1f]};
-        using var pen=new Pen(fade,1.3f);g.DrawPath(pen,wave);
+        Halo(w*(.22f+.16f*(float)Math.Sin(phase)),h*(.25f+.14f*(float)Math.Cos(phase)),w*.53f,h*.8f,Color.FromArgb(92,115,41,227));
+        Halo(w*(.78f+.13f*(float)Math.Cos(phase)),h*(.70f+.14f*(float)Math.Sin(phase)),w*.58f,h*.72f,Color.FromArgb(78,39,81,238));
+        void Ribbon(float offset,float alpha){
+            using var wave=new GraphicsPath();
+            float shift=h*.16f*(float)Math.Sin(phase+offset);
+            wave.AddBezier(-12,h*(.78f+offset),w*.27f,h*(1.02f+offset)+shift,w*.68f,h*(-.28f+offset)+shift,w+12,h*(.22f+offset));
+            for(int i=30;i>=4;i-=5){
+                using var bloom=new Pen(Color.FromArgb((int)(7*alpha),129,68,248),i);
+                g.DrawPath(bloom,wave);
+            }
+            using var fade=new LinearGradientBrush(ClientRectangle,Color.FromArgb(0,BackColor),Color.FromArgb(0,BackColor),0f);
+            fade.InterpolationColors=new ColorBlend{
+                Colors=[Color.FromArgb(0,BackColor),Color.FromArgb((int)(190*alpha),168,90,255),Color.FromArgb((int)(155*alpha),81,125,255),Color.FromArgb(0,BackColor)],
+                Positions=[0f,.27f,.75f,1f]};
+            using var line=new Pen(fade,1.7f);g.DrawPath(line,wave);
+        }
+        Ribbon(-.16f,1f);Ribbon(.35f,.48f);
     }
 }

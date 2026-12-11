@@ -4,8 +4,26 @@ internal sealed partial class RemoteForm
     static readonly Color HomePanel=Color.FromArgb(22,24,37);
     HomeHeroPanel? homeHero;
     Surface? homeDeviceCard,homeConnectCard;
-    readonly AmbientGlow upperAmbient=new(){Name="HomeAmbientUpper"};
-    readonly AmbientGlow lowerAmbient=new(){Name="HomeAmbientLower"};
+    readonly AmbientGlow homeAmbient=new(){Name="HomeAmbient"};
+    Control? homeCanvas;
+    readonly List<Control> ambientForeground=[];
+    void FitAmbientMask(){
+        if(homeCanvas==null||homeCanvas.IsDisposed||homeAmbient.IsDisposed)return;
+        Rectangle InCanvas(Control control){
+            var bounds=control.ClientRectangle;
+            for(Control? p=control;p!=null&&p!=homeCanvas;p=p.Parent)bounds.Offset(p.Left,p.Top);
+            return bounds;
+        }
+        homeAmbient.SetProtectedBounds(ambientForeground.Where(c=>c.Visible).Select(InCanvas));
+    }
+    void ProtectFromAmbient(params Control[] controls){
+        foreach(var control in controls){
+            ambientForeground.Add(control);
+            control.LocationChanged+=(_,_)=>FitAmbientMask();
+            control.SizeChanged+=(_,_)=>FitAmbientMask();
+            control.VisibleChanged+=(_,_)=>FitAmbientMask();
+        }
+    }
     readonly ActionButton historyButton=new(){Name="HomeHistory",Text="Ιστορικό",AutoSize=true,Glyph=ButtonGlyph.History};
     readonly List<string> recentPeers=[];
     readonly ContextMenuStrip historyMenu=new();
@@ -76,7 +94,7 @@ internal sealed partial class RemoteForm
         void Capture(Control control){
             // The footer and header utility actions are fixed-size chrome,
             // not part of the responsive content cards.
-            if(ReferenceEquals(control,updates)||ReferenceEquals(control,settings)||ReferenceEquals(control,historyButton))return;
+            if(ReferenceEquals(control,updates)||ReferenceEquals(control,settings)||ReferenceEquals(control,historyButton)||ReferenceEquals(control,homeAmbient))return;
             homeScaleItems.Add(new HomeScaleItem(control,control.Font,control.Padding,control.Margin,
                 control.Size,control.MinimumSize,control.MaximumSize,control is Surface card?card.CornerRadius:0));
             foreach(Control child in control.Controls)Capture(child);
@@ -126,9 +144,20 @@ internal sealed partial class RemoteForm
             }
             // On ultrawide monitors, limit the two-card group rather than
             // stretching a single-line text field across half the display.
-            int horizontal=Math.Max(ScaleHomeValue(HomeInsets.Left,scale),
+            bool roomy=ClientSize.Height>=LogicalToDeviceUnits(510);
+            int horizontal=Math.Max(ScaleHomeValue(roomy?26:18,scale),
                 (ClientSize.Width-ScaleHomeValue(1060,scale))/2);
-            var inset=new Padding(horizontal,ScaleHomeValue(HomeInsets.Top,scale),horizontal,ScaleHomeValue(HomeInsets.Bottom,scale));
+            int vertical=ScaleHomeValue(roomy?18:10,scale);
+            int halfGap=ScaleHomeValue(roomy?14:9,scale);
+            var inset=new Padding(horizontal,vertical,horizontal,vertical);
+            if(homeDeviceCard!=null){
+                homeDeviceCard.Margin=new Padding(0,0,halfGap,0);
+                homeDeviceCard.Padding=ScaleHomePadding(roomy?new Padding(22,17,22,17):new Padding(17,13,17,13),scale);
+            }
+            if(homeConnectCard!=null){
+                homeConnectCard.Margin=new Padding(halfGap,0,0,0);
+                homeConnectCard.Padding=ScaleHomePadding(roomy?new Padding(22,17,22,17):new Padding(17,13,17,13),scale);
+            }
             if(homeContent.Padding!=inset)homeContent.Padding=inset;
             homeRoot.PerformLayout();
             homeContent.PerformLayout();
@@ -138,7 +167,7 @@ internal sealed partial class RemoteForm
                 var limit=new Size(Math.Max(24,strip.DisplayRectangle.Width),status.Font.Height*3);
                 if(status.MaximumSize!=limit)status.MaximumSize=limit;
             }
-        }finally{scalingHome=false;}
+        }finally{scalingHome=false;FitAmbientMask();}
     }
     readonly System.Windows.Forms.Timer homeMotion=new(){Interval=40};
     readonly System.Diagnostics.Stopwatch homeMotionClock=new();
@@ -153,8 +182,7 @@ internal sealed partial class RemoteForm
     }
     void AnimateHome(){
         double phase=homeMotionClock.Elapsed.TotalSeconds*2*Math.PI/10;
-        homeHero?.SetPhase(phase);
-        upperAmbient.SetPhase(phase);lowerAmbient.SetPhase(phase+.9);
+        homeAmbient.SetPhase(phase);
         // Keep the cards static: repainting a container with native text
         // boxes and transparent labels can flash even when it is buffered.
         join.HomeLight=(1+Math.Sin(phase-.8))/2;join.Invalidate();
@@ -201,6 +229,8 @@ internal sealed partial class RemoteForm
 
     Control BuildHomeView()
     {
+        var canvas=new Panel{Dock=DockStyle.Fill,BackColor=HomeBackground,Margin=Padding.Empty};
+        homeCanvas=canvas;
         var root=new TableLayoutPanel{
             Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=Padding.Empty,BackColor=HomeBackground
         };
@@ -251,7 +281,19 @@ internal sealed partial class RemoteForm
         updates.SetColumnSpan(updateProgress,3);
         update.Click+=async (_,_)=>await CheckUpdatesAsync();
         root.Controls.Add(updates,0,2);
-        return root;
+        ProtectFromAmbient(updates);
+        canvas.Controls.Add(root);
+        canvas.Controls.Add(homeAmbient);
+        homeAmbient.BringToFront();
+        canvas.Layout+=(_,_)=>FitAmbientMask();
+        canvas.VisibleChanged+=(_,_)=>FitAmbientMask();
+        homeAmbient.SizeChanged+=(_,_)=>FitAmbientMask();
+        foreach(var parent in new Control[]{root,homeContent!,homeWorkspace!,homeHero!}){
+            parent.LocationChanged+=(_,_)=>FitAmbientMask();
+            parent.SizeChanged+=(_,_)=>FitAmbientMask();
+        }
+        FitAmbientMask();
+        return canvas;
     }
 
     TableLayoutPanel CreateHomeHeading()
@@ -265,7 +307,8 @@ internal sealed partial class RemoteForm
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        heading.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(52,52),Anchor=AnchorStyles.Left,Margin=Padding.Empty},0,0);
+        var emblem=new HomeEmblem(HomeSymbol.Flame){Size=new Size(52,52),Anchor=AnchorStyles.Left,Margin=Padding.Empty};
+        heading.Controls.Add(emblem,0,0);
         var brand=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,RowCount=2,Margin=new Padding(12,0,0,0),BackColor=Color.Transparent};
         var wordmark=Theme.Caption(Program.AppName,24,true);
         wordmark.Name="AppWordmark";
@@ -291,9 +334,9 @@ internal sealed partial class RemoteForm
         Theme.StyleMenu(historyMenu);
         historyButton.Click+=(_,_)=>ShowPeerHistory();
         targetId.EnabledChanged+=(_,_)=>historyButton.Enabled=targetId.Enabled;
-        heading.Controls.Add(heading.Wave,2,0);
         heading.Controls.Add(historyButton,3,0);
         heading.Controls.Add(settings,4,0);
+        ProtectFromAmbient(emblem,brand,historyButton,settings);
         return heading;
     }
 
@@ -321,10 +364,9 @@ internal sealed partial class RemoteForm
             field.Padding=new Padding(12,8,12,8);
             field.BorderTint=Color.FromArgb(87,79,141);
         }
-        workspace.Controls.Add(upperAmbient,0,0);workspace.SetColumnSpan(upperAmbient,2);
         workspace.Controls.Add(device,0,1);
         workspace.Controls.Add(connection,1,1);
-        workspace.Controls.Add(lowerAmbient,0,2);workspace.SetColumnSpan(lowerAmbient,2);
+        ProtectFromAmbient(device,connection);
         connection.TabIndex=0;
         device.TabIndex=1;
         return workspace;
