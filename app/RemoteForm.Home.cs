@@ -57,15 +57,15 @@ internal sealed partial class RemoteForm
                         control.MinimumSize=ScaleHomeSize(item.Minimum,scale);
                         control.MaximumSize=ScaleHomeSize(item.Maximum,scale);
                         if(control is HomeEmblem||ReferenceEquals(control,copy))control.Size=ScaleHomeSize(item.Size,scale);
-                        if(ReferenceEquals(control,join)||ReferenceEquals(control,connectingProgress))
-                            control.Height=ScaleHomeValue(item.Size.Height,scale);
+                        if(ReferenceEquals(control,join))control.Height=ScaleHomeValue(44,scale);
+                        else if(ReferenceEquals(control,connectingProgress))control.Height=ScaleHomeValue(8,scale);
                         if(control is Surface card)card.CornerRadius=ScaleHomeValue(item.Radius,scale);
                     }
                     ApplyHomeStatusSpacing();
                     homeWorkspace.RowStyles[0].Height=scale>1?50:0;
                     homeWorkspace.RowStyles[2].Height=scale>1?50:100;
                 }finally{
-                    for(int i=homeScaleItems.Count-1;i>=0;i--)homeScaleItems[i].Control.ResumeLayout(false);
+                    for(int i=homeScaleItems.Count-1;i>=0;i--)homeScaleItems[i].Control.ResumeLayout(true);
                 }
             }
             // On ultrawide monitors, limit the two-card group rather than
@@ -77,6 +77,7 @@ internal sealed partial class RemoteForm
             homeRoot.PerformLayout();
             homeContent.PerformLayout();
             homeWorkspace.PerformLayout();
+            homeDeviceCard?.PerformLayout();homeConnectCard?.PerformLayout();
             if(status.Parent is { } strip){
                 var limit=new Size(Math.Max(24,strip.DisplayRectangle.Width),status.Font.Height*3);
                 if(status.MaximumSize!=limit)status.MaximumSize=limit;
@@ -96,10 +97,9 @@ internal sealed partial class RemoteForm
     }
     void AnimateHome(){
         double phase=homeMotionClock.Elapsed.TotalSeconds*2*Math.PI/10;
-        double pulse=(1+Math.Sin(phase))/2;
-        if(homeHero!=null){homeHero.Phase=phase;homeHero.Invalidate(true);}
-        foreach(var card in new[]{homeDeviceCard,homeConnectCard})
-            if(card!=null){card.NeonPulse=pulse;card.Invalidate();}
+        homeHero?.SetPhase(phase);
+        // Keep the cards static: repainting a container with native text
+        // boxes and transparent labels can flash even when it is buffered.
         join.HomeLight=(1+Math.Sin(phase-.8))/2;join.Invalidate();
     }
     readonly Label connectingTitle=new(){
@@ -187,10 +187,11 @@ internal sealed partial class RemoteForm
     TableLayoutPanel CreateHomeHeading()
     {
         var heading=new HomeHeroPanel{
-            Name="HomeHero",Dock=DockStyle.Fill,AutoSize=true,ColumnCount=3,Margin=Padding.Empty,
+            Name="HomeHero",Dock=DockStyle.Fill,AutoSize=true,ColumnCount=4,Margin=Padding.Empty,
             Padding=new Padding(22,12,22,12),BackColor=HomeBackground
         };
         homeHero=heading;
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -212,7 +213,8 @@ internal sealed partial class RemoteForm
         settings.BackColor=Color.FromArgb(31,35,59);
         settings.LeadingSymbol=MenuSymbol.Settings;
         settings.MinimumSize=new Size(128,38);
-        heading.Controls.Add(settings,2,0);
+        heading.Controls.Add(heading.Wave,2,0);
+        heading.Controls.Add(settings,3,0);
         return heading;
     }
 

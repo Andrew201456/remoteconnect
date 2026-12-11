@@ -149,6 +149,8 @@ internal sealed partial class RemoteForm : Form
         Controls.Add(sessionRoot);
         ResumeLayout(true);
         CaptureHomeScale();
+        ClientSizeChanged+=(_,_)=>FitHomeScale();
+        homeRoot.SizeChanged+=(_,_)=>FitHomeScale();
         FitHomeScale();
         homeMotion.Tick+=(_,_)=>AnimateHome();
         Activated+=(_,_)=>{FitHomeScale();RefreshHomeMotion();};

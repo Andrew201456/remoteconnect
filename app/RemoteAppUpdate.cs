@@ -1,4 +1,4 @@
-internal enum RemoteUpdateStage { Checking=1, Downloading, Current, Restarting, Unavailable, Failed }
+internal enum RemoteUpdateStage { Checking=1, Downloading, Current, Restarting, Unavailable, Failed, Installing }
 
 internal sealed record RemoteUpdateProgress(int RequestId,RemoteUpdateStage Stage,string? Version=null,int? Percent=null)
 {
@@ -31,6 +31,7 @@ internal sealed partial class RemoteForm
         internal string PeerKey {get;}=peerKey;
         internal Version Version {get;}=version;
         internal int Monitor {get;}=monitor;
+        internal int? InstallPercent {get;init;}
         internal long Deadline {get;private set;}
         internal void Begin()
         {
@@ -44,6 +45,7 @@ internal sealed partial class RemoteForm
     object? viewerJoin;
     int updateRequestId,remoteUpdatePending;
     int? remoteUpdatePercent;
+    bool remoteInstalling;
     Action? refitToolbarActions;
     string? remoteUpdateNotice;
     long remoteUpdateNoticeUntil;
@@ -57,8 +59,8 @@ internal sealed partial class RemoteForm
         string description=CanControl&&!supported?$"Χρειάζεται νεότερο {Program.AppName} στο άλλο PC.":RemoteUpdateDescription;
         if(remoteUpdatePercent is int percent&&remoteUpdatePending!=0){
             remoteUpdateButton.Glyph=ButtonGlyph.None;
-            remoteUpdateButton.Text=$"{percent}%";
-            description=$"Λήψη ενημέρωσης στο άλλο PC · {percent}%";
+            remoteUpdateButton.Text=remoteInstalling?$"Εγκατάσταση {percent}%":$"{percent}%";
+            description=remoteInstalling?$"Εγκατάσταση στο άλλο PC · {percent}%":$"Λήψη ενημέρωσης στο άλλο PC · {percent}%";
         }else{
             remoteUpdateButton.Glyph=ButtonGlyph.Update;
             remoteUpdateButton.Text="↻";
@@ -77,6 +79,7 @@ internal sealed partial class RemoteForm
             ShowRemoteUpdateNotice("Η επιφάνεια εργασίας του άλλου PC δεν είναι διαθέσιμη.");
             return;
         }
+        remoteInstalling=false;remoteUpdatePercent=null;
         remoteUpdatePending=checked(++updateRequestId);
         ShowRemoteUpdateNotice("Έλεγχος έκδοσης στο άλλο PC…");
         RefreshRemoteUpdateButton();
@@ -131,6 +134,13 @@ internal sealed partial class RemoteForm
                 if(!await Send(RemoteUpdateStage.Downloading,version,percent))
                     throw new IOException("Unable to send remote update progress.");
                 lastProgress=Environment.TickCount64;
+            },async percent=>{
+                // Report installation milestones and verified byte progress,
+                // without flooding the control lane during a fast disk read.
+                if(percent!=0&&percent!=90&&Environment.TickCount64-lastProgress<150)return;
+                if(!await Send(RemoteUpdateStage.Installing,version,percent))
+                    throw new IOException("Unable to send installation progress.");
+                lastProgress=Environment.TickCount64;
             });
             if(!restart){await Send(RemoteUpdateStage.Unavailable);return;}
             await CloseForUpdateAsync();
@@ -168,16 +178,24 @@ internal sealed partial class RemoteForm
             case RemoteUpdateStage.Checking:
                 ShowRemoteUpdateNotice("Έλεγχος έκδοσης στο άλλο PC…");
                 break;
-            case RemoteUpdateStage.Downloading when version!=null:
+            case RemoteUpdateStage.Downloading when version!=null&&!remoteInstalling:
                 if(progress.Percent is >=0 and <=100 && progress.Percent>= (remoteUpdatePercent??0))
                     remoteUpdatePercent=progress.Percent;
                 ShowRemoteUpdateNotice(remoteUpdatePercent is int percent?$"Λήψη v{version} · {percent}%":$"Λήψη v{version} στο άλλο PC…");
                 RefreshRemoteUpdateButton();
                 break;
+            case RemoteUpdateStage.Installing when version!=null&&progress.Percent is >=0 and <=90&&updateReconnect==null:
+                if(!remoteInstalling){remoteInstalling=true;remoteUpdatePercent=0;}
+                remoteUpdatePercent=Math.Max(remoteUpdatePercent??0,progress.Percent.Value);
+                ShowRemoteUpdateNotice($"Εγκατάσταση v{version} · {remoteUpdatePercent}%");
+                RefreshRemoteUpdateButton();
+                refitToolbarActions?.Invoke();
+                break;
             case RemoteUpdateStage.Restarting when version!=null&&active.PeerKey is {Length:>0} key&&updateReconnect==null:
-                updateReconnect=new ViewerUpdateReconnect(active,key,version,requestedMonitor);
-                remoteUpdatePercent=null;
-                ShowRemoteUpdateNotice($"Επανεκκίνηση του {Program.AppName} στο άλλο PC για v{version}…");
+                updateReconnect=new ViewerUpdateReconnect(active,key,version,requestedMonitor){InstallPercent=remoteInstalling?remoteUpdatePercent:null};
+                if(!remoteInstalling)remoteUpdatePercent=null;
+                ShowRemoteUpdateNotice(remoteInstalling?$"Εγκατάσταση · {remoteUpdatePercent}% · Επανεκκίνηση…":
+                    $"Επανεκκίνηση του {Program.AppName} στο άλλο PC για v{version}…");
                 RefreshRemoteUpdateButton();
                 return true;
             case RemoteUpdateStage.Current:
@@ -196,6 +214,7 @@ internal sealed partial class RemoteForm
     void FinishRemoteUpdate(string message)
     {
         remoteUpdatePending=0;
+        remoteInstalling=false;
         remoteUpdatePercent=null;
         updateReconnect=null;
         ShowRemoteUpdateNotice(message,finished:true);

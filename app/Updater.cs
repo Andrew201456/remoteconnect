@@ -47,6 +47,28 @@ internal static class Updater
             throw new InvalidDataException("Ο έλεγχος SHA-256 απέτυχε.");
     }
 
+    // 0..80 represents bytes verified; 90 means the digest and package
+    // identity have passed. Only the restarted application proves completion.
+    internal static async Task VerifyForInstallAsync(string path,Release release,Func<int,Task> progress,CancellationToken token)
+    {
+        await using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,true);
+        if(file.Length!=release.Size)throw new InvalidDataException("Μη έγκυρο μέγεθος αρχείου.");
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await progress(0);
+        byte[] buffer=new byte[128*1024];long total=0;int last=0;
+        while(true){
+            int read=await file.ReadAsync(buffer,token);
+            if(read==0)break;
+            hash.AppendData(buffer,0,read);total+=read;
+            int value=(int)Math.Min(80,total*80/release.Size);
+            if(value!=last){last=value;await progress(value);}
+        }
+        if(total!=release.Size||!Convert.ToHexString(hash.GetHashAndReset()).Equals(release.Hash,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Ο έλεγχος SHA-256 απέτυχε.");
+    }
+
+    internal static string InstallText(int percent)=>$"Εγκατάσταση · {percent}%";
+
     static bool IsAppExecutable(FileVersionInfo info)=>
         info.ProductName is { } product&&PackageProducts.Contains(product)&&
         (info.OriginalFilename==product+".exe"||info.OriginalFilename==product+".dll");
@@ -72,7 +94,8 @@ internal static class Updater
     }
 
     public static async Task<bool> InstallAsync(Release release,Action<string> report,CancellationToken token,
-        UpdateStartup startup=UpdateStartup.Show,Func<Task<bool>>? beforeApply=null,Func<int,Task>? downloadProgress=null)
+        UpdateStartup startup=UpdateStartup.Show,Func<Task<bool>>? beforeApply=null,Func<int,Task>? downloadProgress=null,
+        Func<int,Task>? installProgress=null)
     {
         token.ThrowIfCancellationRequested();
         string target=Environment.ProcessPath!;
@@ -100,11 +123,15 @@ internal static class Updater
                     if(downloadProgress!=null)await downloadProgress(percent);
                 }
             }
-            report("Έλεγχος αρχείου…");
-            await Task.Run(()=>Verify(stage,release),token);
+            async Task ReportInstall(int percent){
+                report(InstallText(percent));
+                if(installProgress!=null)await installProgress(percent);
+            }
+            await VerifyForInstallAsync(stage,release,ReportInstall,token);
             var info=FileVersionInfo.GetVersionInfo(stage);
             if(!IsAppExecutable(info)||new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart)!=release.Version)
                 throw new InvalidDataException("Το αρχείο δεν αντιστοιχεί στην έκδοση.");
+            await ReportInstall(90);
             token.ThrowIfCancellationRequested();
             if(beforeApply!=null&&!await beforeApply())return false;
             token.ThrowIfCancellationRequested();

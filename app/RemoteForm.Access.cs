@@ -218,6 +218,7 @@ internal sealed partial class RemoteForm
         bool working=text!=null&&(text.StartsWith("Έλεγχος για νέα έκδοση",StringComparison.Ordinal)||
             text.StartsWith("Λήψη νέας έκδοσης",StringComparison.Ordinal)||
             text.StartsWith("Έλεγχος αρχείου",StringComparison.Ordinal)||
+            text.StartsWith("Εγκατάσταση ·",StringComparison.Ordinal)||
             text.StartsWith("Προετοιμασία H.264",StringComparison.Ordinal)||
             text.StartsWith("Λήψη H.264",StringComparison.Ordinal)||
             text.StartsWith("Εγκατάσταση H.264",StringComparison.Ordinal))&&
@@ -303,7 +304,9 @@ internal sealed partial class RemoteForm
             StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);
             result="Η ενημέρωση δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
         }finally{
-            updateCancel=null;busy=false;SetUpdateResult(closeAfterCancel?null:result);UpdateButtons();
+            updateCancel=null;busy=false;
+            if(!restart)SetUpdateResult(closeAfterCancel?null:result);
+            UpdateButtons();
         }
         if(restart){await CloseForUpdateAsync();return;}
         if(closeAfterCancel){exitRequested=true;Close();return;}

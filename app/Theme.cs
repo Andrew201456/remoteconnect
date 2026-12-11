@@ -321,8 +321,9 @@ internal sealed class ActionButton : Button
         if(ShowsUpdateProgress){
             int pad=LogicalToDeviceUnits(5),height=LogicalToDeviceUnits(5);
             var track=new Rectangle(pad,Height-height-LogicalToDeviceUnits(6),Math.Max(1,Width-pad*2),height);
-            TextRenderer.DrawText(g,UpdatePercent is int pct&&Name=="RemoteAppUpdate"?$"{pct}%":
-                Name=="RemoteAppUpdate"?"…":Text,Font,new Rectangle(pad,1,Math.Max(1,Width-pad*2),Math.Max(1,track.Top-2)),
+            string progressText=Name=="RemoteAppUpdate"?(UpdatePercent is int pct?
+                (Text.StartsWith("Εγκατάσταση",StringComparison.Ordinal)&&Width>=LogicalToDeviceUnits(125)?Text:$"{pct}%"):"…"):Text;
+            TextRenderer.DrawText(g,progressText,Font,new Rectangle(pad,1,Math.Max(1,Width-pad*2),Math.Max(1,track.Top-2)),
                 Theme.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
             ProgressMotion.Draw(g,track);
             return;

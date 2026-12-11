@@ -1151,6 +1151,9 @@ try{
     Check(Updater.Parse(json,release.Version)==null&&Updater.Parse(json,new Version(1,0,26,0))==null,"no downgrade");
     try{Updater.Parse(json.Replace("github.com","invalid.example"),new Version(1,0));throw new Exception("foreign URL accepted");}catch(InvalidDataException){}
     Updater.Verify(stage,release);
+    var installSteps=new List<int>();
+    Updater.VerifyForInstallAsync(stage,release,p=>{installSteps.Add(p);return Task.CompletedTask;},CancellationToken.None).GetAwaiter().GetResult();
+    Check(installSteps.SequenceEqual(new[]{0,80}),"installation progress reports real verified bytes without claiming installation completed");
     try{Updater.Verify(target,release);throw new Exception("bad digest accepted");}catch(InvalidDataException){}
     try{Updater.Replace(stage,target,hash,()=>throw new IOException("restart failed"));}catch(IOException){}
     Check(File.ReadAllText(target)=="old","rollback");
@@ -1410,7 +1413,7 @@ Check(RemoteForm.HomeLayoutScale(650,478)==1&&RemoteForm.HomeLayoutScale(1000,51
     var scaledWorkspace=Children(form).OfType<TableLayoutPanel>().Single(b=>b.Name=="HomeWorkspace");
     Check(factor==1||(scaledButton.Height>baseHeight&&scaledTitle.Font.Size>baseFont&&
         scaledWorkspace.RowStyles[0].Height==50&&scaledWorkspace.RowStyles[2].Height==50),
-        "larger windows scale text and actions and center the cards");
+        $"larger windows scale text and actions and center the cards (factor={factor}, action={scaledButton.Height}/{baseHeight}, font={scaledTitle.Font.Size}/{baseFont}, rows={scaledWorkspace.RowStyles[0].Height}/{scaledWorkspace.RowStyles[2].Height})");
     form.ClientSize=new Size(916,478);form.PerformLayout();
     Check(scaledButton.Height==baseHeight&&scaledTitle.Font.Size==baseFont,
         "shrinking restores original control sizes without accumulated scaling");
@@ -1447,6 +1450,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var homeSettings=controls.OfType<ActionButton>().Single(b=>b.Name=="HomeSettings");
     Check(homeSettings.Visible&&homeSettings.LeadingSymbol==MenuSymbol.Settings&&
         homeSettings.Parent?.Name=="HomeHero","settings remain accessible in the hero header");
+    Check(controls.OfType<HomeWave>().Single().Parent==homeSettings.Parent&&
+        controls.OfType<HomeWave>().Single().Controls.Count==0,"animated wave has no interactive child controls to repaint");
     Check(connectionForm is Surface {NeonEdge:true}&&devicePanel is Surface {NeonEdge:true}&&
         controls.OfType<ActionButton>().Single(b=>b.Text=="Σύνδεση") is ActionButton {HomePrimary:true},"home cards and connection action use the neon theme");
     Check(!controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Glyph is (ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)),
@@ -1755,6 +1760,15 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,completedDownload])!)&&updateButton.Text=="100%"&&
             TextRenderer.MeasureText(updateButton.Text,updateButton.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix)
                 .Width<=updateButton.ClientSize.Width,"the full 100 percent fits on the update icon");
+        var installing=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Installing,"1.0.125",35);
+        Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,installing])!)&&updateButton.Text=="Εγκατάσταση 35%"&&
+            updateStatus.Text.Contains("Εγκατάσταση")&&updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:35},
+            "installation starts a separate determinate bar after download");
+        Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,completedDownload])!)&&updateButton.Text=="Εγκατάσταση 35%",
+            "late download progress does not overwrite installation");
+        var prepared=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Installing,"1.0.125",90);
+        Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,prepared])!)&&updateButton.Text=="Εγκατάσταση 90%",
+            "verified preparation waits for restart rather than claiming completion");
         host.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(
             request.UpdateRequestId,RemoteUpdateStage.Restarting,"1.0.125"))).GetAwaiter().GetResult();
         Packet? ready;

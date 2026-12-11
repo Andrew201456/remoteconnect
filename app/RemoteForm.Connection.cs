@@ -321,7 +321,7 @@ internal sealed partial class RemoteForm
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
             if(reconnect!=null){
                 FinishRemoteUpdate(installed!=null&&installed>=reconnect.Version
-                    ?$"Η ενημέρωση σε v{installed} ολοκληρώθηκε. Η σύνδεση επανήλθε."
+                    ?$"Εγκατάσταση 100% · v{installed} · Η σύνδεση επανήλθε."
                     :"Η σύνδεση επανήλθε. Η εγκατάσταση της νέας έκδοσης δεν επιβεβαιώθηκε.");
             }
             StartClipboard(s);
@@ -479,7 +479,7 @@ internal sealed partial class RemoteForm
         if(keepViewer){
             if(!IsReconnectingAfterUpdate)updateReconnect!.Begin();
         }else updateReconnect=null;
-        remoteUpdatePending=0;remoteUpdatePercent=null;remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
+        remoteUpdatePending=0;remoteUpdatePercent=null;remoteInstalling=false;remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
         sessionNotice=null;sessionNoticeUntil=0;
         if(clipboardNoticeItem!=null)clipboardNoticeItem.Available=false;
         var s = session; session = null; accepted = false; listening=false;
@@ -496,7 +496,8 @@ internal sealed partial class RemoteForm
         latestDesktop?.Dispose(); latestDesktop=null;
         HideAccessNotice();
         if(keepViewer){
-            desktopPaused.Text=UpdateReconnectMessage+"\r\nEsc για ακύρωση";desktopPaused.Show();
+            desktopPaused.Text=(updateReconnect?.InstallPercent is int installPercent?$"Εγκατάσταση · {installPercent}%\r\n":"")+
+                UpdateReconnectMessage+"\r\nEsc για ακύρωση";desktopPaused.Show();
         }else{
             if(fullscreen)ToggleFullscreen();
             if(hadViewer&&WindowState==FormWindowState.Maximized)WindowState=FormWindowState.Normal;

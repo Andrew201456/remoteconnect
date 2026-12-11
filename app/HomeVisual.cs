@@ -146,27 +146,42 @@ internal sealed class ConnectionLoadingBar : Control
     }
 }
 
-// Double-buffered hero artwork. The owner pauses motion while streaming or hidden.
+// The animated artwork has its own opaque, buffered HWND. Never invalidate
+// the parent and its transparent labels/buttons on every animation tick.
 internal sealed class HomeHeroPanel : TableLayoutPanel
 {
-    internal double Phase;
+    internal readonly HomeWave Wave=new(){Name="HomeWave",Dock=DockStyle.Fill,Margin=Padding.Empty};
     internal HomeHeroPanel(){
         DoubleBuffered=true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
     }
-    protected override void OnPaintBackground(PaintEventArgs e){
-        base.OnPaintBackground(e);
+    internal void SetPhase(double phase)=>Wave.SetPhase(phase);
+}
+internal sealed class HomeWave : Control
+{
+    double phase;
+    internal HomeWave(){
+        SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|
+            ControlStyles.OptimizedDoubleBuffer|ControlStyles.Opaque|ControlStyles.ResizeRedraw,true);
+        TabStop=false;BackColor=Color.FromArgb(12,15,30);
+    }
+    internal void SetPhase(double value){phase=value;Invalidate();}
+    protected override void OnPaintBackground(PaintEventArgs e){}
+    protected override void OnPaint(PaintEventArgs e){
+        e.Graphics.Clear(BackColor);
         if(SystemInformation.HighContrast||Width<2||Height<2)return;
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using var fill=new LinearGradientBrush(ClientRectangle,BackColor,Color.FromArgb(25,19,53),0f);
+        fill.InterpolationColors=new ColorBlend{
+            Colors=[BackColor,Color.FromArgb(25,19,53),BackColor],Positions=[0f,.65f,1f]};
         g.FillRectangle(fill,ClientRectangle);
         using var wave=new GraphicsPath();
         float w=Width,h=Height;
-        float shift=(float)Math.Sin(Phase)*h*.19f;
-        wave.AddBezier(w*.46f,h+3,w*.73f,h+8+shift,w*.67f,-h*.35f+shift,w*1.03f,h*.12f-shift*.4f);
+        float shift=(float)Math.Sin(phase)*h*.19f;
+        wave.AddBezier(-8,h+3,w*.40f,h+8+shift,w*.52f,-h*.35f+shift,w+8,h*.12f-shift*.4f);
         for(int i=20;i>=2;i-=3){
-            using var glow=new Pen(Color.FromArgb(8+(int)(5*(1+Math.Cos(Phase))),151,73,255),i){StartCap=LineCap.Round,EndCap=LineCap.Round};
+            using var glow=new Pen(Color.FromArgb(8+(int)(5*(1+Math.Cos(phase))),151,73,255),i){StartCap=LineCap.Round,EndCap=LineCap.Round};
             g.DrawPath(glow,wave);
         }
         using var color=new LinearGradientBrush(ClientRectangle,Color.FromArgb(106,79,204),Color.FromArgb(97,129,255),0f);

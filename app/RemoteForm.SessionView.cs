@@ -403,7 +403,7 @@ internal sealed partial class RemoteForm
             foreach(var button in actions)
                 button.Size=new Size(LogicalToDeviceUnits(
                     button==remoteStop&&width>=LogicalToDeviceUnits(780)?115:
-                    button==remoteUpdateButton&&button.ShowsUpdateProgress&&width>=LogicalToDeviceUnits(780)?90:36),LogicalToDeviceUnits(34));
+                    button==remoteUpdateButton&&button.ShowsUpdateProgress&&width>=LogicalToDeviceUnits(780)?(remoteInstalling?148:90):36),LogicalToDeviceUnits(34));
             int actionWidth=actions.Sum(button=>button.Width+button.Margin.Horizontal);
             int extra=width>=LogicalToDeviceUnits(780)?LogicalToDeviceUnits(120):0;
             int budget=width-sessionBar.Padding.Horizontal-actionWidth-extra-LogicalToDeviceUnits(150);
