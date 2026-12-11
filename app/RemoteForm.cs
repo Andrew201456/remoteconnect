@@ -156,7 +156,8 @@ internal sealed partial class RemoteForm : Form
         homeRoot.SizeChanged+=(_,_)=>FitHomeScale();
         FitHomeScale();
         homeMotion=new HomeAnimationPump(this,AnimateHome);
-        ResizeBegin+=(_,_)=>BeginHomeResize();
+        // ResizeBegin also fires for title-bar moves. Only WM_SIZING
+        // enters the resize-specific path; ordinary dragging keeps animating.
         ResizeEnd+=(_,_)=>EndHomeResize();
         Activated+=(_,_)=>RefreshHomeMotion();
         Shown+=(_,_)=>RefreshHomeMotion();
@@ -278,12 +279,15 @@ internal sealed partial class RemoteForm : Form
     // Deliver exactly one presentation per native message instead of allowing the
     // WinForms BeginInvoke queue to continuously drain callbacks ahead of WM_PAINT.
     protected override void WndProc(ref Message m){
+        const int WmSizing=0x0214, WmExitSizeMove=0x0232;
+        if(m.Msg==WmSizing)BeginHomeResize();
         if(m.Msg==PresentFrameMessage){
             Interlocked.Exchange(ref presentationPosted,0);
             if(!presentationSuspended)PresentLatestDesktop();
             return;
         }
         base.WndProc(ref m);
+        if(m.Msg==WmExitSizeMove)EndHomeResize();
     }
     [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="PostMessageW")]
     [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]

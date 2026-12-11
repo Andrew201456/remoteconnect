@@ -12,7 +12,7 @@ internal sealed partial class RemoteForm
     readonly List<Control> ambientForeground=[];
 
     void QueueAmbientMask(){
-        if(homeResizing||scalingHome||ambientMaskQueued||homeCanvas==null||homeCanvas.IsDisposed)return;
+        if(scalingHome||ambientMaskQueued||homeCanvas==null||homeCanvas.IsDisposed)return;
         if(!homeCanvas.IsHandleCreated){FitAmbientMask();return;}
         ambientMaskQueued=true;
         try{
@@ -28,10 +28,9 @@ internal sealed partial class RemoteForm
         homeResizing=true;
         homeMotion?.Stop();homeMotionClock.Stop();
         homeAmbient.SetResizing(true);
-        // Native controls stay interactive and laid out normally. Hide the
-        // overlay while its old cutouts no longer match their new positions.
-        homeAmbient.Hide();
-        homeRoot.Invalidate(true);
+        // Keep the last complete frame visible. Only the lightweight mask
+        // follows the layout; the expensive scene is not recreated per pixel.
+        homeAmbient.Invalidate();
     }
 
     void EndHomeResize(){
@@ -40,12 +39,11 @@ internal sealed partial class RemoteForm
         homeAmbient.SetResizing(false);
         FitHomeScale();
         FitAmbientMask();
-        homeAmbient.Show();
         homeRoot.Invalidate(true);
         RefreshHomeMotion();
     }
     void FitAmbientMask(){
-        if(homeResizing||scalingHome||homeCanvas==null||homeCanvas.IsDisposed||homeAmbient.IsDisposed)return;
+        if(scalingHome||homeCanvas==null||homeCanvas.IsDisposed||homeAmbient.IsDisposed)return;
         AmbientGlow.Cutout InCanvas(Control control){
             var bounds=control.ClientRectangle;
             for(Control? p=control;p!=null&&p!=homeCanvas;p=p.Parent)bounds.Offset(p.Left,p.Top);

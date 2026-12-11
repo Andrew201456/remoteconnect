@@ -1410,12 +1410,22 @@ Check(RemoteForm.HomeLayoutScale(650,478)==1&&RemoteForm.HomeLayoutScale(1000,51
     var original=form.ClientSize;
     var motionAmbient=Children(form).OfType<AmbientGlow>().Single();
     var formMethods=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+    // WinForms raises ResizeBegin for a move as well as a sizing operation.
+    typeof(Form).GetMethod("OnResizeBegin",formMethods)!.Invoke(form,[EventArgs.Empty]);
+    Check(motionAmbient.Visible&&!(bool)typeof(RemoteForm).GetField("homeResizing",formMethods)!.GetValue(form)!,
+        "title-bar dragging does not stop or hide the ambient animation");
+    typeof(Form).GetMethod("OnResizeEnd",formMethods)!.Invoke(form,[EventArgs.Empty]);
     typeof(RemoteForm).GetMethod("BeginHomeResize",formMethods)!.Invoke(form,null);
     int allocations=motionAmbient.FrameAllocations,maskRebuilds=motionAmbient.MaskRebuilds;
     form.ClientSize=new Size(1000,510);form.PerformLayout();
     form.ClientSize=new Size(1100,570);form.PerformLayout();Application.DoEvents();
-    Check(!motionAmbient.Visible&&motionAmbient.FrameAllocations==allocations&&motionAmbient.MaskRebuilds==maskRebuilds,
-        "interactive resize does not allocate animation frames or rebuild clipping regions");
+    using(var frozen=new Bitmap(Math.Max(1,motionAmbient.Width),Math.Max(1,motionAmbient.Height)))
+    using(var graphics=Graphics.FromImage(frozen)){
+        Check(motionAmbient.Visible&&motionAmbient.PaintUnderlay(graphics,motionAmbient)&&motionAmbient.FrameAllocations==allocations,
+            "interactive resize retains the visible snapshot without reallocating its frame");
+    }
+    Check(motionAmbient.Region!=null&&motionAmbient.MaskRebuilds-maskRebuilds<=3,
+        "interactive resize coalesces mask updates rather than rebuilding for each control");
     typeof(RemoteForm).GetMethod("EndHomeResize",formMethods)!.Invoke(form,null);
     Check(motionAmbient.Visible,"ambient canvas resumes after interactive resize");
     var scaledButton=Children(form).OfType<ActionButton>().Single(b=>b.Text=="Σύνδεση");

@@ -237,8 +237,11 @@ internal sealed class AmbientGlow : Control
         paintedFrames=0;PresentedFps=0;fpsStarted=System.Diagnostics.Stopwatch.GetTimestamp();
     }
     internal void SetResizing(bool value){
+        if(value==resizing)return;
+        if(value)EnsureFrame(); // retain the last complete native-resolution frame
         resizing=value;
-        if(!value){paintedPhase=double.NaN;Invalidate();}
+        if(!value)paintedPhase=double.NaN;
+        Invalidate();
     }
     double paintedPhase=double.NaN;
     bool paintedHighContrast;
@@ -283,7 +286,7 @@ internal sealed class AmbientGlow : Control
     }
     internal void SetProtectedBounds(IEnumerable<Cutout> bounds){
         var next=bounds.Where(r=>r.Bounds.Width>0&&r.Bounds.Height>0).ToArray();
-        if(resizing||maskSize==ClientSize&&protectedBounds.SequenceEqual(next)&&Region!=null)return;
+        if(maskSize==ClientSize&&protectedBounds.SequenceEqual(next)&&Region!=null)return;
         protectedBounds=next;maskSize=ClientSize;MaskRebuilds++;
         using var mask=new Region(ClientRectangle);
         foreach(var cutout in next){
@@ -302,7 +305,8 @@ internal sealed class AmbientGlow : Control
     internal void SetPhase(double value){phase=value;if(!resizing&&Visible&&Width>2&&Height>2)Invalidate();}
 
     bool EnsureFrame(){
-        if(resizing||Width<3||Height<3||IsDisposed)return false;
+        if(Width<3||Height<3||IsDisposed)return false;
+        if(resizing)return frame!=null;
         if(frame==null||frame.Size!=ClientSize){
             frame?.Dispose();
             frame=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
@@ -319,8 +323,21 @@ internal sealed class AmbientGlow : Control
     internal bool PaintUnderlay(Graphics g,Control owner){
         if(!EnsureFrame())return false;
         var bounds=ArtworkBounds(owner);
-        g.DrawImageUnscaled(frame!,-bounds.X,-bounds.Y);
+        DrawSharedFrame(g,bounds.X,bounds.Y);
         return true;
+    }
+    void DrawSharedFrame(Graphics g,int x,int y){
+        if(frame==null)return;
+        if(frame.Size==ClientSize)g.DrawImageUnscaled(frame,-x,-y);
+        else{
+            // The same scaled snapshot is used by the ambient layer and
+            // foreground corners until the final resize allocation.
+            var saved=g.Save();
+            g.InterpolationMode=InterpolationMode.Bilinear;
+            g.DrawImage(frame,new Rectangle(-x,-y,Width,Height),
+                new Rectangle(Point.Empty,frame.Size),GraphicsUnit.Pixel);
+            g.Restore(saved);
+        }
     }
     protected override void Dispose(bool disposing){
         if(disposing){
@@ -337,8 +354,8 @@ internal sealed class AmbientGlow : Control
     }
     protected override void OnPaintBackground(PaintEventArgs e){}
     protected override void OnPaint(PaintEventArgs e){
-        if(!EnsureFrame())return;
-        e.Graphics.DrawImageUnscaled(frame!,0,0);
+        if(!EnsureFrame()){e.Graphics.Clear(BackColor);return;}
+        DrawSharedFrame(e.Graphics,0,0);
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         e.Graphics.PixelOffsetMode=PixelOffsetMode.HighQuality;
         PaintBrand(e.Graphics);
