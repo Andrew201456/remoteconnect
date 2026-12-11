@@ -204,7 +204,8 @@ internal sealed partial class RemoteForm
         if(streamMenu.Visible){streamMenu.Close();return;}
         streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio,active.HardwareEncoders,qualityMode,active.LiveTuning);
         streamMenu.ConfigureDisplay(remoteMonitors,requestedMonitor,viewerMode,fullscreen,index=>_ = SelectMonitorAsync(index),mode=>{viewerMode=mode;ConfigureViewport();},ToggleFullscreen);
-        if(streamOptionsButton.Visible)streamMenu.Show(streamOptionsButton,new Point(0,streamOptionsButton.Height));
+        streamMenu.SetPeerId(active.PeerId);
+        if(streamOptionsButton.Visible)streamMenu.Show(streamOptionsButton,new Point(streamOptionsButton.Width-streamMenu.GetPreferredSize(Size.Empty).Width,streamOptionsButton.Height+LogicalToDeviceUnits(9)));
         else if(screen.Visible)streamMenu.Show(screen,new Point(16,16));
     }
 

@@ -122,6 +122,8 @@ internal sealed class ActionButton : Button
     internal bool Quiet;
     internal bool VioletAccent;
     internal string? SecondaryText;
+    internal MenuSymbol LeadingSymbol;
+    internal bool StatusPill;
     ButtonGlyph glyph;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal ButtonGlyph Glyph
@@ -232,14 +234,14 @@ internal sealed class ActionButton : Button
         bool primary=BackColor==Theme.Accent;
         bool selected=BackColor==Theme.Selected;
         var fillColor=Quiet?background:BackColor;
-        if(!Enabled&&!Quiet)fillColor=Theme.Card;
+        if(!Enabled&&!Quiet&&!StatusPill)fillColor=Theme.Card;
         else if(Enabled){
             var highlight=primary?Color.FromArgb(192,187,255):selected?Color.FromArgb(85,77,151):Theme.Hover;
             fillColor=Blend(fillColor,highlight,hover);
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
         }
 
-        using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),10);
+        using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),StatusPill?Height/2:10);
         if(!Quiet||hover>0){
             using Brush fill=VioletAccent&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
@@ -253,12 +255,14 @@ internal sealed class ActionButton : Button
             using var border=new Pen(line);
             g.DrawPath(border,shape);
         }
-        Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):Theme.Muted;
+        Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):StatusPill?ForeColor:Theme.Muted;
         if(glyph==ButtonGlyph.None&&SecondaryText is {Length:>0} subtitle){
-            var titleRect=new Rectangle(10,4,Math.Max(1,Width-20),Math.Max(1,Height/2));
+            int left=LeadingSymbol==MenuSymbol.None?10:32;
+            if(LeadingSymbol!=MenuSymbol.None)MenuSymbols.Draw(g,LeadingSymbol,new Rectangle(9,(Height-16)/2,16,16),selected?Theme.Accent:Theme.Muted);
+            var titleRect=new Rectangle(left,2,Math.Max(1,Width-left-7),Math.Max(1,Height/2));
             TextRenderer.DrawText(g,Text,Font,titleRect,ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
             using var small=new Font(Font.FontFamily,8f);
-            TextRenderer.DrawText(g,subtitle,small,new Rectangle(10,Height/2+2,Math.Max(1,Width-20),Math.Max(1,Height/2-5)),
+            TextRenderer.DrawText(g,subtitle,small,new Rectangle(left,Height/2,Math.Max(1,Width-left-7),Math.Max(1,Height/2-2)),
                 Enabled?Theme.Muted:Theme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         }else if(glyph==ButtonGlyph.None)
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
@@ -386,5 +390,45 @@ internal sealed class FlameMark : Control
     public FlameMark(){Size=new Size(34,34);Margin=new Padding(0,1,9,0);DoubleBuffered=true;}
     protected override void OnPaint(PaintEventArgs e){
         e.Graphics.DrawIcon(AppIcon,new Rectangle(0,0,Width,Height));
+    }
+}
+
+
+internal enum MenuSymbol { None, Auto, Speed, Balance, Quality, Audio, Folder }
+internal static class MenuSymbols
+{
+    internal static void Draw(Graphics g,MenuSymbol symbol,Rectangle bounds,Color color){
+        var state=g.Save();
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.TranslateTransform(bounds.Left,bounds.Top);
+        g.ScaleTransform(bounds.Width/16f,bounds.Height/16f);
+        using var pen=new Pen(color,1.35f){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round};
+        switch(symbol){
+            case MenuSymbol.Auto:
+                g.DrawArc(pen,2,2,12,12,205,145);g.DrawLines(pen,[new Point(14,2),new Point(14,6),new Point(10,6)]);
+                g.DrawArc(pen,2,2,12,12,25,145);g.DrawLines(pen,[new Point(2,14),new Point(2,10),new Point(6,10)]);break;
+            case MenuSymbol.Speed:
+                g.DrawPolygon(pen,[new Point(9,1),new Point(2,9),new Point(7,9),new Point(6,15),new Point(14,6),new Point(9,6)]);break;
+            case MenuSymbol.Balance:
+                g.DrawLine(pen,8,2,8,14);g.DrawLine(pen,2,4,14,4);g.DrawLine(pen,5,14,11,14);
+                g.DrawLines(pen,[new Point(4,4),new Point(1,10),new Point(7,10),new Point(4,4)]);
+                g.DrawLines(pen,[new Point(12,4),new Point(9,10),new Point(15,10),new Point(12,4)]);break;
+            case MenuSymbol.Quality:
+                g.DrawPolygon(pen,[new Point(8,1),new Point(10,6),new Point(15,8),new Point(10,10),new Point(8,15),new Point(6,10),new Point(1,8),new Point(6,6)]);break;
+            case MenuSymbol.Audio:
+                g.DrawPolygon(pen,[new Point(1,6),new Point(4,6),new Point(8,2),new Point(8,14),new Point(4,10),new Point(1,10)]);
+                g.DrawArc(pen,6,4,7,8,-70,140);g.DrawArc(pen,5,1,11,14,-65,130);break;
+            case MenuSymbol.Folder:
+                g.DrawPolygon(pen,[new Point(1,3),new Point(6,3),new Point(8,5),new Point(15,5),new Point(15,13),new Point(1,13)]);break;
+        }
+        g.Restore(state);
+    }
+}
+internal sealed class MenuSymbolView(MenuSymbol symbol) : Control
+{
+    protected override void OnPaint(PaintEventArgs e){
+        e.Graphics.Clear(Parent?.BackColor??Theme.Night);
+        int size=Math.Min(16,Math.Min(Width,Height));
+        if(size>0)MenuSymbols.Draw(e.Graphics,symbol,new Rectangle((Width-size)/2,(Height-size)/2,size,size),Theme.Muted);
     }
 }

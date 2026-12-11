@@ -1230,11 +1230,11 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     Check(streamMenu.Items.Count==1&&!streamMenu.Items.OfType<ToolStripMenuItem>().Any(),"custom settings panel has no native cascading menus");
     Check(buttons.Count(x=>x.Name.StartsWith("StreamProfile"))==4&&buttons.Single(x=>x.Text==LiveSessionMenu.BalancedLabel).BackColor==Theme.Selected,
         "four profile buttons with selected state");
-    Check(buttons.Where(x=>x.Name.StartsWith("StreamProfile")).All(b=>!string.IsNullOrEmpty(b.SecondaryText)),
+    Check(buttons.Where(x=>x.Name.StartsWith("StreamProfile")).All(b=>!string.IsNullOrEmpty(b.SecondaryText)&&b.LeadingSymbol!=MenuSymbol.None),
         "profile cards show concise descriptions without changing their actions");
     streamMenu.Show(form,new Point(20,35));Application.DoEvents();
     Check(Screen.FromControl(form).WorkingArea.Contains(streamMenu.Bounds),"settings stay inside the session display");
-    Check(new[]{"ΠΡΟΦΙΛ ΡΟΗΣ","ΟΘΟΝΗ","ΗΧΟΣ","ΑΡΧΕΙΑ"}.All(title=>Children(panel).OfType<Label>().Any(l=>l.Text==title)),
+    Check(new[]{"ΠΡΟΦΙΛ ΡΟΗΣ","ΟΘΟΝΗ & ΠΡΟΒΟΛΗ","Ήχος","Μεταφορά αρχείων"}.All(title=>Children(panel).OfType<Label>().Any(l=>l.Text==title)),
         "settings separate stream, display, sound and files");
     int audioHeight=panel.Height;
     streamMenu.Configure(LiveSessionMenu.BalancedProfile,84,true,true,true,false);
@@ -1256,7 +1256,7 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     streamMenu.ConfigureFileClipboard(true,false,false,()=>{fileEnables++;return true;});
     Check(filesButton.AccessibleDescription?.Contains("ξανασυνδέσου")==true,"legacy peers still use the existing clipboard handshake");
     streamMenu.ConfigureFileClipboard(true,true,true,()=>{fileEnables++;return true;});
-    Check(!filesButton.Enabled&&filesButton.Text=="Ενεργά",
+    Check(!filesButton.Enabled&&filesButton.Text=="Ενεργά"&&filesButton.StatusPill&&filesButton.ForeColor==Theme.Ready,
         "the connected clipboard status is compact and does not display copy instructions");
     foreach(var (label,expected) in new[]{(LiveSessionMenu.DetailLabel,LiveSessionMenu.DetailProfile),(LiveSessionMenu.FastLabel,LiveSessionMenu.FastProfile),(LiveSessionMenu.BalancedLabel,LiveSessionMenu.BalancedProfile)}){
         ClickPanel(buttons.Single(x=>x.Text==label));
@@ -1274,6 +1274,7 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     streamMenu.Close();
     streamMenu.Show(form,new Point(20,35));Application.DoEvents();
     var monitorPicker=Children(panel).OfType<MonitorPicker>().Single();
+    Check(monitorPicker.Parent?.Name=="SessionDisplayRow","display controls share one row");
     var menuMonitors=monitorPicker.Controls.OfType<ActionButton>().Where(x=>x.Visible).ToArray();
     Check(menuMonitors.Length==16&&menuMonitors[0].Text=="1"&&menuMonitors[^1].Text=="16"&&
         menuMonitors.All(b=>monitorPicker.ClientRectangle.Contains(b.Bounds)),
