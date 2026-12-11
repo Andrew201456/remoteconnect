@@ -1393,20 +1393,31 @@ Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rec
     LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
     "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
-Check(RemoteForm.HomeMotionAllowed(true,false,true,false,false,true)&&
-    !RemoteForm.HomeMotionAllowed(true,false,true,true,false,true)&&
-    !RemoteForm.HomeMotionAllowed(true,true,true,false,false,true)&&
-    !RemoteForm.HomeMotionAllowed(false,false,true,false,false,true)&&
-    !RemoteForm.HomeMotionAllowed(true,false,false,false,false,true)&&
-    !RemoteForm.HomeMotionAllowed(true,false,true,false,true,true)&&
-    !RemoteForm.HomeMotionAllowed(true,false,true,false,false,false),
-    "home motion pauses when minimized, unfocused, streaming or system animations are disabled");
-Check(AmbientGlow.FrameIntervalMs==16,"home animation targets a 60 Hz frame cadence");
+Check(RemoteForm.HomeMotionAllowed(true,false,false,false,false,true)&&
+    !RemoteForm.HomeMotionAllowed(true,false,false,true,false,true)&&
+    !RemoteForm.HomeMotionAllowed(true,true,false,false,false,true)&&
+    !RemoteForm.HomeMotionAllowed(false,false,false,false,false,true)&&
+    !RemoteForm.HomeMotionAllowed(true,false,true,false,false,true)&&
+    !RemoteForm.HomeMotionAllowed(true,false,false,false,true,true)&&
+    !RemoteForm.HomeMotionAllowed(true,false,false,false,false,false),
+    "home motion is independent of focus but pauses when resizing, hidden, streaming or reduced motion is enabled");
+Check(AmbientGlow.TargetFps==60&&Math.Abs(AmbientGlow.FramePeriodTicks/(double)System.Diagnostics.Stopwatch.Frequency-1d/60)<.00001,
+    "home animation uses a monotonic 60 Hz frame deadline");
 Check(RemoteForm.HomeLayoutScale(650,478)==1&&RemoteForm.HomeLayoutScale(1000,510)==1&&
     RemoteForm.HomeLayoutScale(1500,840)==1.5&&RemoteForm.HomeLayoutScale(3840,2160)==1.8&&
     RemoteForm.HomeLayoutScale(1920,478)==1,"home scales by both axes with bounded enlargement");
 {
     var original=form.ClientSize;
+    var motionAmbient=Children(form).OfType<AmbientGlow>().Single();
+    var formMethods=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+    typeof(RemoteForm).GetMethod("BeginHomeResize",formMethods)!.Invoke(form,null);
+    int allocations=motionAmbient.FrameAllocations,maskRebuilds=motionAmbient.MaskRebuilds;
+    form.ClientSize=new Size(1000,510);form.PerformLayout();
+    form.ClientSize=new Size(1100,570);form.PerformLayout();Application.DoEvents();
+    Check(!motionAmbient.Visible&&motionAmbient.FrameAllocations==allocations&&motionAmbient.MaskRebuilds==maskRebuilds,
+        "interactive resize does not allocate animation frames or rebuild clipping regions");
+    typeof(RemoteForm).GetMethod("EndHomeResize",formMethods)!.Invoke(form,null);
+    Check(motionAmbient.Visible,"ambient canvas resumes after interactive resize");
     var scaledButton=Children(form).OfType<ActionButton>().Single(b=>b.Text=="Σύνδεση");
     var scaledTitle=Children(form).OfType<Label>().Single(b=>b.Name=="AppWordmark");
     form.ClientSize=new Size(916,478);form.PerformLayout();
@@ -1578,6 +1589,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         "update action fits in the compact home window");
     var progress=controls.OfType<Label>().Single(l=>l.Name=="UpdateProgress");
     var footer=(TableLayoutPanel)progress.Parent!;
+    Check(footer.RowCount==2&&!footer.Controls.OfType<Panel>().Any(),
+        "footer has no decorative separator bar above update and exit");
     var content=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="MainContent");
     Check(content.Parent==footer.Parent&&content.Bottom<=footer.Top,"footer is outside the scrollable home content");
 

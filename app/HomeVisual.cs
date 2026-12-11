@@ -226,6 +226,20 @@ internal sealed class AmbientGlow : Control
     Cutout[] protectedBounds=[];
     Size maskSize;
     Bitmap? frame;
+    readonly Dictionary<int,Bitmap> haloTextures=[];
+    bool resizing;
+    int paintedFrames;
+    long fpsStarted;
+    internal double PresentedFps{get;private set;}
+    internal int FrameAllocations{get;private set;}
+    internal int MaskRebuilds{get;private set;}
+    internal void ResetFrameRate(){
+        paintedFrames=0;PresentedFps=0;fpsStarted=System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+    internal void SetResizing(bool value){
+        resizing=value;
+        if(!value){paintedPhase=double.NaN;Invalidate();}
+    }
     double paintedPhase=double.NaN;
     bool paintedHighContrast;
     HomeEmblem? brandEmblem;
@@ -269,8 +283,8 @@ internal sealed class AmbientGlow : Control
     }
     internal void SetProtectedBounds(IEnumerable<Cutout> bounds){
         var next=bounds.Where(r=>r.Bounds.Width>0&&r.Bounds.Height>0).ToArray();
-        if(maskSize==ClientSize&&protectedBounds.SequenceEqual(next)&&Region!=null)return;
-        protectedBounds=next;maskSize=ClientSize;
+        if(resizing||maskSize==ClientSize&&protectedBounds.SequenceEqual(next)&&Region!=null)return;
+        protectedBounds=next;maskSize=ClientSize;MaskRebuilds++;
         using var mask=new Region(ClientRectangle);
         foreach(var cutout in next){
             // Native window regions are binary. Exclude the whole HWND;
@@ -283,14 +297,16 @@ internal sealed class AmbientGlow : Control
         Invalidate();
     }
     internal const int FrameIntervalMs=16;
-    internal void SetPhase(double value){phase=value;if(Visible&&Width>2&&Height>2)Invalidate();}
+    internal const int TargetFps=60;
+    internal static long FramePeriodTicks=>Math.Max(1,System.Diagnostics.Stopwatch.Frequency/TargetFps);
+    internal void SetPhase(double value){phase=value;if(!resizing&&Visible&&Width>2&&Height>2)Invalidate();}
 
     bool EnsureFrame(){
-        if(Width<3||Height<3||IsDisposed)return false;
+        if(resizing||Width<3||Height<3||IsDisposed)return false;
         if(frame==null||frame.Size!=ClientSize){
             frame?.Dispose();
             frame=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-            paintedPhase=double.NaN;
+            FrameAllocations++;paintedPhase=double.NaN;
         }
         bool contrast=SystemInformation.HighContrast;
         if(paintedPhase!=phase||paintedHighContrast!=contrast){
@@ -307,7 +323,11 @@ internal sealed class AmbientGlow : Control
         return true;
     }
     protected override void Dispose(bool disposing){
-        if(disposing){frame?.Dispose();frame=null;}
+        if(disposing){
+            frame?.Dispose();frame=null;
+            foreach(var texture in haloTextures.Values)texture.Dispose();
+            haloTextures.Clear();
+        }
         base.Dispose(disposing);
     }
     protected override void WndProc(ref Message m){
@@ -322,6 +342,29 @@ internal sealed class AmbientGlow : Control
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         e.Graphics.PixelOffsetMode=PixelOffsetMode.HighQuality;
         PaintBrand(e.Graphics);
+        // Count real paints rather than scheduled timer callbacks.
+        long now=System.Diagnostics.Stopwatch.GetTimestamp();
+        if(fpsStarted==0)fpsStarted=now;
+        paintedFrames++;
+        double elapsed=System.Diagnostics.Stopwatch.GetElapsedTime(fpsStarted,now).TotalSeconds;
+        if(elapsed>=1){PresentedFps=paintedFrames/elapsed;paintedFrames=0;fpsStarted=now;}
+    }
+    Bitmap HaloTexture(Color color){
+        int key=color.ToArgb();
+        if(haloTextures.TryGetValue(key,out var existing))return existing;
+        var texture=new Bitmap(256,256,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using(var g=Graphics.FromImage(texture)){
+            g.Clear(Color.Transparent);g.SmoothingMode=SmoothingMode.AntiAlias;
+            using var path=new GraphicsPath();
+            path.AddEllipse(1,1,254,254);
+            using var glow=new PathGradientBrush(path){
+                CenterColor=color,SurroundColors=[Color.FromArgb(0,color)],
+                FocusScales=new PointF(.04f,.04f)
+            };
+            g.FillPath(glow,path);
+        }
+        haloTextures.Add(key,texture);
+        return texture;
     }
     void PaintScene(Graphics g){
         g.Clear(SystemInformation.HighContrast?SystemColors.Window:BackColor);
@@ -331,12 +374,11 @@ internal sealed class AmbientGlow : Control
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         using var ground=new LinearGradientBrush(ClientRectangle,Color.FromArgb(12,15,32),Color.FromArgb(19,14,39),35f);
         g.FillRectangle(ground,ClientRectangle);
+        // Cache soft light sprites; only their position changes. Vector ribbons,
+        // particles, text and borders are still rendered at native resolution.
+        g.InterpolationMode=InterpolationMode.Bilinear;
         void Halo(float x,float y,float rx,float ry,Color color){
-            using var path=new GraphicsPath();
-            path.AddEllipse(x-rx,y-ry,rx*2,ry*2);
-            using var glow=new PathGradientBrush(path){
-                CenterColor=color,SurroundColors=[Color.FromArgb(0,BackColor)]};
-            g.FillPath(glow,path);
+            g.DrawImage(HaloTexture(color),new RectangleF(x-rx,y-ry,rx*2,ry*2));
         }
         float t=(float)(phase%(2*Math.PI));
         const float tau=2*MathF.PI;
@@ -402,5 +444,61 @@ internal sealed class AmbientGlow : Control
             sparkle.Color=Color.FromArgb((int)(175*twinkle),i%3==0?Color.FromArgb(241,161,255):Color.FromArgb(185,211,255));
             g.FillEllipse(sparkle,x-r,y-r,r*2,r*2);
         }
+    }
+}
+
+// A monotonic, high-resolution frame pump shared with the capture timing
+// infrastructure. At most one UI callback is outstanding, even under load.
+internal sealed class HomeAnimationPump : IDisposable
+{
+    readonly Control owner;
+    readonly Action tick;
+    CancellationTokenSource? active;
+    internal bool Enabled=>active!=null;
+    internal HomeAnimationPump(Control owner,Action tick){this.owner=owner;this.tick=tick;}
+    internal void Start(){
+        if(active!=null||owner.IsDisposed||!owner.IsHandleCreated)return;
+        var source=new CancellationTokenSource();
+        active=source;
+        var token=source.Token;
+        _=Task.Run(async ()=>{
+            int queued=0;
+            try{
+                using var wait=new CaptureWait(token);
+                var pacer=new CapturePacer();
+                long period=AmbientGlow.FramePeriodTicks;
+                while(!token.IsCancellationRequested){
+                    long now=System.Diagnostics.Stopwatch.GetTimestamp();
+                    if(pacer.TryStart(now,period)&&Interlocked.CompareExchange(ref queued,1,0)==0){
+                        try{
+                            owner.BeginInvoke((Action)(()=>{
+                                try{
+                                    if(ReferenceEquals(active,source)&&!owner.IsDisposed)tick();
+                                }finally{Interlocked.Exchange(ref queued,0);}
+                            }));
+                        }catch(InvalidOperationException){Interlocked.Exchange(ref queued,0);break;}
+                    }
+                    await wait.WaitAsync(pacer.Remaining(System.Diagnostics.Stopwatch.GetTimestamp())).ConfigureAwait(false);
+                }
+            }catch(OperationCanceledException)when(token.IsCancellationRequested){}
+            finally{
+                // Dispose after the worker no longer needs the token wait handle.
+                lock(source){source.Dispose();}
+            }
+        });
+    }
+    internal void Stop(){
+        var source=active;active=null;
+        if(source==null)return;
+        lock(source){try{source.Cancel();}catch(ObjectDisposedException){}}
+    }
+    public void Dispose()=>Stop();
+}
+
+internal sealed class HomeCanvasPanel : Panel
+{
+    internal HomeCanvasPanel(){
+        SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
+        DoubleBuffered=true;
     }
 }

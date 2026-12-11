@@ -149,19 +149,20 @@ internal sealed partial class RemoteForm : Form
         Controls.Add(sessionRoot);
         ResumeLayout(true);
         CaptureHomeScale();
-        ClientSizeChanged+=(_,_)=>FitHomeScale();
-        homeRoot.SizeChanged+=(_,_)=>FitHomeScale();
         FitHomeScale();
-        homeMotion.Tick+=(_,_)=>AnimateHome();
-        Activated+=(_,_)=>{FitHomeScale();RefreshHomeMotion();};
+        homeMotion=new HomeAnimationPump(this,AnimateHome);
+        ResizeBegin+=(_,_)=>BeginHomeResize();
+        ResizeEnd+=(_,_)=>EndHomeResize();
+        Activated+=(_,_)=>RefreshHomeMotion();
+        Shown+=(_,_)=>RefreshHomeMotion();
         DpiChanged+=(_,_)=>FitHomeScale();
-        Deactivate+=(_,_)=>{homeMotion.Stop();homeMotionClock.Stop();};
+        // Losing focus does not stop home animation.
         Disposed+=(_,_)=>{homeMotion.Dispose();ReleaseHomeScale();};
         Resize += (_,_) => {
             bool minimized=WindowState==FormWindowState.Minimized;
             presentationSuspended=minimized||!Visible;
             if(minimized!=minimizing){minimizing=minimized;StreamTrace.Write("window "+(minimized?"minimized":"restored"));}
-            if(!minimized) { ApplyViewerLayout(); PresentLatestDesktop(); screen.Invalidate(); }
+            if(!minimized&&!homeResizing) { ApplyViewerLayout(); PresentLatestDesktop(); screen.Invalidate(); }
             RefreshHomeMotion();
         };
         VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();RefreshHomeMotion();};
