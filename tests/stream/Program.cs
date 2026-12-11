@@ -1756,6 +1756,27 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     var formType=typeof(RemoteForm);
     formType.GetField("session",ports)!.SetValue(noticeOwner,incoming);
     formType.GetField("accepted",ports)!.SetValue(noticeOwner,true);
+    formType.GetMethod("UpdateButtons",ports)!.Invoke(noticeOwner,null);
+    var incomingSettings=Children(noticeOwner).OfType<ActionButton>().Single(b=>b.Name=="HomeSettings");
+    var incomingStatus=Children(noticeOwner).OfType<Label>().Single(b=>b.Name=="ConnectionStatus");
+    incomingStatus.Text="Ενεργή πρόσβαση από 123 456 789";
+    Check(incomingSettings.Enabled,"general settings stay enabled during an authenticated incoming session");
+    bool dialogOpened=false;
+    using(var closeSettings=new System.Windows.Forms.Timer{Interval=100}){
+        closeSettings.Tick+=(_,_)=>{
+            var dialog=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Controls.OfType<SettingsWorkspace>().Any());
+            if(dialog==null)return;
+            closeSettings.Stop();
+            dialogOpened=true;
+            dialog.Close();
+        };
+        closeSettings.Start();
+        incomingSettings.PerformClick();
+        closeSettings.Stop();
+    }
+    Check(dialogOpened&&ReferenceEquals(formType.GetField("session",ports)!.GetValue(noticeOwner),incoming)&&
+        !incoming.Token.IsCancellationRequested&&incomingSettings.Enabled&&incomingStatus.Text=="Ενεργή πρόσβαση από 123 456 789",
+        "opening and closing general settings preserves the incoming session and its status");
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var notice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
     Application.DoEvents();

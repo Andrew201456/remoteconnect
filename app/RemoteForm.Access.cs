@@ -77,6 +77,16 @@ internal sealed partial class RemoteForm
 
     bool CanControl => session is { Host:false, Authenticated:true } && accepted;
     bool Configured => localPassword.Length is >=12 and <=256;
+    bool CanOpenSettings => !closing&&!busy&&!IsReconnectingAfterUpdate&&startupCodecCancel==null&&
+        (session==null||listening||accepted&&session is {Host:true,Authenticated:true});
+
+    // Opening the settings must not end a session. An explicit revocation,
+    // however, must not leave the old negotiated permission usable.
+    void EndIncomingOnRevocation(string message,Func<Session,bool> revoked)
+    {
+        if(accepted&&session is {Host:true,Authenticated:true} active&&revoked(active))
+            End(message);
+    }
 
     bool TrySaveClipboardFilePermission(bool allowed)
     {
@@ -88,6 +98,8 @@ internal sealed partial class RemoteForm
             if(allowed&&accepted&&session is { } active){
                 RefreshClipboardFilePermission(active,notify:false);
                 _=PublishClipboardFilePermissionAsync(active,notify:true);
+            }else if(!allowed){
+                EndIncomingOnRevocation("Η μεταφορά αρχείων απενεργοποιήθηκε.",active=>active.ClipboardFiles);
             }
             return true;
         }catch(Exception ex){
@@ -137,7 +149,7 @@ internal sealed partial class RemoteForm
         bool registered=directory.Id!=null;
         retry.Visible=!registered&&!busy; retry.Enabled=idle;
         copy.Enabled=registered;
-        settings.Enabled=idle&&startupCodecCancel==null;
+        settings.Enabled=CanOpenSettings;
         updates.Visible=!accepted;
         update.Enabled=idle&&startupCodecCancel==null;
         join.Enabled=registered&&idle&&startupCodecCancel==null;
@@ -285,7 +297,9 @@ internal sealed partial class RemoteForm
 
     void OpenSettings()
     {
-        if(busy||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;
+        if(!CanOpenSettings)return;
+        // Reserve settings against a second dialog or a new connection, but
+        // leave an already authenticated incoming session and its stream alone.
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try{
             var area=Screen.FromControl(this).WorkingArea;
@@ -347,6 +361,8 @@ internal sealed partial class RemoteForm
                 try{
                     Registry.SetValue(RegistryPath,"AllowSystemAudio",audioAllowed.Checked?1:0,RegistryValueKind.DWord);
                     allowSystemAudio=audioAllowed.Checked;
+                    if(!allowSystemAudio)
+                        EndIncomingOnRevocation("Η μετάδοση ήχου απενεργοποιήθηκε.",active=>active.LiveAudio);
                 }catch(Exception ex){
                     audioAllowed.Checked=allowSystemAudio;
                     MessageBox.Show(form,"Η ρύθμιση ήχου δεν αποθηκεύτηκε. "+ex.Message);
@@ -399,11 +415,11 @@ internal sealed partial class RemoteForm
             remove.MinimumSize=new Size(0,38);remove.Margin=new Padding(0,5,0,0);
             actions.Controls.Add(save);actions.Controls.Add(remove);
             SettingsWorkspace.Add(peersCard,restricted,idField,hint,actions);SettingsWorkspace.Add(access,peersCard);
-            var preferences=SettingsWorkspace.Card("Προτιμήσεις","Εκκίνηση, ήχος και αρχεία.",MenuSymbol.Settings);
+            var preferences=SettingsWorkspace.Card("Προτιμήσεις","Εκκίνηση, ήχος και αρχεία. Η ανάκληση ενεργού δικαιώματος τερματίζει την εισερχόμενη σύνδεση.",MenuSymbol.Settings);
             SettingsWorkspace.Add(access,preferences);
             var generalCard=SettingsWorkspace.Card("Εκκίνηση Windows","Εμφάνιση στο tray μετά τη σύνδεση στα Windows.",MenuSymbol.Settings);
-            var audioCard=SettingsWorkspace.Card("Ήχος συστήματος","Επίτρεψε τη μετάδοση μόνο όταν το επιθυμείς.",MenuSymbol.Audio);
-            var filesCard=SettingsWorkspace.Card("Μεταφορά αρχείων","Δικαιώματα αντιγραφής και επικόλλησης.",MenuSymbol.Folder);
+            var audioCard=SettingsWorkspace.Card("Ήχος συστήματος","Η ανάκληση ενεργού δικαιώματος τερματίζει την εισερχόμενη σύνδεση.",MenuSymbol.Audio);
+            var filesCard=SettingsWorkspace.Card("Μεταφορά αρχείων","Η ανάκληση ενεργού δικαιώματος τερματίζει την εισερχόμενη σύνδεση.",MenuSymbol.Folder);
             SettingsWorkspace.Add(general,generalCard);SettingsWorkspace.Add(audio,audioCard);SettingsWorkspace.Add(filesPage,filesCard);
             var codecCard=SettingsWorkspace.Card("Κωδικοποιητής H.264","Προαιρετικό πρόσθετο για τη ροή εικόνας.",MenuSymbol.Display);
             SettingsWorkspace.Add(codecCard,codec);SettingsWorkspace.Add(display,codecCard);
@@ -478,18 +494,24 @@ internal sealed partial class RemoteForm
                         if(allowedPeers.TryGetValue(id,out var key))peers.Add(id,key);
                         else peers.Add(id,await directory.LookupAsync(id));
                     }
-                    SaveSettings(peers,password);paused=false;saving=false;form.Close();
+                    SaveSettings(peers,password);paused=false;
+                    EndIncomingOnRevocation("Το ID δεν επιτρέπεται πλέον.",
+                        active=>peers.Count!=0&&(active.PeerId==null||!peers.ContainsKey(active.PeerId)));
+                    saving=false;form.Close();
                 }catch(Exception ex){MessageBox.Show(form,"Δεν αποθηκεύτηκαν οι αλλαγές. "+ex.Message);}
                 finally{saving=false;if(!form.IsDisposed){box.Enabled=true;save.Text="Αποθήκευση";}}
             };
             remove.Click+=(_,_)=>{
                 try{
                     Registry.SetValue(RegistryPath,"PrivateSettingsV3",Array.Empty<byte>(),RegistryValueKind.Binary);
-                    allowedPeers.Clear();localPassword="";paused=true;form.Close();
+                    allowedPeers.Clear();localPassword="";paused=true;
+                    EndIncomingOnRevocation("Η εισερχόμενη πρόσβαση απενεργοποιήθηκε.",_=>true);
+                    form.Close();
                 }catch(Exception ex){MessageBox.Show(form,ex.Message);}
             };
             form.ShowDialog(this);
         }finally{busy=false;UpdateButtons();}
+        if(accepted&&session is {Host:true})return;
         status.Text=Configured?(paused?"Πρόσβαση σε παύση":OnlineStatus()):"Εισερχόμενη πρόσβαση κλειστή";
         _=ListenAsync();
     }
