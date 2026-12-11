@@ -1413,10 +1413,13 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var deviceCell=workspace.GetCellPosition(devicePanel);
     Check(deviceCell.Column==0&&connectCell.Column==1&&deviceCell.Row==connectCell.Row&&workspace.ColumnCount==2,
         "home shows the local device to the left of the connection form");
-    var navigation=controls.OfType<FlowLayoutPanel>().Single(c=>c.Name=="HomeNavigationBar");
-    Check(navigation.Visible&&navigation.Bottom<=workspace.Parent!.Top&&
-        navigation.Controls.OfType<Button>().Select(b=>b.Text).ToHashSet().SetEquals(["Αρχική","Ιστορικό","Σχετικά"]),
-        "home navigation is visible in its compact horizontal strip");
+    Check(!controls.Any(c=>c.Name is "HomeNavigationBar" or "HomeHistory" or "HomeAbout" or "HomeNavigation"),
+        "home has no redundant navigation or history buttons");
+    var homeSettings=controls.OfType<ActionButton>().Single(b=>b.Name=="HomeSettings");
+    Check(homeSettings.Visible&&homeSettings.LeadingSymbol==MenuSymbol.Settings&&
+        homeSettings.Parent?.Name=="HomeHero","settings remain accessible in the hero header");
+    Check(connectionForm is Surface {NeonEdge:true}&&devicePanel is Surface {NeonEdge:true}&&
+        controls.OfType<ActionButton>().Single(b=>b.Text=="Σύνδεση") is ActionButton {HomePrimary:true},"home cards and connection action use the neon theme");
     Check(navigation.Controls.OfType<ActionButton>().Count(b=>b.Glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)==3,
         "navigation destinations have matching icons and text");
     Check(controls.OfType<ActionButton>().Single(b=>b.Text=="Αντιγραφή").AccessibleName=="Αντιγραφή του ID μου",

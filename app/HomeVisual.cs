@@ -145,3 +145,33 @@ internal sealed class ConnectionLoadingBar : Control
         base.Dispose(disposing);
     }
 }
+
+// Static, double-buffered hero artwork: no animation or polling while idle.
+internal sealed class HomeHeroPanel : TableLayoutPanel
+{
+    internal HomeHeroPanel(){
+        DoubleBuffered=true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
+    }
+    protected override void OnPaintBackground(PaintEventArgs e){
+        base.OnPaintBackground(e);
+        if(SystemInformation.HighContrast||Width<2||Height<2)return;
+        var g=e.Graphics;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using var fill=new LinearGradientBrush(ClientRectangle,BackColor,Color.FromArgb(25,19,53),0f);
+        g.FillRectangle(fill,ClientRectangle);
+        using var wave=new GraphicsPath();
+        float w=Width,h=Height;
+        wave.AddBezier(w*.46f,h+3,w*.73f,h+8,w*.67f,-h*.35f,w*1.03f,h*.12f);
+        for(int i=14;i>=2;i-=3){
+            using var glow=new Pen(Color.FromArgb(10,151,73,255),i){StartCap=LineCap.Round,EndCap=LineCap.Round};
+            g.DrawPath(glow,wave);
+        }
+        using var color=new LinearGradientBrush(ClientRectangle,Color.FromArgb(106,79,204),Color.FromArgb(97,129,255),0f);
+        color.InterpolationColors=new ColorBlend{
+            Colors=[Color.FromArgb(26,23,55),Color.FromArgb(205,100,255),Color.FromArgb(83,116,245)],
+            Positions=[0f,.72f,1f]};
+        using var line=new Pen(color,1.5f);
+        g.DrawPath(line,wave);
+    }
+}

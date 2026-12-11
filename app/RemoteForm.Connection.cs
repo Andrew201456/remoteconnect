@@ -310,7 +310,6 @@ internal sealed partial class RemoteForm
             s.HostUser=RemoteSystemActions.SafeIdentityText(p.HostUser);
             s.HostWindowsSession=p.HostWindowsSession;
             accepted = true; s.EnableRtcVideoReceive(); status.Text = "Αναμονή εικόνας…";
-            RememberConnection(s.PeerId??hostId);
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
             if(reconnect==null){
                 homeSize=Size;Size=new Size(1200,800);

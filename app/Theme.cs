@@ -84,6 +84,7 @@ internal sealed class Surface : TableLayoutPanel
     internal int CornerRadius=13;
     internal Color GradientEnd;
     internal Color BorderTint;
+    internal bool NeonEdge;
 
     internal Surface(int columns)
     {
@@ -112,7 +113,14 @@ internal sealed class Surface : TableLayoutPanel
         using var border=new Pen(ContainsFocus&&BackColor==Theme.Field?Theme.Accent:
             themed&&!BorderTint.IsEmpty?BorderTint:Theme.Line);
         g.FillPath(fill,shape);
-        g.DrawPath(border,shape);
+        if(NeonEdge&&themed&&Width>8&&Height>8){
+            using var glowPath=Theme.Round(new Rectangle(2,2,Width-5,Height-5),Math.Max(5,CornerRadius-2));
+            using var glow=new Pen(Color.FromArgb(28,139,92,246),4);
+            g.DrawPath(glow,glowPath);
+            using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(166,99,238),Color.FromArgb(86,123,214),35f);
+            using var edge=new Pen(edgeBrush,1.2f);
+            g.DrawPath(edge,shape);
+        }else g.DrawPath(border,shape);
     }
 }
 
@@ -130,6 +138,7 @@ internal sealed class ActionButton : Button
 {
     internal bool Quiet;
     internal bool VioletAccent;
+    internal bool HomePrimary;
     internal string? SecondaryText;
     internal MenuSymbol LeadingSymbol;
     internal bool StatusPill;
@@ -265,14 +274,23 @@ internal sealed class ActionButton : Button
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
         }
 
-        using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),StatusPill?Height/2:10);
+        using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),StatusPill?Height/2:HomePrimary?13:10);
         if(!Quiet||hover>0){
-            using Brush fill=VioletAccent&&Enabled
+            using Brush fill=HomePrimary&&Enabled
+                ? new LinearGradientBrush(ClientRectangle,
+                    Blend(Color.FromArgb(175,56,236),Color.FromArgb(204,91,255),hover),
+                    Blend(Color.FromArgb(71,53,218),Color.FromArgb(97,80,245),hover),0f)
+                : VioletAccent&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
                     Blend(Color.FromArgb(147,75,231),Color.FromArgb(169,107,247),hover),
                     Color.FromArgb(78,36,173),18f)
                 : new SolidBrush(fillColor);
             g.FillPath(fill,shape);
+            if(HomePrimary&&Enabled){
+                using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(233,170,255),Color.FromArgb(142,157,255),0f);
+                using var edgePen=new Pen(edgeBrush,1.3f);
+                g.DrawPath(edgePen,shape);
+            }
         }
         if(Focused&&ShowFocusCues||!Quiet&&!primary||SettingsNavStyle&&Enabled&&hover>0){
             Color line=Focused&&ShowFocusCues||selected?accent:
