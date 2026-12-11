@@ -289,11 +289,13 @@ internal sealed partial class RemoteForm
         if(busy||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try{
-            using var form=new Form{Text=$"{Program.AppName} — Ρυθμίσεις",ClientSize=new Size(490,590),
-                StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
-                MaximizeBox=false,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Theme.Text};
+            var area=Screen.FromControl(this).WorkingArea;
+            using var form=new Form{Text=$"{Program.AppName} — Ρυθμίσεις",
+                ClientSize=new Size(Math.Min(890,Math.Max(580,area.Width-80)),Math.Min(760,Math.Max(420,area.Height-90))),
+                MinimumSize=new Size(580,420),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.Sizable,
+                MaximizeBox=true,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Theme.Text,Icon=FlameMark.AppIcon};
             form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
-            var box=new FlowLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(22),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
+            var box=new SettingsWorkspace();
             var startWithWindows=new CheckBox{Name="StartWithWindows",Text="Άνοιγμα μαζί με τα Windows στο tray",AutoSize=true};
             var startupError=Theme.Caption(string.Empty,9);
             startupError.ForeColor=Theme.Error;
@@ -330,13 +332,14 @@ internal sealed partial class RemoteForm
             var hint=new Label{Text="Ένα ID ανά γραμμή. Έως 16 υπολογιστές.",AutoSize=true,ForeColor=Theme.Muted};
             var save=new ActionButton{Text="Αποθήκευση",AutoSize=true,BackColor=Theme.Accent};
             var remove=new ActionButton{Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Theme.Danger};
-            box.Controls.Add(Theme.Caption("Πρόσβαση σε αυτό το PC",17,true));
-            box.Controls.Add(Theme.Caption("Κωδικός πρόσβασης",10,true));
-            var field=Theme.Input(pass,"Κωδικός πρόσβασης");field.Dock=DockStyle.None;field.AutoSize=false;field.Size=new Size(420,49);
-            box.Controls.Add(field);box.Controls.Add(show);
-            box.Controls.Add(Theme.Caption("Επιτρεπόμενα ID",12,true));box.Controls.Add(any);
-            var idField=Theme.Input(ids,"Επιτρεπόμενα ID");idField.Dock=DockStyle.None;idField.AutoSize=false;idField.Size=new Size(420,122);
-            box.Controls.Add(idField);box.Controls.Add(hint);
+            pass.Dock=DockStyle.Fill;
+            var field=Theme.Input(pass,"Κωδικός πρόσβασης");field.Dock=DockStyle.Top;field.AutoSize=false;field.Height=44;
+            field.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            field.Padding=new Padding(12,9,12,8);
+            ids.Dock=DockStyle.Fill;
+            var idField=Theme.Input(ids,"Επιτρεπόμενα ID");idField.Dock=DockStyle.Top;idField.AutoSize=false;idField.Height=110;
+            idField.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            idField.Padding=new Padding(12,8,12,8);
             var codec=new ActionButton{Text=AvcAddon.IsInstalled?"Κωδικοποιητής H.264 εγκατεστημένος":"Εγκατάσταση κωδικοποιητή H.264",
                 AutoSize=true,Enabled=!AvcAddon.IsInstalled};
             var audioAllowed=new CheckBox{Text="Να επιτρέπεται η μετάδοση ήχου συστήματος",AutoSize=true,Checked=allowSystemAudio};
@@ -360,10 +363,6 @@ internal sealed partial class RemoteForm
                     fileHint.Text="Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.";
                 }
             };
-            box.Controls.Add(save);box.Controls.Add(remove);
-            box.Controls.Add(startWithWindows);box.Controls.Add(startupError);box.Controls.Add(audioAllowed);
-            box.Controls.Add(filesAllowed);box.Controls.Add(fileHint);box.Controls.Add(codec);
-            box.Controls.Add(Theme.Caption("Σύνδεση",12,true));
             var relay=new CheckBox{Name="RelayOnly",Text="Εξερχόμενες συνδέσεις μόνο μέσω Cloudflare relay",
                 AutoSize=true,Checked=preferRelay};
             relay.CheckedChanged+=(_,_)=>{
@@ -376,8 +375,55 @@ internal sealed partial class RemoteForm
                     MessageBox.Show(form,"Η ρύθμιση σύνδεσης δεν αποθηκεύτηκε. "+ex.Message);
                 }
             };
-            box.Controls.Add(relay);
-            form.Controls.Add(box);form.AcceptButton=save;
+            var access=box.AddPage("access","Πρόσβαση","Πρόσβαση σε αυτό το PC",
+                "Ρύθμισε ποιος μπορεί να συνδέεται σε αυτόν τον υπολογιστή.",MenuSymbol.Shield);
+            var general=box.AddPage("general","Γενικά","Γενικές ρυθμίσεις",
+                "Εκκίνηση και καθημερινή χρήση του FlameDesk.",MenuSymbol.Settings);
+            var display=box.AddPage("display","Οθόνη & Ροή","Οθόνη & Ροή",
+                "Διαχείριση του κωδικοποιητή εικόνας.",MenuSymbol.Display);
+            var audio=box.AddPage("audio","Ήχος","Ήχος",
+                "Δικαιώματα μετάδοσης ήχου συστήματος.",MenuSymbol.Audio);
+            var filesPage=box.AddPage("files","Αρχεία","Αρχεία",
+                "Μεταφορά αρχείων μεταξύ υπολογιστών.",MenuSymbol.Folder);
+            var advanced=box.AddPage("advanced","Για προχωρημένους","Για προχωρημένους",
+                "Επιλογές διαδρομής σύνδεσης.",MenuSymbol.Balance);
+            var about=box.AddPage("about","Σχετικά","Σχετικά με το FlameDesk",
+                "Απομακρυσμένη υποστήριξη για Windows.",MenuSymbol.Info);
+            var passwordCard=SettingsWorkspace.Card("Κωδικός πρόσβασης","Ο κωδικός που θα ζητείται για σύνδεση.",MenuSymbol.Key);
+            SettingsWorkspace.Add(passwordCard,field,show);SettingsWorkspace.Add(access,passwordCard);
+            var peersCard=SettingsWorkspace.Card("Επιτρεπόμενα ID","Επίλεξε τους υπολογιστές που έχουν πρόσβαση.",MenuSymbol.Shield);
+            var restricted=new CheckBox{Text="Μόνο συγκεκριμένα ID",AutoSize=true,Checked=!any.Checked};
+            restricted.CheckedChanged+=(_,_)=>any.Checked=!restricted.Checked;
+            any.CheckedChanged+=(_,_)=>{if(restricted.Checked==any.Checked)restricted.Checked=!any.Checked;};
+            var actions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,WrapContents=true,Margin=Padding.Empty};
+            save.VioletAccent=true;save.MinimumSize=new Size(132,38);save.Margin=new Padding(0,5,8,0);
+            remove.MinimumSize=new Size(0,38);remove.Margin=new Padding(0,5,0,0);
+            actions.Controls.Add(save);actions.Controls.Add(remove);
+            SettingsWorkspace.Add(peersCard,restricted,idField,hint,actions);SettingsWorkspace.Add(access,peersCard);
+            var preferences=SettingsWorkspace.Card("Προτιμήσεις","Εκκίνηση, ήχος και αρχεία.",MenuSymbol.Settings);
+            SettingsWorkspace.Add(access,preferences);
+            var generalCard=SettingsWorkspace.Card("Εκκίνηση Windows","Εμφάνιση στο tray μετά τη σύνδεση στα Windows.",MenuSymbol.Settings);
+            var audioCard=SettingsWorkspace.Card("Ήχος συστήματος","Επίτρεψε τη μετάδοση μόνο όταν το επιθυμείς.",MenuSymbol.Audio);
+            var filesCard=SettingsWorkspace.Card("Μεταφορά αρχείων","Δικαιώματα αντιγραφής και επικόλλησης.",MenuSymbol.Folder);
+            SettingsWorkspace.Add(general,generalCard);SettingsWorkspace.Add(audio,audioCard);SettingsWorkspace.Add(filesPage,filesCard);
+            var codecCard=SettingsWorkspace.Card("Κωδικοποιητής H.264","Προαιρετικό πρόσθετο για τη ροή εικόνας.",MenuSymbol.Display);
+            SettingsWorkspace.Add(codecCard,codec);SettingsWorkspace.Add(display,codecCard);
+            var relayCard=SettingsWorkspace.Card("Δίκτυο","Χρησιμοποίησε relay μόνο αν έχεις πρόβλημα με την απευθείας σύνδεση.",MenuSymbol.Balance);
+            SettingsWorkspace.Add(relayCard,relay);SettingsWorkspace.Add(advanced,relayCard);
+            var aboutCard=SettingsWorkspace.Card(Program.AppName,"Έκδοση v"+Updater.Current.ToString(3),MenuSymbol.Info);
+            SettingsWorkspace.Add(about,aboutCard);
+            foreach(var check in new[]{show,restricted,startWithWindows,audioAllowed,filesAllowed,relay}){
+                check.ForeColor=Theme.Text;check.Margin=new Padding(0,5,0,7);check.Font=new Font("Segoe UI",10);
+            }
+            // Move the real controls between the overview and dedicated pages.
+            // There are no duplicate settings or duplicate registry writes.
+            box.PageChanged+=key=>{
+                SettingsWorkspace.Move(key=="general"?generalCard:preferences,startWithWindows,startupError);
+                SettingsWorkspace.Move(key=="audio"?audioCard:preferences,audioAllowed);
+                SettingsWorkspace.Move(key=="files"?filesCard:preferences,filesAllowed,fileHint);
+                form.AcceptButton=key=="access"?save:null;
+            };
+            form.Controls.Add(box);box.SelectPage("access");
             bool saving=false;
             CancellationTokenSource? codecDownload=null;
             form.FormClosing+=(_,e)=>{

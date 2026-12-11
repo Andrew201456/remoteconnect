@@ -1217,6 +1217,20 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
     }
 
 }
+using(var settingsWorkspace=new SettingsWorkspace()){
+    var accessPage=settingsWorkspace.AddPage("access","Πρόσβαση","Πρόσβαση σε αυτό το PC","Ρυθμίσεις πρόσβασης",MenuSymbol.Shield);
+    var generalPage=settingsWorkspace.AddPage("general","Γενικά","Γενικά","Εκκίνηση",MenuSymbol.Settings);
+    var accessCard=SettingsWorkspace.Card("Προτιμήσεις","",MenuSymbol.Settings);
+    var generalCard=SettingsWorkspace.Card("Εκκίνηση","",MenuSymbol.Settings);
+    SettingsWorkspace.Add(accessPage,accessCard);SettingsWorkspace.Add(generalPage,generalCard);
+    var startupPreference=new CheckBox{Checked=true,Text="Εκκίνηση"};
+    SettingsWorkspace.Add(accessCard,startupPreference);
+    settingsWorkspace.PageChanged+=key=>SettingsWorkspace.Move(key=="general"?generalCard:accessCard,startupPreference);
+    settingsWorkspace.SelectPage("access");settingsWorkspace.SelectPage("general");
+    Check(startupPreference.Parent==generalCard&&startupPreference.Checked,"settings navigation moves the same preference control");
+    settingsWorkspace.SelectPage("access");
+    Check(startupPreference.Parent==accessCard&&startupPreference.Checked,"settings overview preserves preference state");
+}
 var streamButton=Children(form).OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
 Check(streamButton.AccessibleName=="Ρυθμίσεις συνεδρίας"&&
     streamButton is ActionButton {Glyph:ButtonGlyph.Sliders}&&streamButton.ContextMenuStrip!=null,

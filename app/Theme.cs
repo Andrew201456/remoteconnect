@@ -279,6 +279,12 @@ internal sealed class ActionButton : Button
             using var small=new Font(Font.FontFamily,8f);
             TextRenderer.DrawText(g,subtitle,small,new Rectangle(left,Height/2,Math.Max(1,Width-left-7),Math.Max(1,Height/2-2)),
                 muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        }else if(glyph==ButtonGlyph.None&&LeadingSymbol!=MenuSymbol.None){
+            int icon=LogicalToDeviceUnits(18),left=LogicalToDeviceUnits(12);
+            MenuSymbols.Draw(g,LeadingSymbol,new Rectangle(left,(Height-icon)/2,icon,icon),selected?accent:ink);
+            TextRenderer.DrawText(g,Text,Font,new Rectangle(left+icon+LogicalToDeviceUnits(8),0,
+                Math.Max(1,Width-left-icon-LogicalToDeviceUnits(12)),Height),ink,
+                TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         }else if(glyph==ButtonGlyph.None)
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
@@ -410,7 +416,7 @@ internal sealed class FlameMark : Control
 }
 
 
-internal enum MenuSymbol { None, Auto, Speed, Balance, Quality, Audio, Folder }
+internal enum MenuSymbol { None, Auto, Speed, Balance, Quality, Audio, Folder, Shield, Key, Settings, Display, Info }
 internal static class MenuSymbols
 {
     internal static void Draw(Graphics g,MenuSymbol symbol,Rectangle bounds,Color color){
@@ -436,6 +442,18 @@ internal static class MenuSymbols
                 g.DrawArc(pen,6,4,7,8,-70,140);g.DrawArc(pen,5,1,11,14,-65,130);break;
             case MenuSymbol.Folder:
                 g.DrawPolygon(pen,[new Point(1,3),new Point(6,3),new Point(8,5),new Point(15,5),new Point(15,13),new Point(1,13)]);break;
+            case MenuSymbol.Shield:
+                g.DrawPolygon(pen,[new Point(8,1),new Point(14,3),new Point(13,10),new Point(8,15),new Point(3,10),new Point(2,3)]);
+                g.DrawLines(pen,[new Point(5,8),new Point(7,10),new Point(11,5)]);break;
+            case MenuSymbol.Key:
+                g.DrawEllipse(pen,7,1,7,7);g.DrawLines(pen,[new Point(8,7),new Point(2,13),new Point(4,15),new Point(6,13),new Point(5,12),new Point(10,8)]);break;
+            case MenuSymbol.Settings:
+                g.DrawEllipse(pen,5,5,6,6);g.DrawEllipse(pen,2,2,12,12);
+                for(int i=0;i<8;i++){double a=i*Math.PI/4;g.DrawLine(pen,8+(float)Math.Cos(a)*6,8+(float)Math.Sin(a)*6,8+(float)Math.Cos(a)*8,8+(float)Math.Sin(a)*8);}break;
+            case MenuSymbol.Display:
+                g.DrawRectangle(pen,1,2,14,10);g.DrawLine(pen,8,12,8,15);g.DrawLine(pen,5,15,11,15);break;
+            case MenuSymbol.Info:
+                g.DrawEllipse(pen,1,1,14,14);g.DrawLine(pen,8,7,8,11);g.DrawLine(pen,8,4,8,4.5f);break;
         }
         g.Restore(state);
     }
