@@ -1419,6 +1419,8 @@ Check(RemoteForm.HomeLayoutScale(650,478)==1&&RemoteForm.HomeLayoutScale(1000,51
         "shrinking restores original control sizes without accumulated scaling");
     form.ClientSize=original;
 }
+Check(RemoteForm.CleanRecentPeers(["123 456 789","123456789","invalid","987654321"]).SequenceEqual(new[]{"123456789","987654321"}),
+    "history normalizes and deduplicates valid IDs");
 const int compactWidth=650,homeHeight=478,wideWidth=916;
 foreach(int width in new[]{wideWidth,compactWidth,780}){
     form.ClientSize=new Size(width,homeHeight);
@@ -1445,16 +1447,19 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var deviceCell=workspace.GetCellPosition(devicePanel);
     Check(deviceCell.Column==0&&connectCell.Column==1&&deviceCell.Row==connectCell.Row&&workspace.ColumnCount==2,
         "home shows the local device to the left of the connection form");
-    Check(!controls.Any(c=>c.Name is "HomeNavigationBar" or "HomeHistory" or "HomeAbout" or "HomeNavigation"),
-        "home has no redundant navigation or history buttons");
+    Check(!controls.Any(c=>c.Name is "HomeNavigationBar" or "HomeAbout" or "HomeNavigation")&&
+        controls.OfType<ActionButton>().Single(b=>b.Name=="HomeHistory").Visible,
+        "home restores a single history action without redundant navigation");
     var homeSettings=controls.OfType<ActionButton>().Single(b=>b.Name=="HomeSettings");
     Check(homeSettings.Visible&&homeSettings.LeadingSymbol==MenuSymbol.Settings&&
         homeSettings.Parent?.Name=="HomeHero","settings remain accessible in the hero header");
+    Check(controls.OfType<AmbientGlow>().Count()==2&&controls.OfType<AmbientGlow>().All(a=>a.Controls.Count==0),
+        "ambient animations occupy independent empty workspace cells");
     Check(controls.OfType<HomeWave>().Single().Parent==homeSettings.Parent&&
         controls.OfType<HomeWave>().Single().Controls.Count==0,"animated wave has no interactive child controls to repaint");
     Check(connectionForm is Surface {NeonEdge:true}&&devicePanel is Surface {NeonEdge:true}&&
         controls.OfType<ActionButton>().Single(b=>b.Text=="Σύνδεση") is ActionButton {HomePrimary:true},"home cards and connection action use the neon theme");
-    Check(!controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Glyph is (ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)),
+    Check(!controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Glyph is (ButtonGlyph.Home or ButtonGlyph.Info)),
         "obsolete home navigation icons are absent");
     Check(controls.OfType<ActionButton>().Single(b=>b.Text=="Αντιγραφή").AccessibleName=="Αντιγραφή του ID μου",
         "copy icon has an accessible name");
@@ -1473,6 +1478,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionPeer=controls.OfType<Label>().Single(label=>label.Name=="SessionPeer");
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
     Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
+    Check(sessionToolbar is BufferedLayoutPanel {SessionGlass:true}&&
+        remoteUpdate.SessionGlass&&((ActionButton)disconnectButton).SessionDanger,
+        "session rail and buttons use the neon glass palette");
     Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton&&
         !controls.Any(control=>control.Name=="SessionAppResources"||control.Name=="SessionControlBadge"),
         "session has one compact toolbar row with no resource monitor strip");
@@ -1605,7 +1613,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         sessionToolbar.PerformLayout();
         Application.DoEvents();
         var viewport=sessionRoot.GetControlFromPosition(0,1)!;
-        Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(48)&&viewport.Top>=sessionToolbar.Bottom&&
+        Check(sessionToolbar.Height<=sessionToolbar.LogicalToDeviceUnits(56)&&viewport.Top>=sessionToolbar.Bottom&&
             sessionToolbar.Width<sessionRoot.ClientSize.Width&&
             Math.Abs(sessionToolbar.Left-(sessionRoot.ClientSize.Width-sessionToolbar.Width)/2)<=2&&
             viewport.Height>form.ClientSize.Height*0.85,

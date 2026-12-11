@@ -129,9 +129,26 @@ internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home
 
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
+    internal bool SessionGlass;
     internal BufferedLayoutPanel(){
         SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
         DoubleBuffered=true;
+    }
+    protected override void OnPaintBackground(PaintEventArgs e){
+        base.OnPaintBackground(e);
+        if(!SessionGlass||SystemInformation.HighContrast||Width<5||Height<5)return;
+        var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+        using var glow=new LinearGradientBrush(ClientRectangle,Color.FromArgb(142,69,235),Color.FromArgb(54,85,172),0f);
+        glow.InterpolationColors=new ColorBlend{
+            Colors=[Color.FromArgb(188,108,255),Color.FromArgb(100,127,245),Color.FromArgb(72,57,113),Color.FromArgb(185,65,123)],
+            Positions=[0f,.35f,.76f,1f]};
+        using var line=new Pen(glow,1.5f);
+        using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-3),LogicalToDeviceUnits(15));
+        g.DrawPath(line,shape);
+        for(int i=3;i<=5;i++){
+            using var pen=new Pen(Color.FromArgb(18,155,90,255));
+            g.DrawLine(pen,LogicalToDeviceUnits(18),i,Width/2,i);
+        }
     }
 }
 
@@ -140,6 +157,12 @@ internal sealed class ActionButton : Button
     internal bool Quiet;
     internal bool VioletAccent;
     internal bool HomePrimary;
+    internal bool SessionGlass,SessionDanger;
+    internal float PressAmount=>pressAmount;
+    internal float ClickGlow=>clickGlow;
+    float pressAmount,pressFrom,pressTo,clickGlow;
+    long pressStarted,clickStarted;
+    Point clickOrigin;
     internal double HomeLight;
     internal readonly UpdateProgressMotion ProgressMotion;
     internal bool ShowsUpdateProgress=>ProgressMotion.Active;
@@ -197,6 +220,22 @@ internal sealed class ActionButton : Button
         ProgressMotion?.RefreshVisibility();
     }
 
+    bool MotionEnabled=>!SystemInformation.HighContrast&&RemotePointer.ClientAnimationsEnabled()!=false;
+    void StartInteractionTimer(){
+        if(hoverTimer==null){
+            hoverTimer=new System.Windows.Forms.Timer{Interval=15};
+            hoverTimer.Tick+=(_,_)=>AdvanceHover();
+        }
+        hoverTimer.Start();
+    }
+    void SetPress(bool down){
+        if(!Enabled||!Visible)down=false;
+        if(!down&&pressTo==0&&pressAmount==0)return;
+        if(hoverTimer?.Enabled==true)AdvanceHover();
+        pressFrom=pressAmount;pressTo=down?1:0;pressStarted=Stopwatch.GetTimestamp();
+        if(MotionEnabled)StartInteractionTimer();
+        else{pressAmount=pressTo;Invalidate();}
+    }
     void SetHover(bool isHovered)
     {
         float target=isHovered?1:0;
@@ -205,24 +244,27 @@ internal sealed class ActionButton : Button
         hoverFrom=hoverAmount;
         hoverTo=target;
         hoverStarted=Stopwatch.GetTimestamp();
-        if(SystemInformation.HighContrast){
+        if(!MotionEnabled){
             hoverAmount=target;
             Invalidate();
             return;
         }
 
-        if(hoverTimer==null){
-            hoverTimer=new System.Windows.Forms.Timer{Interval=15};
-            hoverTimer.Tick+=(_,_)=>AdvanceHover();
-        }
-        hoverTimer.Start();
+        StartInteractionTimer();
     }
 
     void AdvanceHover()
     {
         float t=Math.Clamp((float)(Stopwatch.GetElapsedTime(hoverStarted).TotalMilliseconds/HoverDurationMs),0,1);
         hoverAmount=hoverFrom+(hoverTo-hoverFrom)*t*t*(3-2*t);
-        if(t>=1)hoverTimer?.Stop();
+        float p=Math.Clamp((float)(Stopwatch.GetElapsedTime(pressStarted).TotalMilliseconds/95),0,1);
+        pressAmount=pressFrom+(pressTo-pressFrom)*p*p*(3-2*p);
+        if(clickStarted!=0){
+            float q=Math.Clamp((float)(Stopwatch.GetElapsedTime(clickStarted).TotalMilliseconds/300),0,1);
+            clickGlow=1-q;
+            if(q>=1)clickStarted=0;
+        }
+        if(t>=1&&p>=1&&clickStarted==0)hoverTimer?.Stop();
         Invalidate();
     }
 
@@ -230,7 +272,7 @@ internal sealed class ActionButton : Button
     {
         hoverTimer?.Stop();
         hoverAmount=hoverFrom=hoverTo=0;
-        pressed=false;
+        pressed=false;pressAmount=pressFrom=pressTo=clickGlow=0;clickStarted=0;
     }
 
     protected override void Dispose(bool disposing)
@@ -247,9 +289,22 @@ internal sealed class ActionButton : Button
         (int)Math.Round(from.R+(to.R-from.R)*t),
         (int)Math.Round(from.G+(to.G-from.G)*t),
         (int)Math.Round(from.B+(to.B-from.B)*t));
-    protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);pressed=e.Button==MouseButtons.Left;Invalidate();}
-    protected override void OnMouseUp(MouseEventArgs e){pressed=false;base.OnMouseUp(e);Invalidate();}
-    protected override void OnMouseCaptureChanged(EventArgs e){pressed=false;base.OnMouseCaptureChanged(e);Invalidate();}
+    protected override void OnMouseDown(MouseEventArgs e){
+        base.OnMouseDown(e);pressed=e.Button==MouseButtons.Left&&Enabled;
+        if(pressed){clickOrigin=e.Location;SetPress(true);}
+        Invalidate();
+    }
+    protected override void OnMouseUp(MouseEventArgs e){pressed=false;SetPress(false);base.OnMouseUp(e);Invalidate();}
+    protected override void OnMouseCaptureChanged(EventArgs e){pressed=false;SetPress(false);base.OnMouseCaptureChanged(e);Invalidate();}
+    protected override void OnClick(EventArgs e){
+        if(Enabled&&Visible&&MotionEnabled){
+            if(!ClientRectangle.Contains(clickOrigin)||!ClientRectangle.Contains(PointToClient(Cursor.Position)))
+                clickOrigin=new Point(Width/2,Height/2);
+            clickStarted=Stopwatch.GetTimestamp();clickGlow=1;StartInteractionTimer();
+            Invalidate();
+        }
+        base.OnClick(e);
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -284,9 +339,16 @@ internal sealed class ActionButton : Button
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
         }
 
-        using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),StatusPill?Height/2:HomePrimary?13:10);
+        int inset=1+(int)Math.Round(pressAmount);
+        using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),
+            StatusPill?Height/2:HomePrimary||SessionGlass?13:10);
         if(!Quiet||hover>0){
-            using Brush fill=HomePrimary&&Enabled
+            using Brush fill=SessionGlass&&Enabled
+                ? new LinearGradientBrush(ClientRectangle,
+                    SessionDanger?Blend(Color.FromArgb(99,28,63),Color.FromArgb(145,43,79),hover):
+                        Blend(selected?Color.FromArgb(83,48,159):Color.FromArgb(40,47,83),Color.FromArgb(89,76,151),hover),
+                    SessionDanger?Color.FromArgb(62,23,45):selected?Color.FromArgb(48,35,111):Color.FromArgb(23,28,53),35f)
+                : HomePrimary&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
                     Blend(Color.FromArgb(175,56,236),Color.FromArgb(204,91,255),hover),
                     Blend(Color.FromArgb(71,53,218),Color.FromArgb(97,80,245),hover),0f)
@@ -311,9 +373,27 @@ internal sealed class ActionButton : Button
                 g.DrawPath(edgePen,shape);
             }
         }
+        if(Enabled&&(pressAmount>0||clickGlow>0)){
+            var saved=g.Save();g.SetClip(shape);
+            if(pressAmount>0){
+                using var shade=new SolidBrush(Color.FromArgb((int)(32*pressAmount),0,0,0));g.FillPath(shade,shape);
+            }
+            if(clickGlow>0){
+                float radius=Math.Max(8,Math.Max(Width,Height)*(1.15f-.85f*clickGlow));
+                using var ripple=new GraphicsPath();
+                ripple.AddEllipse(clickOrigin.X-radius,clickOrigin.Y-radius,radius*2,radius*2);
+                using var light=new PathGradientBrush(ripple){
+                    CenterColor=Color.FromArgb((int)(70*clickGlow),230,208,255),
+                    SurroundColors=[Color.FromArgb(0,230,208,255)]};
+                g.FillPath(light,ripple);
+            }
+            g.Restore(saved);
+        }
         if(Focused&&ShowFocusCues||!Quiet&&!primary||SettingsNavStyle&&Enabled&&hover>0){
             Color line=Focused&&ShowFocusCues||selected?accent:
                 SettingsNavStyle&&Quiet?Blend(background,SettingsNavBorder,hover):Blend(edge,accent,hover*.35f);
+            if(SessionGlass&&Enabled)line=SessionDanger?Blend(Color.FromArgb(198,72,124),Color.FromArgb(255,154,190),hover):
+                selected?Color.FromArgb(186,134,255):Blend(Color.FromArgb(83,88,146),Color.FromArgb(175,144,255),hover);
             using var border=new Pen(line);
             g.DrawPath(border,shape);
         }

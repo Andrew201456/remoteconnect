@@ -253,3 +253,41 @@ internal sealed class UpdateProgressMotion : IDisposable
     }
     public void Dispose()=>timer.Dispose();
 }
+
+ // Independent ambient art in the free space around the cards, never behind
+ // native edit controls. A single shared home timer drives these surfaces.
+internal sealed class AmbientGlow : Control
+{
+    double phase;
+    internal AmbientGlow(){
+        SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|
+            ControlStyles.Opaque|ControlStyles.ResizeRedraw,true);
+        TabStop=false;Margin=Padding.Empty;Dock=DockStyle.Fill;
+        BackColor=Color.FromArgb(12,15,30);
+    }
+    internal void SetPhase(double value){phase=value;if(Visible&&Width>2&&Height>2)Invalidate();}
+    protected override void OnPaintBackground(PaintEventArgs e){}
+    protected override void OnPaint(PaintEventArgs e){
+        var g=e.Graphics;g.Clear(BackColor);
+        if(SystemInformation.HighContrast||Width<3||Height<3)return;
+        float w=Width,h=Height;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        void Halo(float x,float y,float rx,float ry,Color color){
+            using var path=new GraphicsPath();
+            path.AddEllipse(x-rx,y-ry,rx*2,ry*2);
+            using var glow=new PathGradientBrush(path){
+                CenterColor=color,SurroundColors=[Color.FromArgb(0,BackColor)]};
+            g.FillPath(glow,path);
+        }
+        Halo(w*(.34f+.16f*(float)Math.Sin(phase)),h*.55f,w*.55f,Math.Max(24,h*.9f),Color.FromArgb(42,109,48,217));
+        Halo(w*(.72f+.13f*(float)Math.Cos(phase)),h*.45f,w*.46f,Math.Max(24,h*.85f),Color.FromArgb(36,51,95,239));
+        using var wave=new GraphicsPath();
+        float shift=h*.14f*(float)Math.Sin(phase);
+        wave.AddBezier(-4,h*.9f,w*.36f,h+shift,w*.62f,-h*.1f+shift,w+4,h*.18f);
+        using var fade=new LinearGradientBrush(ClientRectangle,Color.FromArgb(0,BackColor),Color.FromArgb(0,BackColor),0f);
+        fade.InterpolationColors=new ColorBlend{
+            Colors=[Color.FromArgb(0,BackColor),Color.FromArgb(80,147,72,242),Color.FromArgb(65,75,111,240),Color.FromArgb(0,BackColor)],
+            Positions=[0f,.35f,.7f,1f]};
+        using var pen=new Pen(fade,1.3f);g.DrawPath(pen,wave);
+    }
+}

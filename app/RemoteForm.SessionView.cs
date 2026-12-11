@@ -16,7 +16,9 @@ internal sealed partial class RemoteForm
         return (int)Math.Round(-height*(1-eased));
     }
 
-    const int ToolbarHeight=46,ToolbarRowHeight=60,ToolbarMaxWidth=1040;
+    const int ToolbarHeight=46,ToolbarRowHeight=60,ToolbarMaxWidth=1480;
+    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(width>=LogicalToDeviceUnits(1000)?56:ToolbarHeight);
+    int ResponsiveRailHeight(int width)=>ResponsiveToolbarHeight(width)+LogicalToDeviceUnits(14);
 
     int ToolbarWidth(int width)=>Math.Max(0,Math.Min(width-LogicalToDeviceUnits(24),LogicalToDeviceUnits(ToolbarMaxWidth)));
 
@@ -24,13 +26,16 @@ internal sealed partial class RemoteForm
     {
         if(fullscreen)return;
         int width=ToolbarWidth(layout.ClientSize.Width);
-        if(width>0)sessionBar.Size=new Size(width,LogicalToDeviceUnits(ToolbarHeight));
+        if(width>0){
+            layout.RowStyles[0].Height=ResponsiveRailHeight(width);
+            sessionBar.Size=new Size(width,ResponsiveToolbarHeight(width));
+        }
     }
 
     void PositionFullscreenBar()
     {
-        int height=LogicalToDeviceUnits(ToolbarHeight);
         int width=ToolbarWidth(ClientSize.Width);
+        int height=ResponsiveToolbarHeight(width);
         if(width<=0)return;
         var bounds=new Rectangle((ClientSize.Width-width)/2,
             FullscreenBarOffset(height,fullscreenBarProgress)+(int)Math.Round(LogicalToDeviceUnits(7)*fullscreenBarProgress),width,height);
@@ -368,9 +373,9 @@ internal sealed partial class RemoteForm
             ColumnCount=2,RowCount=1,Anchor=AnchorStyles.Left,Margin=new Padding(0,0,12,0)};
         brand.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         brand.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        brand.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(25,25),Margin=new Padding(0,0,4,0)},0,0);
-        var wordmark=Theme.Caption(Program.AppName,10,true);
-        wordmark.ForeColor=Theme.Accent;wordmark.Anchor=AnchorStyles.Left;wordmark.Margin=Padding.Empty;
+        brand.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(30,30),Margin=new Padding(0,0,7,0)},0,0);
+        var wordmark=Theme.Caption(Program.AppName,12,true);
+        wordmark.ForeColor=Theme.Text;wordmark.Anchor=AnchorStyles.Left;wordmark.Margin=Padding.Empty;
         brand.Controls.Add(wordmark,1,0);
         sessionBar.Controls.Add(brand,0,0);
 
@@ -393,6 +398,7 @@ internal sealed partial class RemoteForm
             button.Margin=new Padding(5,0,0,0);
             button.Anchor=AnchorStyles.Right;
             button.Padding=Padding.Empty;
+            button.SessionGlass=true;button.SessionDanger=button==remoteStop;
             if(button!=remoteStop)button.BackColor=Color.FromArgb(33,38,53);
             if(button==streamOptionsButton)button.Margin=new Padding(11,0,0,0);
             sessionBar.Controls.Add(button,i+3,0);
@@ -400,31 +406,23 @@ internal sealed partial class RemoteForm
         void FitMonitors(){
             int width=sessionBar.ClientSize.Width;
             brand.Visible=width>=LogicalToDeviceUnits(780);
+            bool spacious=width>=LogicalToDeviceUnits(1000);
             foreach(var button in actions)
                 button.Size=new Size(LogicalToDeviceUnits(
-                    button==remoteStop&&width>=LogicalToDeviceUnits(780)?115:
-                    button==remoteUpdateButton&&button.ShowsUpdateProgress&&width>=LogicalToDeviceUnits(780)?(remoteInstalling?148:90):36),LogicalToDeviceUnits(34));
+                    button==remoteStop&&width>=LogicalToDeviceUnits(780)?(spacious?140:115):
+                    button==remoteUpdateButton&&button.ShowsUpdateProgress&&width>=LogicalToDeviceUnits(780)?(remoteInstalling?148:90):spacious?44:36),LogicalToDeviceUnits(spacious?42:34));
             int actionWidth=actions.Sum(button=>button.Width+button.Margin.Horizontal);
-            int extra=width>=LogicalToDeviceUnits(780)?LogicalToDeviceUnits(120):0;
+            int extra=width>=LogicalToDeviceUnits(780)?LogicalToDeviceUnits(145):0;
             int budget=width-sessionBar.Padding.Horizontal-actionWidth-extra-LogicalToDeviceUnits(150);
             toolbarMonitors.SetSlots(toolbarMonitors.FitSlots(budget));
             if(sessionBar.Width>2&&sessionBar.Height>2){
-                using var shape=Theme.Round(sessionBar.ClientRectangle,LogicalToDeviceUnits(11));
+                using var shape=Theme.Round(sessionBar.ClientRectangle,LogicalToDeviceUnits(15));
                 sessionBar.Region=new Region(shape);
             }
         }
         refitToolbarActions=FitMonitors;
         sessionBar.SizeChanged+=(_,_)=>FitMonitors();
         DpiChanged+=(_,_)=>FitMonitors();
-        sessionBar.Paint+=(_,e)=>{
-            if(sessionBar.Width<3||sessionBar.Height<3)return;
-            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var shape=Theme.Round(new Rectangle(0,0,sessionBar.Width-1,sessionBar.Height-1),LogicalToDeviceUnits(11));
-            using var rule=new Pen(Color.FromArgb(76,70,105));
-            e.Graphics.DrawPath(rule,shape);
-            using var accent=new Pen(Color.FromArgb(116,84,171));
-            e.Graphics.DrawLine(accent,sessionBar.Width/3,1,sessionBar.Width*2/3,1);
-        };
         toolbarMonitors.Picked+=async index=>await SelectMonitorAsync(index);
         toolbarMonitors.MoreRequested+=OpenStreamSettings;
         fullScreenButton.Click+=(_,_)=>ToggleFullscreen();

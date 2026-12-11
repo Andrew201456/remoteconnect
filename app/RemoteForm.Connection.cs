@@ -312,6 +312,7 @@ internal sealed partial class RemoteForm
             accepted = true; s.EnableRtcVideoReceive(); status.Text = "Αναμονή εικόνας…";
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
             if(reconnect==null){
+                RememberConnectedPeer(s.PeerId??hostId);
                 homeSize=Size;Size=new Size(1200,800);
                 viewerMode=0;
             }

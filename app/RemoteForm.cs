@@ -75,7 +75,7 @@ internal sealed partial class RemoteForm : Form
     int qualityMode;
     readonly BufferedLayoutPanel sessionBar=new(){
         Name="SessionToolbar",Dock=DockStyle.None,Anchor=AnchorStyles.None,ColumnCount=8,RowCount=1,Margin=Padding.Empty,
-        Padding=new Padding(12,4,12,3),BackColor=Color.FromArgb(24,28,40)
+        Padding=new Padding(12,4,12,3),BackColor=Color.FromArgb(22,25,48),SessionGlass=true
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
     readonly ConnectionStatusLabel peerLabel=new(){
@@ -166,6 +166,9 @@ internal sealed partial class RemoteForm : Form
         };
         VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();RefreshHomeMotion();};
         LoadSettings();
+        LoadPeerHistory();
+        targetId.TextChanged+=(_,_)=>RememberTarget();
+        Disposed+=(_,_)=>historyMenu.Dispose();
         UpdateButtons();
         if(startServices)Shown+=async (_,_)=>await StartServicesAsync(updated.HasValue);
         retry.Click += async (_,_) => await RegisterAsync();

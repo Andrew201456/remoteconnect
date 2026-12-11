@@ -4,6 +4,59 @@ internal sealed partial class RemoteForm
     static readonly Color HomePanel=Color.FromArgb(22,24,37);
     HomeHeroPanel? homeHero;
     Surface? homeDeviceCard,homeConnectCard;
+    readonly AmbientGlow upperAmbient=new(){Name="HomeAmbientUpper"};
+    readonly AmbientGlow lowerAmbient=new(){Name="HomeAmbientLower"};
+    readonly ActionButton historyButton=new(){Name="HomeHistory",Text="Ιστορικό",AutoSize=true,Glyph=ButtonGlyph.History};
+    readonly List<string> recentPeers=[];
+    readonly ContextMenuStrip historyMenu=new();
+    string? lastSavedPeer;
+
+    internal static string[] CleanRecentPeers(IEnumerable<string> values)=>
+        values.Select(Normalize).Where(DeviceDirectory.ValidId).Distinct(StringComparer.Ordinal).Take(12).ToArray();
+
+    void LoadPeerHistory(){
+        try{
+            if(Microsoft.Win32.Registry.GetValue(RegistryPath,"RecentRemoteIds",null) is string[] ids)
+                recentPeers.AddRange(CleanRecentPeers(ids));
+            var last=Microsoft.Win32.Registry.GetValue(RegistryPath,"LastRemoteId",null) as string;
+            if(last!=null&&DeviceDirectory.ValidId(Normalize(last))){
+                lastSavedPeer=Normalize(last);targetId.Text=DeviceDirectory.Format(lastSavedPeer);
+            }else if(recentPeers.Count>0)targetId.Text=DeviceDirectory.Format(recentPeers[0]);
+        }catch{}
+    }
+    void RememberTarget(){
+        string id=Normalize(targetId.Text);
+        if(!DeviceDirectory.ValidId(id)||id==directory.Id||id==lastSavedPeer)return;
+        try{
+            Microsoft.Win32.Registry.SetValue(RegistryPath,"LastRemoteId",id);
+            lastSavedPeer=id;
+        }catch{}
+    }
+    void RememberConnectedPeer(string id){
+        id=Normalize(id);
+        if(!DeviceDirectory.ValidId(id)||id==directory.Id)return;
+        recentPeers.Remove(id);recentPeers.Insert(0,id);
+        if(recentPeers.Count>12)recentPeers.RemoveRange(12,recentPeers.Count-12);
+        try{Microsoft.Win32.Registry.SetValue(RegistryPath,"RecentRemoteIds",recentPeers.ToArray(),Microsoft.Win32.RegistryValueKind.MultiString);}catch{}
+    }
+    void ShowPeerHistory(){
+        if(!targetId.Enabled)return;
+        foreach(ToolStripItem old in historyMenu.Items.Cast<ToolStripItem>().ToArray())old.Dispose();
+        historyMenu.Items.Clear();
+        foreach(string id in recentPeers){
+            var item=historyMenu.Items.Add(DeviceDirectory.Format(id));
+            item.Click+=(_,_)=>{targetId.Text=DeviceDirectory.Format(id);remotePassword.Clear();remotePassword.Focus();};
+        }
+        if(recentPeers.Count==0)historyMenu.Items.Add("Δεν υπάρχουν πρόσφατες συνδέσεις").Enabled=false;
+        else{
+            historyMenu.Items.Add(new ToolStripSeparator());
+            historyMenu.Items.Add("Εκκαθάριση ιστορικού").Click+=(_,_)=>{
+                recentPeers.Clear();
+                try{Microsoft.Win32.Registry.SetValue(RegistryPath,"RecentRemoteIds",Array.Empty<string>(),Microsoft.Win32.RegistryValueKind.MultiString);}catch{}
+            };
+        }
+        historyMenu.Show(historyButton,new Point(0,historyButton.Height+5));
+    }
     TableLayoutPanel? homeContent,homeWorkspace;
     double homeScale=1;
     bool homeConnecting,scalingHome;
@@ -98,6 +151,7 @@ internal sealed partial class RemoteForm
     void AnimateHome(){
         double phase=homeMotionClock.Elapsed.TotalSeconds*2*Math.PI/10;
         homeHero?.SetPhase(phase);
+        upperAmbient.SetPhase(phase);lowerAmbient.SetPhase(phase+.9);
         // Keep the cards static: repainting a container with native text
         // boxes and transparent labels can flash even when it is buffered.
         join.HomeLight=(1+Math.Sin(phase-.8))/2;join.Invalidate();
@@ -187,7 +241,7 @@ internal sealed partial class RemoteForm
     TableLayoutPanel CreateHomeHeading()
     {
         var heading=new HomeHeroPanel{
-            Name="HomeHero",Dock=DockStyle.Fill,AutoSize=true,ColumnCount=4,Margin=Padding.Empty,
+            Name="HomeHero",Dock=DockStyle.Fill,AutoSize=true,ColumnCount=5,Margin=Padding.Empty,
             Padding=new Padding(22,12,22,12),BackColor=HomeBackground
         };
         homeHero=heading;
@@ -213,8 +267,17 @@ internal sealed partial class RemoteForm
         settings.BackColor=Color.FromArgb(31,35,59);
         settings.LeadingSymbol=MenuSymbol.Settings;
         settings.MinimumSize=new Size(128,38);
+        heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        historyButton.Anchor=AnchorStyles.Right;
+        historyButton.BackColor=Color.FromArgb(31,35,59);
+        historyButton.MinimumSize=new Size(96,38);
+        historyButton.Margin=new Padding(0,0,8,0);
+        Theme.StyleMenu(historyMenu);
+        historyButton.Click+=(_,_)=>ShowPeerHistory();
+        targetId.EnabledChanged+=(_,_)=>historyButton.Enabled=targetId.Enabled;
         heading.Controls.Add(heading.Wave,2,0);
-        heading.Controls.Add(settings,3,0);
+        heading.Controls.Add(historyButton,3,0);
+        heading.Controls.Add(settings,4,0);
         return heading;
     }
 
@@ -242,8 +305,10 @@ internal sealed partial class RemoteForm
             field.Padding=new Padding(12,8,12,8);
             field.BorderTint=Color.FromArgb(87,79,141);
         }
+        workspace.Controls.Add(upperAmbient,0,0);workspace.SetColumnSpan(upperAmbient,2);
         workspace.Controls.Add(device,0,1);
         workspace.Controls.Add(connection,1,1);
+        workspace.Controls.Add(lowerAmbient,0,2);workspace.SetColumnSpan(lowerAmbient,2);
         connection.TabIndex=0;
         device.TabIndex=1;
         return workspace;

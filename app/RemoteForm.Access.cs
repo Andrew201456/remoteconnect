@@ -154,6 +154,7 @@ internal sealed partial class RemoteForm
         update.Enabled=idle&&startupCodecCancel==null;
         join.Enabled=registered&&idle&&startupCodecCancel==null;
         targetId.Enabled=remotePassword.Enabled=idle;
+        historyButton.Enabled=idle;
         stop.Visible=session!=null&&!listening;
         SetConnectionProgress(session is {Host:false}&&!accepted&&!IsReconnectingAfterUpdate);
         SetSessionDot(CanControl&&screen.Image!=null?Theme.Ready:
