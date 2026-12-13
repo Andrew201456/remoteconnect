@@ -2,6 +2,9 @@ using System.Runtime.InteropServices;
 
 internal sealed partial class RemoteForm
 {
+    // Keep pointer packets in event order even while transport writes are pending.
+    Task pointerSend=Task.CompletedTask;
+
     bool TryDesktopInputEpoch(out int epoch)
     {
         epoch=0;
@@ -66,7 +69,22 @@ internal sealed partial class RemoteForm
                 stamp=now;lastInputProbe=now;
             }
         }
-        await SafeSend(new Packet(type, X: x, Y: y, Button: button, Delta: e.Delta,MonitorEpoch:presentedMonitorEpoch,DesktopEpoch:desktopEpoch,InputStamp:stamp));
+        var active=session;
+        if(active==null)return;
+        var packet=new Packet(type,X:x,Y:y,Button:button,Delta:e.Delta,
+            MonitorEpoch:presentedMonitorEpoch,DesktopEpoch:desktopEpoch,InputStamp:stamp);
+        var previous=pointerSend;
+        pointerSend=SendAfterAsync();
+        await pointerSend;
+
+        async Task SendAfterAsync(){
+            try{
+                await previous;
+                if(session!=active||!TryDesktopInputEpoch(out int currentEpoch)||currentEpoch!=desktopEpoch||
+                    (active.MultiMonitor&&(packet.MonitorEpoch!=requestedMonitorEpoch||packet.MonitorEpoch!=presentedMonitorEpoch)))return;
+                await SafeSend(packet);
+            }catch(OperationCanceledException){}catch(Exception ex){if(session==active)EndAfterSendFailure(active,ex);}
+        }
     }
 
     void ApplyInput(Packet p,Rectangle? display=null)
