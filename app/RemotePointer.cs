@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 internal static class RemotePointer
 {
     const uint Move=0x0001,Absolute=0x8000,VirtualDesk=0x4000;
+    static long lastActionFailure;
 
     internal static Point ToAbsolute(Point point,Rectangle desktop)
     {
@@ -30,7 +31,17 @@ internal static class RemotePointer
             count=2;
         }
         // Keep the move and a click/wheel action adjacent in the Windows input queue.
-        return SendInput(count,events,sizeof(Input))==count;
+        uint submitted=SendInput(count,events,sizeof(Input));
+        if(submitted==count)return true;
+        int error=Marshal.GetLastWin32Error();
+        // Keep motion cheap; report action failures without exposing coordinates or keys.
+        if(action!=0){
+            long now=Environment.TickCount64;
+            long previous=Interlocked.Read(ref lastActionFailure);
+            if((previous==0||now-previous>=1000)&&Interlocked.CompareExchange(ref lastActionFailure,now,previous)==previous)
+                StreamTrace.Write($"native mouse action rejected: flags=0x{action:X} submitted={submitted}/{count} win32={error}");
+        }
+        return false;
     }
 
     internal static bool? ClientAnimationsEnabled()
@@ -58,6 +69,6 @@ internal static class RemotePointer
     [return:MarshalAs(UnmanagedType.Bool)]
     static extern bool SystemParametersInfo(uint action,uint parameter,out int output,uint flags);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll",SetLastError=true)]
     static extern unsafe uint SendInput(uint count,Input* inputs,int size);
 }
