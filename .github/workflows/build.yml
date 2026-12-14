@@ -108,7 +108,16 @@ jobs:
               $pipe.Connect(5000)
               $reader = [System.IO.StreamReader]::new($pipe)
               $read = $reader.ReadLineAsync()
-              if (!$read.Wait(5000) -or $read.Result -notmatch '^v1\|(unknown|locked|unlocked|logon|logoff|connected|disconnected)
+              if (!$read.Wait(5000) -or $read.Result -notmatch '^v1\|(unknown|locked|unlocked|logon|logoff|connected|disconnected)$') { throw "Invalid local status response" }
+            } finally { $pipe.Dispose() }
+          } finally {
+            if (Test-Path "$dir\unins000.exe") {
+              $p = Start-Process "$dir\unins000.exe" -ArgumentList $silent -PassThru -Wait
+              if ($p.ExitCode -ne 0) { throw "Service uninstall failed" }
+            }
+          }
+          if (Get-Service -Name $name -ErrorAction SilentlyContinue) { throw "Service was not removed" }
+      - uses: actions/upload-artifact@v4
         with:
           name: FlameDesk-win-x64
           path: |
@@ -127,32 +136,4 @@ jobs:
           if ($head -ne $env:GITHUB_SHA) { Write-Host "Superseded build"; exit 0 }
           $tag = "v1.0.$env:GITHUB_RUN_NUMBER"
           gh release create $tag publish/FlameDesk.exe installer-output/FlameDesk-Setup.exe installer-output/FlameDesk-Service-Setup.exe legacy/flamesupport/FlameSupport.exe legacy/remoteconnect/RemoteConnect.exe --target $env:GITHUB_SHA --title "FlameDesk $tag" --notes "FlameDesk for Windows x64. The installer and portable app use the new name. Compatibility executables allow older installations to update in place." --latest
-          if ($LASTEXITCODE -ne 0) { throw "Release failed" }
-) { throw "Invalid local status response" }
-            } finally { $pipe.Dispose() }
-          } finally {
-            if (Test-Path "$dir\unins000.exe") {
-              $p = Start-Process "$dir\unins000.exe" -ArgumentList $silent -PassThru -Wait
-              if ($p.ExitCode -ne 0) { throw "Service uninstall failed" }
-            }
-          }
-          if (Get-Service -Name $name -ErrorAction SilentlyContinue) { throw "Service was not removed" }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: FlameDesk-win-x64
-          path: |
-            publish/FlameDesk.exe
-            installer-output/FlameDesk-Setup.exe
-          if-no-files-found: error
-      - name: Publish stable Windows release
-        if: github.ref == 'refs/heads/main'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $head = gh api "repos/$env:GITHUB_REPOSITORY/commits/main" --jq .sha
-          if ($LASTEXITCODE -ne 0) { throw "Cannot verify main" }
-          if ($head -ne $env:GITHUB_SHA) { Write-Host "Superseded build"; exit 0 }
-          $tag = "v1.0.$env:GITHUB_RUN_NUMBER"
-          gh release create $tag publish/FlameDesk.exe installer-output/FlameDesk-Setup.exe legacy/flamesupport/FlameSupport.exe legacy/remoteconnect/RemoteConnect.exe --target $env:GITHUB_SHA --title "FlameDesk $tag" --notes "FlameDesk for Windows x64. The installer and portable app use the new name. Compatibility executables allow older installations to update in place." --latest
           if ($LASTEXITCODE -ne 0) { throw "Release failed" }
