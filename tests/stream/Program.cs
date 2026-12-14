@@ -146,7 +146,7 @@ Task.Run(async ()=>{
     int failProbe=0;
     var error=new IOException("Simulated desktop capture failure.");
     var run=DesktopHostStream.RunAsync(host,[new Rectangle(0,0,640,480)],0,
-        (_,_)=>throw new Exception("Protected desktop accepted input."),
+        (_,_,_)=>throw new Exception("Protected desktop accepted input."),
         _=>Task.CompletedTask,(_,_)=>Task.FromResult(false),(_,_)=>Task.FromResult(false),_=>Task.CompletedTask,
         ()=>Volatile.Read(ref failProbe)==0?DesktopAvailability.Protected:throw error,
         (packet,current)=>{

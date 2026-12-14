@@ -34,8 +34,8 @@ internal static class RemotePointer
         uint submitted=SendInput(count,events,sizeof(Input));
         if(submitted==count)return true;
         int error=Marshal.GetLastWin32Error();
-        // Keep motion cheap; report action failures without exposing coordinates or keys.
-        if(action!=0){
+        // Throttle all native failures, including motion, without logging coordinates or keys.
+        {
             long now=Environment.TickCount64;
             long previous=Interlocked.Read(ref lastActionFailure);
             if((previous==0||now-previous>=1000)&&Interlocked.CompareExchange(ref lastActionFailure,now,previous)==previous)

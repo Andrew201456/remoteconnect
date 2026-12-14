@@ -4,7 +4,7 @@ using System.Net.WebSockets;
 internal static class DesktopHostStream
 {
     // All capture, encoding, socket I/O and ACK bookkeeping happen on background threads.
-    internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Task> input,
+    internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Func<bool>,Task<bool>> input,
         Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,
         Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<bool,Task> audioStatus,
         Func<DesktopAvailability>? probeDesktop=null,Func<Packet,Func<bool>,Task>? updateApp=null,Func<Task>? filePermissionChanged=null)
@@ -33,7 +33,7 @@ internal static class DesktopHostStream
             using var clipboardUpdates=new LatestViewerClipboard(clipboard,token);
             Task? inputEcho=null, imagePaste=null;
             Task<bool>? clipboardApplied=null;
-            long lastEcho=0;
+            long lastEcho=0,lastInputRejected=0;
             bool requestedVideoRestart=false;
             while(!token.IsCancellationRequested){
                 if(inputEcho is {IsCompleted:true}){await inputEcho.ConfigureAwait(false);inputEcho=null;}
@@ -110,13 +110,17 @@ internal static class DesktopHostStream
                 else if(packet.Type=="monitorSelect" && s.MultiMonitor){
                     var current=Volatile.Read(ref selection);
                     if(packet.Monitor>=0&&packet.Monitor<displays.Length&&packet.MonitorEpoch>current.Epoch){
-                        await input(new Packet("release"),displays[current.Index]).ConfigureAwait(false);
+                        await input(new Packet("release"),displays[current.Index],
+                            ()=>!token.IsCancellationRequested&&desktopGate.State.Available).ConfigureAwait(false);
                         Volatile.Write(ref selection,new MonitorSelection(packet.Monitor,packet.MonitorEpoch));
                     }
                 }else {
                     var current=Volatile.Read(ref selection);
-                    if(desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)&&
-                        (!s.MultiMonitor||packet.Type=="release"||packet.MonitorEpoch==current.Epoch)){
+                    bool CurrentInput() => !token.IsCancellationRequested&&
+                        desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)&&
+                        (!s.MultiMonitor||packet.Type=="release"||
+                            packet.MonitorEpoch==Volatile.Read(ref selection).Epoch);
+                    if(CurrentInput()){
                         if(packet.Type is "move" or "down" or "up" or "wheel" or "keyDown" or "keyUp"){
                             long occurred=Environment.TickCount64;
                             Interlocked.Exchange(ref lastInputAt,occurred);
@@ -136,13 +140,19 @@ internal static class DesktopHostStream
                             if(!desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)||
                                 probeDesktop()!=DesktopAvailability.Interactive)continue;
                         }
-                        await input(packet,displays[current.Index]).ConfigureAwait(false);
-                        // Only new viewers request an echo, and at most one write is
-                        // outstanding. It measures the complete input round trip.
+                        bool applied=await input(packet,displays[current.Index],CurrentInput).ConfigureAwait(false);
+                        // Do not acknowledge motion rejected by the local desktop check.
                         long now=Environment.TickCount64;
-                        if(packet.Type=="move"&&packet.InputStamp>0&&inputEcho==null&&now-lastEcho>=150){
+                        if(applied&&packet.Type=="move"&&packet.InputStamp>0&&inputEcho==null&&now-lastEcho>=150){
                             lastEcho=now;
                             inputEcho=s.SendAsync(new Packet("inputAck",InputStamp:packet.InputStamp));
+                        }
+                    }else if(packet.Type is "move" or "down" or "up" or "wheel" or "keyDown" or "keyUp"){
+                        long now=Environment.TickCount64;
+                        if(lastInputRejected==0||now-lastInputRejected>=2000){
+                            lastInputRejected=now;
+                            var state=desktopGate.State;
+                            StreamTrace.Write($"host input rejected by stream gate available={state.Available} desktop_epoch={state.Epoch}/{packet.DesktopEpoch} monitor_epoch={current.Epoch}/{packet.MonitorEpoch}");
                         }
                     }
                 }
@@ -221,7 +231,8 @@ internal static class DesktopHostStream
                 lastCursor=lastCursorEpoch=-1;
                 if(desktopState.Available){
                     var currentDisplay=Volatile.Read(ref selection);
-                    await input(new Packet("release"),displays[currentDisplay.Index]).ConfigureAwait(false);
+                    await input(new Packet("release"),displays[currentDisplay.Index],
+                        ()=>!token.IsCancellationRequested&&desktopGate.State==desktopState).ConfigureAwait(false);
                 }else if(audio!=null){
                     audio.SetEnabled(false);
                     audioWanted=false;

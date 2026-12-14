@@ -289,13 +289,9 @@ internal sealed partial class RemoteForm
                         Rectangle desktop=bounds; int mode=Math.Clamp(p.Quality,0,3);
                         Rectangle[] displays=s.MultiMonitor?Screen.AllScreens.OrderByDescending(x=>x.Primary).ThenBy(x=>x.Bounds.Left).ThenBy(x=>x.Bounds.Top).Take(16).Select(x=>x.Bounds).ToArray():[desktop];
                         if(displays.Length==0)displays=[desktop];
-                        await Task.Run(()=>DesktopHostStream.RunAsync(s,displays,mode,(packet,display)=>{
-                            lock(inputGate){
-                                if(inputSession==s&&!s.Token.IsCancellationRequested&&
-                                    DesktopAvailabilityCheck.Read()==DesktopAvailability.Interactive)ApplyInput(packet,display);
-                            }
-                            return Task.CompletedTask;
-                        },text=>ReceiveClipboardAsync(s,text),
+                        await Task.Run(()=>DesktopHostStream.RunAsync(s,displays,mode,
+                            (packet,display,current)=>DispatchDesktopInputAsync(s,packet,display,current),
+                            text=>ReceiveClipboardAsync(s,text),
                             (bitmap,current)=>ReceiveClipboardImageAsync(s,bitmap,current),
                             (paths,sequence)=>ReceiveClipboardFilesAsync(s,paths,sequence),
                             active=>SetAudioNoticeAsync(s,active),
@@ -494,7 +490,9 @@ internal sealed partial class RemoteForm
         streamMenu.Close();streamMenu.SetDiagnostics(null);
         viewerAudio?.SetEnabled(false);viewerAudio=null;
         keyboardSend=Task.CompletedTask;
+        pointerSend=Task.CompletedTask;
         lastInputProbe=0;
+        lastHostInputRejected=0;
         SetMonitors([]);monitorShortcutDown=false;displayedCursor=-1;screen.Cursor=Cursors.Default;
         lock(inputGate){inputSession=null;ReleaseInput();}
         if(s!=null)disconnecting=Task.WhenAll(disconnecting,s.CloseGracefullyAsync());

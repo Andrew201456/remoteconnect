@@ -4,6 +4,37 @@ internal sealed partial class RemoteForm
 {
     // Keep pointer packets in event order even while transport writes are pending.
     Task pointerSend=Task.CompletedTask;
+    long lastHostInputRejected;
+
+    // Normal Windows desktop input belongs to the interactive application, not
+    // the session-status service. Prefer the receiver fast path when its thread
+    // has the active ordinary desktop; otherwise verify on the application's
+    // own interactive thread. Both paths enforce the current session/epoch
+    // and a fresh desktop probe. Protected or unknown desktops remain blocked.
+    async Task<bool> DispatchDesktopInputAsync(Session active,Packet packet,Rectangle display,Func<bool> current)
+    {
+        if(active.Token.IsCancellationRequested||!current())return false;
+        lock(inputGate){
+            if(inputSession!=active||active.Token.IsCancellationRequested||!current())return false;
+            if(DesktopAvailabilityCheck.Read()==DesktopAvailability.Interactive)
+                return ApplyInput(packet,display);
+        }
+        try{
+            return await InvokeAsync(()=>{
+                lock(inputGate){
+                    if(inputSession!=active||active.Token.IsCancellationRequested||!current())return false;
+                    var availability=DesktopAvailabilityCheck.Read();
+                    if(availability==DesktopAvailability.Interactive)return ApplyInput(packet,display);
+                    long now=Environment.TickCount64;
+                    if(lastHostInputRejected==0||now-lastHostInputRejected>=2000){
+                        lastHostInputRejected=now;
+                        StreamTrace.Write($"host input rejected by interactive desktop probe={availability}");
+                    }
+                    return false;
+                }
+            },active.Token).ConfigureAwait(false);
+        }catch(OperationCanceledException)when(active.Token.IsCancellationRequested){return false;}
+    }
 
     bool TryDesktopInputEpoch(out int epoch)
     {
@@ -87,32 +118,34 @@ internal sealed partial class RemoteForm
         }
     }
 
-    void ApplyInput(Packet p,Rectangle? display=null)
+    bool ApplyInput(Packet p,Rectangle? display=null)
     {
-        if (p.Type == "release") { ReleaseInput(); return; }
+        if (p.Type == "release") { ReleaseInput(); return true; }
         if (p.Type is "keyDown" or "keyUp")
         {
-            if (p.Key is < 1 or > 254) return;
+            if (p.Key is < 1 or > 254) return false;
             bool down = p.Type == "keyDown";
             if (down) heldKeys.Add(p.Key); else heldKeys.Remove(p.Key);
-            Key(p.Key, !down); return;
+            Key(p.Key, !down); return true;
         }
         if (p.Type is not ("move" or "down" or "up" or "wheel")) throw new InvalidDataException();
-        if (p.X is < 0 or > 10000 || p.Y is < 0 or > 10000) return;
+        if (p.X is < 0 or > 10000 || p.Y is < 0 or > 10000) return false;
         var target=display??bounds;
         var point=VirtualDesktop.ToDesktopPoint(new Point(p.X,p.Y),target);
         var virtualScreen=SystemInformation.VirtualScreen;
         if(p.Type=="wheel"){
-            RemotePointer.Send(point,virtualScreen,0x0800,Math.Clamp(p.Delta,-1200,1200));
+            return RemotePointer.Send(point,virtualScreen,0x0800,Math.Clamp(p.Delta,-1200,1200));
         }else if((p.Type is "down" or "up")&&p.Button is >=1 and <=5){
             bool down=p.Type=="down";
             var action=MouseButtonEvent(p.Button,!down);
             if(RemotePointer.Send(point,virtualScreen,action.Flag,action.Data)){
                 if(down)heldButtons.Add(p.Button);else heldButtons.Remove(p.Button);
+                return true;
             }
         }else if(p.Type=="move"){
-            RemotePointer.Send(point,virtualScreen);
+            return RemotePointer.Send(point,virtualScreen);
         }
+        return false;
     }
 
     internal static int PointerButton(MouseButtons button) => button switch {
