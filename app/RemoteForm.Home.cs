@@ -166,7 +166,7 @@ internal sealed partial class RemoteForm
         }finally{scalingHome=false;}
     }
     readonly Label connectingTitle=new(){
-        Name="ConnectingTitle",Text="Σύνδεση…",AutoSize=true,Visible=false,
+        Name="ConnectingTitle",Text="Σύνδεση…",AutoSize=true,Visible=false,UseMnemonic=false,
         Font=new Font("Segoe UI Semibold",10),ForeColor=Theme.Text,
         Margin=new Padding(0,0,0,10),BackColor=Color.Transparent
     };
@@ -181,6 +181,7 @@ internal sealed partial class RemoteForm
         strip?.SuspendLayout();
         try{
             status.Visible=!connecting;
+            connectingTitle.Text=connecting?status.Text:"Σύνδεση…";
             connectingTitle.Visible=connecting;
             connectingProgress.Visible=connecting;
             homeConnecting=connecting;
@@ -351,6 +352,7 @@ internal sealed partial class RemoteForm
             strip.Invalidate();
             status.ForeColor=online?Theme.Ready:status.Text.StartsWith("Απορρίφθηκε",StringComparison.Ordinal)||
                     status.Text.StartsWith("Αδυναμία",StringComparison.Ordinal)||status.Text.StartsWith("Έχεις εισαγάγει λάθος",StringComparison.Ordinal)?Theme.Error:Theme.Muted;
+            if(homeConnecting)connectingTitle.Text=status.Text;
             if(!CanControl)monitorTips.SetToolTip(status,status.Text);
         };
 
@@ -362,6 +364,7 @@ internal sealed partial class RemoteForm
             int width=strip.DisplayRectangle.Width;
             var limit=new Size(width,status.Font.Height*3);
             if(width>24&&status.MaximumSize!=limit)status.MaximumSize=limit;
+            if(width>24&&connectingTitle.MaximumSize!=limit)connectingTitle.MaximumSize=limit;
         };
         return strip;
     }

@@ -122,7 +122,10 @@ internal sealed partial class RemoteForm
         try{
             await Task.Delay(delay,s.Token);
             if(session==s&&!accepted){
-                StreamTrace.Write($"connection {(s.Host?"host":"viewer")} timed out while waiting for approval");
+                string stage=status.Text;
+                StreamTrace.Write($"connection {(s.Host?"host":"viewer")} timed out before approval; authenticated={s.Authenticated} stage={stage}");
+                if(!s.Host&&s.Authenticated&&(s.LanCapable||s.RtcCapable)&&!s.IsDirect)
+                    message="Η διαπραγμάτευση σύνδεσης δεν ολοκληρώθηκε. Δοκίμασε Cloudflare relay στις Ρυθμίσεις.";
                 End(message,connectionLost:!s.Host);
             }
         }catch(OperationCanceledException){}

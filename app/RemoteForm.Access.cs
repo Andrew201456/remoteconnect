@@ -183,11 +183,16 @@ internal sealed partial class RemoteForm
                 }
             }
             if(closing||IsDisposed)return;
-            if(!registered) { status.Text="Αποτυχία εγγραφής. Πάτα Επανάληψη."; return; }
+            if(!registered) { StreamTrace.Write("directory registration rejected");status.Text="Αποτυχία εγγραφής. Πάτα Επανάληψη."; return; }
+            nextLogonRegistration=-1;
+            StreamTrace.Write($"directory registration ready after_update={afterUpdate}");
             ownId.Text=DeviceDirectory.Format(directory.Id!);
             status.Text=Configured?(paused?"Online • Εισερχόμενη πρόσβαση σε παύση":"Online"):
                 "Online • Όρισε πρόσβαση στις Ρυθμίσεις.";
-        } catch(Exception ex) { if(!closing&&!IsDisposed)status.Text="Αδυναμία σύνδεσης: "+ex.Message; }
+        } catch(Exception ex) {
+            StreamTrace.Write($"directory registration failed after_update={afterUpdate} {ex.GetType().Name}");
+            if(!closing&&!IsDisposed)status.Text="Αδυναμία σύνδεσης: "+ex.Message;
+        }
         finally { busy=false; if(!closing&&!IsDisposed)UpdateButtons(); }
         _=ListenAsync();
     }
@@ -196,7 +201,8 @@ internal sealed partial class RemoteForm
     {
         if(servicesStarted||closing)return;
         servicesStarted=true;
-        if(atLogon)nextLogonRegistration=Environment.TickCount64+30_000;
+        // A transient directory failure after an update must not leave the host offline.
+        if(atLogon||afterUpdate)nextLogonRegistration=Environment.TickCount64+30_000;
         InitializeAppTray();
         listener.Start();
         MfVideo.WarmUp();
