@@ -1155,6 +1155,13 @@ try{
         service.Url.AbsolutePath.EndsWith("/FlameDesk-Service-Setup.exe")&&
         Updater.Parse(serviceManifest,release.Version)==null,
         "service can install when desktop is already current using its own verified release asset");
+    Check(Updater.IsServiceInstallerMetadata("FlameDesk Session Service",release.Version,release.Version)&&
+        Updater.IsServiceInstallerMetadata("FlameDesk Session Service                         ",release.Version,release.Version),
+        "Inno Setup padded product metadata is accepted with the exact binary version");
+    Check(!Updater.IsServiceInstallerMetadata("FlameDesk Session Service",new Version(1,0,24,0),release.Version)&&
+        !Updater.IsServiceInstallerMetadata("FlameDesk Session Service other",release.Version,release.Version)&&
+        !Updater.IsServiceInstallerMetadata(null,release.Version,release.Version),
+        "service installer metadata rejects wrong product, wrong version and missing product");
     Check(Updater.ParseService(json,release.Version)==null&&
         Updater.ParseService(serviceManifest,new Version(1,0,26,0))==null,
         "service does not install from an unrelated or older release");

@@ -124,6 +124,11 @@ internal static class Updater
         return (app,ParseService(manifest,app?.Version??Current));
     }
 
+    // Inno Setup pads version-resource strings with spaces. Normalize only
+    // that padding, while requiring the exact product identity and binary version.
+    internal static bool IsServiceInstallerMetadata(string? productName,Version fileVersion,Version expectedVersion)=>
+        string.Equals(productName?.TrimEnd(' '),"FlameDesk Session Service",StringComparison.Ordinal)&&fileVersion==expectedVersion;
+
     // Only the explicit local update workflow calls this. Remote/tray updates
     // retain their existing non-elevated executable replacement path.
     internal static async Task<bool> InstallServiceAsync(Release release,Action<string> report,CancellationToken token){
@@ -154,9 +159,11 @@ internal static class Updater
             if(verified.Length!=release.Size||!Convert.ToHexString(await SHA256.HashDataAsync(verified,token))
                 .Equals(release.Hash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Ο έλεγχος SHA-256 της υπηρεσίας απέτυχε.");
             var info=FileVersionInfo.GetVersionInfo(file);
-            if(info.ProductName!="FlameDesk Session Service"||
-                new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart)!=release.Version)
+            var fileVersion=new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart);
+            if(!IsServiceInstallerMetadata(info.ProductName,fileVersion,release.Version)){
+                StreamTrace.Write($"service installer metadata mismatch: product='{info.ProductName}' file_version={fileVersion} expected={release.Version}");
                 throw new InvalidDataException("Λανθασμένη έκδοση installer υπηρεσίας.");
+            }
             token.ThrowIfCancellationRequested();
             report("Εγκατάσταση υπηρεσίας Windows · Έγκριση διαχειριστή…");
             try{

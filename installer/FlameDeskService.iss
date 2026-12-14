@@ -19,7 +19,9 @@ SetupIconFile=..\app\FlameSupport.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}.0
+VersionInfoTextVersion={#AppVersion}.0
+VersionInfoProductVersion={#AppVersion}.0
 VersionInfoProductName=FlameDesk Session Service
 VersionInfoDescription=Optional local Windows session status service
 [Files]

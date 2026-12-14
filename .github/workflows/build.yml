@@ -75,6 +75,14 @@ jobs:
           }
           & $iscc "/DAppVersion=1.0.$env:GITHUB_RUN_NUMBER" installer/FlameDeskService.iss
           if ($LASTEXITCODE -ne 0 -or !(Test-Path installer-output/FlameDesk-Service-Setup.exe)) { throw "Service installer build failed" }
+          # Apply the same metadata contract as Updater.IsServiceInstallerMetadata
+          # to the actual compiled installer, not just its installed service executable.
+          $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path 'installer-output/FlameDesk-Service-Setup.exe').Path)
+          $expected = "1.0.$env:GITHUB_RUN_NUMBER.0"
+          $actual = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)"
+          $product = ([string]$info.ProductName).TrimEnd([char]' ')
+          Write-Host "Service installer metadata: product='$($info.ProductName)' file_version=$actual expected=$expected"
+          if ($product -cne 'FlameDesk Session Service' -or $actual -ne $expected) { throw "Service installer metadata does not match updater validation" }
           & $iscc "/DAppVersion=1.0.$env:GITHUB_RUN_NUMBER" installer/FlameSupport.iss
           if ($LASTEXITCODE -ne 0 -or !(Test-Path installer-output/FlameDesk-Setup.exe)) { throw "Installer build failed" }
       - name: Smoke test installation and removal
