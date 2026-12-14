@@ -209,6 +209,7 @@ internal sealed partial class RemoteForm : Form
         };
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
         screen.MouseMove += async (_,e)=>{
+            TraceViewerInputEvent();
             if(!TryDesktopInputEpoch(out int epoch))return;
             latestMove=(e,epoch);
             if(moving)return;

@@ -33,7 +33,7 @@ internal static class DesktopHostStream
             using var clipboardUpdates=new LatestViewerClipboard(clipboard,token);
             Task? inputEcho=null, imagePaste=null;
             Task<bool>? clipboardApplied=null;
-            long lastEcho=0,lastInputRejected=0;
+            long lastEcho=0,lastInputRejected=0,lastInputReceived=0,lastInputApplied=0,lastInputFailed=0;
             bool requestedVideoRestart=false;
             while(!token.IsCancellationRequested){
                 if(inputEcho is {IsCompleted:true}){await inputEcho.ConfigureAwait(false);inputEcho=null;}
@@ -116,6 +116,14 @@ internal static class DesktopHostStream
                     }
                 }else {
                     var current=Volatile.Read(ref selection);
+                    bool userInput=packet.Type is "move" or "down" or "up" or "wheel" or "keyDown" or "keyUp";
+                    if(userInput){
+                        long now=Environment.TickCount64;
+                        if(lastInputReceived==0||now-lastInputReceived>=2000){
+                            lastInputReceived=now;
+                            StreamTrace.Write($"host input received via {s.TransportLabel}");
+                        }
+                    }
                     bool CurrentInput() => !token.IsCancellationRequested&&
                         desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)&&
                         (!s.MultiMonitor||packet.Type=="release"||
@@ -143,6 +151,13 @@ internal static class DesktopHostStream
                         bool applied=await input(packet,displays[current.Index],CurrentInput).ConfigureAwait(false);
                         // Do not acknowledge motion rejected by the local desktop check.
                         long now=Environment.TickCount64;
+                        if(userInput&&applied&&(lastInputApplied==0||now-lastInputApplied>=2000)){
+                            lastInputApplied=now;
+                            StreamTrace.Write("host input dispatched");
+                        }else if(userInput&&!applied&&(lastInputFailed==0||now-lastInputFailed>=2000)){
+                            lastInputFailed=now;
+                            StreamTrace.Write("host input dispatch rejected");
+                        }
                         if(applied&&packet.Type=="move"&&packet.InputStamp>0&&inputEcho==null&&now-lastEcho>=150){
                             lastEcho=now;
                             inputEcho=s.SendAsync(new Packet("inputAck",InputStamp:packet.InputStamp));

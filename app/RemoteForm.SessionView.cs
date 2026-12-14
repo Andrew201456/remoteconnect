@@ -271,7 +271,8 @@ internal sealed partial class RemoteForm
             status.Text=idle&&fps==0?"Αμετάβλητη εικόνα":$"{fps:F0} FPS · {image.Width}×{image.Height}";
             UpdateLiveDiagnostics(fps,age,screen.RenderWait.Mean,screen.RenderDraw.Mean);
             StreamTrace.Write($"pipeline render {image.Width}x{image.Height} fps={fps:F1} age={age}ms bytes={lastImageBytes} "+
-                $"painted={screen.RenderDraw.Count} render_wait_ms={screen.RenderWait.Take()} render_ms={screen.RenderDraw.Take()}");
+                $"painted={screen.RenderDraw.Count} render_wait_ms={screen.RenderWait.Take()} render_ms={screen.RenderDraw.Take()} "+
+                $"input_rtt_ms={(latestDesktop is { } currentSlot?Interlocked.Read(ref currentSlot.InputRttMs):-1)}");
         }
         else status.Text="Αναμονή εικόνας…";
         if(age>7500&&!idle)UpdateLiveDiagnostics(fps,age,0,0);

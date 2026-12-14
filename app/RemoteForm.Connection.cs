@@ -493,6 +493,7 @@ internal sealed partial class RemoteForm
         pointerSend=Task.CompletedTask;
         lastInputProbe=0;
         lastHostInputRejected=0;
+        lastViewerInputEvent=lastViewerInputBlocked=lastViewerInputSent=0;
         SetMonitors([]);monitorShortcutDown=false;displayedCursor=-1;screen.Cursor=Cursors.Default;
         lock(inputGate){inputSession=null;ReleaseInput();}
         if(s!=null)disconnecting=Task.WhenAll(disconnecting,s.CloseGracefullyAsync());

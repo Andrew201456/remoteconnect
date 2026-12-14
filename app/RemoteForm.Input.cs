@@ -5,6 +5,23 @@ internal sealed partial class RemoteForm
     // Keep pointer packets in event order even while transport writes are pending.
     Task pointerSend=Task.CompletedTask;
     long lastHostInputRejected;
+    long lastViewerInputEvent,lastViewerInputBlocked,lastViewerInputSent;
+
+    // Rate-limited counters only. Never log keys, pointer positions or clipboard data.
+    static void TraceInput(ref long last,string message){
+        long now=Environment.TickCount64;
+        if(last!=0&&now-last<2000)return;
+        last=now;
+        StreamTrace.Write(message);
+    }
+
+    void TraceViewerInputEvent(){
+        if(CanControl)TraceInput(ref lastViewerInputEvent,"viewer local input event");
+    }
+
+    void TraceViewerInputBlock(string reason){
+        if(CanControl)TraceInput(ref lastViewerInputBlocked,"viewer input blocked: "+reason);
+    }
 
     // Normal Windows desktop input belongs to the interactive application, not
     // the session-status service. Prefer the receiver fast path when its thread
@@ -41,17 +58,24 @@ internal sealed partial class RemoteForm
         epoch=0;
         if(!CanControl)return false;
         if(session?.DesktopStatus!=true)return true;
-        if(latestDesktop?.Desktop is not {Available:true} desktop||desktop.Epoch!=presentedDesktopEpoch)return false;
+        if(latestDesktop?.Desktop is not {Available:true} desktop||desktop.Epoch!=presentedDesktopEpoch){
+            TraceViewerInputBlock($"desktop state available={latestDesktop?.Desktop.Available} current_epoch={latestDesktop?.Desktop.Epoch} presented_epoch={presentedDesktopEpoch}");
+            return false;
+        }
         epoch=desktop.Epoch;
         return true;
     }
 
     void QueueKeyboard(string type,int key,bool flushClipboard)
     {
+        TraceViewerInputEvent();
         var active=session;
         if(active==null||!TryDesktopInputEpoch(out int desktopEpoch))return;
         int epoch=requestedMonitorEpoch;
-        if(type!="release"&&active.MultiMonitor&&presentedMonitorEpoch!=epoch)return;
+        if(type!="release"&&active.MultiMonitor&&presentedMonitorEpoch!=epoch){
+            TraceViewerInputBlock($"monitor current_epoch={epoch} presented_epoch={presentedMonitorEpoch}");
+            return;
+        }
         var previous=keyboardSend;
         keyboardSend=SendAfterAsync();
         async Task SendAfterAsync(){
@@ -71,7 +95,11 @@ internal sealed partial class RemoteForm
     {
         var s = session;
         if (s == null) return;
-        try { await s.SendAsync(p); }
+        try {
+            await s.SendAsync(p);
+            if(session==s&&!s.Host&&p.Type is ("move" or "down" or "up" or "wheel" or "keyDown" or "keyUp"))
+                TraceInput(ref lastViewerInputSent,$"viewer input sent via {s.TransportLabel}");
+        }
         catch(Exception ex){if(session==s)EndAfterSendFailure(s,ex);}
     }
 
@@ -85,8 +113,15 @@ internal sealed partial class RemoteForm
 
     async Task Pointer(MouseEventArgs e,string type,int? capturedEpoch=null)
     {
-        if(!TryDesktopInputEpoch(out int desktopEpoch)||(capturedEpoch.HasValue&&capturedEpoch!=desktopEpoch)||
-            screen.Image==null||(session?.MultiMonitor==true&&presentedMonitorEpoch!=requestedMonitorEpoch))return;
+        TraceViewerInputEvent();
+        if(!TryDesktopInputEpoch(out int desktopEpoch))return;
+        if(capturedEpoch.HasValue&&capturedEpoch!=desktopEpoch){
+            TraceViewerInputBlock("desktop changed while pointer event was queued");return;
+        }
+        if(screen.Image==null){TraceViewerInputBlock("no presented image");return;}
+        if(session?.MultiMonitor==true&&presentedMonitorEpoch!=requestedMonitorEpoch){
+            TraceViewerInputBlock($"monitor current_epoch={requestedMonitorEpoch} presented_epoch={presentedMonitorEpoch}");return;
+        }
         var imageRect=ViewerBox.ImageBounds(screen.ClientSize,screen.Image.Size,screen.ViewMode);
         if(imageRect.IsEmpty)return;
         var point=ViewerBox.RemotePoint(e.Location,imageRect);
