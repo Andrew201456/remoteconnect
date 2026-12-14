@@ -440,6 +440,27 @@ internal sealed partial class RemoteForm
             var audioCard=SettingsWorkspace.Card("Ήχος συστήματος","Η ανάκληση ενεργού δικαιώματος τερματίζει την εισερχόμενη σύνδεση.",MenuSymbol.Audio);
             var filesCard=SettingsWorkspace.Card("Μεταφορά αρχείων","Η ανάκληση ενεργού δικαιώματος τερματίζει την εισερχόμενη σύνδεση.",MenuSymbol.Folder);
             SettingsWorkspace.Add(general,generalCard);SettingsWorkspace.Add(audio,audioCard);SettingsWorkspace.Add(filesPage,filesCard);
+            var serviceCard=SettingsWorkspace.Card("Υπηρεσία Windows","Προαιρετική υπηρεσία κατάστασης συνεδριών. Δεν ενεργοποιεί ακόμη απομακρυσμένο ξεκλείδωμα.",MenuSymbol.Shield);
+            var serviceStatus=Theme.Caption("Έλεγχος υπηρεσίας…",10);
+            serviceStatus.Name="WindowsServiceStatus";
+            var serviceCheck=new ActionButton{Text="Έλεγχος υπηρεσίας",AutoSize=true};
+            var serviceSetup=new ActionButton{Text="Λήψη installer υπηρεσίας",AutoSize=true};
+            async Task RefreshServiceStatus(){
+                serviceCheck.Enabled=false;
+                try{
+                    string result=await WindowsSessionServiceStatus.ReadAsync();
+                    if(!form.IsDisposed)serviceStatus.Text=result;
+                }finally{if(!form.IsDisposed)serviceCheck.Enabled=true;}
+            }
+            serviceCheck.Click+=async (_,_)=>await RefreshServiceStatus();
+            serviceSetup.Click+=(_,_)=>{
+                try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                    "https://github.com/Andrew201456/remoteconnect/releases/latest"){UseShellExecute=true});}
+                catch(Exception){MessageBox.Show(form,"Άνοιξε τις εκδόσεις του FlameDesk στο GitHub για τον installer υπηρεσίας.");}
+            };
+            SettingsWorkspace.Add(serviceCard,serviceStatus,serviceCheck,serviceSetup);
+            SettingsWorkspace.Add(general,serviceCard);
+            form.Shown+=async (_,_)=>await RefreshServiceStatus();
             var codecCard=SettingsWorkspace.Card("Κωδικοποιητής H.264","Προαιρετικό πρόσθετο για τη ροή εικόνας.",MenuSymbol.Display);
             SettingsWorkspace.Add(codecCard,codec);SettingsWorkspace.Add(display,codecCard);
             var relayCard=SettingsWorkspace.Card("Δίκτυο","Χρησιμοποίησε relay μόνο αν έχεις πρόβλημα με την απευθείας σύνδεση.",MenuSymbol.Balance);

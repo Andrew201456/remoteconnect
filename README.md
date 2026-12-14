@@ -18,6 +18,14 @@ The main build workflow tests and publishes version 1.0.RUN_NUMBER. Keep the wor
 
 When Windows switches to a protected desktop, FlameDesk pauses capture and remote input. Complete any Windows prompt at the host PC. After Windows returns to the interactive desktop, FlameDesk starts a fresh H.264 stream and resumes remote input. Update both PCs to see the pause notice in the viewer.
 
+## Optional Windows session service (foundation)
+
+Install **FlameDesk-Service-Setup.exe** separately on a PC you administer. The installer requests administrator approval, installs into Program Files, and registers the visible **FlameDesk Session Service** with Windows Service Control Manager. It starts at boot under the restricted LocalService account. It can be stopped in Services and removed using Installed Apps. The ordinary per-user installer and updater do not elevate, replace, or install the service automatically.
+
+This initial service observes Windows console-session changes and supplies a bounded read-only local status message to the Settings → General page. Its pipe accepts no commands, no credentials and no network clients. It has no remote listener, screen capture, input injection, user impersonation or access to the user's DPAPI-protected device keys. Existing FlameDesk authentication, device IDs and protected-desktop input blocking remain unchanged.
+
+**Remote login, secure desktop capture, UAC, Ctrl+Alt+Del and pre-logon connections are not supported by this service yet.** The status service is infrastructure, not a way to unlock Windows. Keep the existing desktop app for normal remote sessions. Service updates require a new explicitly approved service installer.
+
 ## Picture quality
 Update both PCs for live quality control. Choose before connecting or during a session. F8 opens the same menu in fullscreen. The viewer remembers the selection locally.
 
