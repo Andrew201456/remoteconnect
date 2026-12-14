@@ -83,14 +83,95 @@ internal static class Updater
     internal static string DownloadText(Version version,long percent=0)=>
         $"Λήψη νέας έκδοσης v{version.ToString(3)} · {percent}%";
 
-    public static async Task<Release?> CheckAsync(CancellationToken token)
+    internal static Release? ParseService(string json,Version appVersion)
+    {
+        using var doc=JsonDocument.Parse(json);
+        var root=doc.RootElement;
+        if(root.GetProperty("draft").GetBoolean()||root.GetProperty("prerelease").GetBoolean())
+            throw new InvalidDataException("Μη έγκυρη έκδοση υπηρεσίας.");
+        string tag="v"+appVersion.ToString(3);
+        if(root.GetProperty("tag_name").GetString()!=tag)return null;
+        const string asset="FlameDesk-Service-Setup.exe";
+        var files=root.GetProperty("assets").EnumerateArray().Where(a=>a.GetProperty("name").GetString()==asset).ToArray();
+        if(files.Length==0)return null;
+        if(files.Length!=1)throw new InvalidDataException("Διπλό αρχείο υπηρεσίας.");
+        var file=files[0];
+        string url="https://github.com/"+Repo+"/releases/download/"+tag+"/"+asset;
+        string digest=file.GetProperty("digest").GetString()??"";
+        long size=file.GetProperty("size").GetInt64();
+        if(file.GetProperty("browser_download_url").GetString()!=url||size<1||size>MaxSize||
+            !digest.StartsWith("sha256:",StringComparison.Ordinal)||digest.Length!=71||!digest[7..].All(Uri.IsHexDigit))
+            throw new InvalidDataException("Δεν επιβεβαιώθηκε το αρχείο της υπηρεσίας.");
+        return new(appVersion,new Uri(url),size,digest[7..]);
+    }
+
+    static async Task<string> FetchManifestAsync(CancellationToken token)
     {
         using var request=new HttpRequestMessage(HttpMethod.Get,
             "https://api.github.com/repos/"+Repo+"/releases/latest?check="+DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         request.Headers.CacheControl=new System.Net.Http.Headers.CacheControlHeaderValue{NoCache=true,NoStore=true};
         using var response=await Http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
         response.EnsureSuccessStatusCode();
-        return Parse(await response.Content.ReadAsStringAsync(token),Current);
+        return await response.Content.ReadAsStringAsync(token);
+    }
+
+    public static async Task<Release?> CheckAsync(CancellationToken token)=>
+        Parse(await FetchManifestAsync(token),Current);
+
+    internal static async Task<(Release? App,Release? Service)> CheckLocalAsync(CancellationToken token){
+        string manifest=await FetchManifestAsync(token);
+        var app=Parse(manifest,Current);
+        return (app,ParseService(manifest,app?.Version??Current));
+    }
+
+    // Only the explicit local update workflow calls this. Remote/tray updates
+    // retain their existing non-elevated executable replacement path.
+    internal static async Task<bool> InstallServiceAsync(Release release,Action<string> report,CancellationToken token){
+        if(release.Version!=Current)throw new InvalidDataException("Η υπηρεσία πρέπει να αντιστοιχεί στην εγκατεστημένη έκδοση.");
+        string dir=Path.Combine(Path.GetTempPath(),"FlameDesk-service-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string file=Path.Combine(dir,"FlameDesk-Service-Setup.exe");
+        try{
+            report("Λήψη υπηρεσίας Windows · 0%");
+            using var response=await Http.GetAsync(release.Url,HttpCompletionOption.ResponseHeadersRead,token);
+            response.EnsureSuccessStatusCode();
+            if(response.RequestMessage?.RequestUri?.Scheme!="https")throw new InvalidDataException();
+            await using(var input=await response.Content.ReadAsStreamAsync(token))
+            await using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true)){
+                byte[] buffer=new byte[65536];long total=0;int last=0,read;
+                while((read=await input.ReadAsync(buffer,token))>0){
+                    total+=read;
+                    if(total>release.Size)throw new InvalidDataException();
+                    await output.WriteAsync(buffer.AsMemory(0,read),token);
+                    int percent=(int)(total*100/release.Size);
+                    if(percent!=last){last=percent;report($"Λήψη υπηρεσίας Windows · {percent}%");}
+                }
+            }
+            report("Επαλήθευση υπηρεσίας Windows…");
+            // Hold the verified file read-only through launch, and do not use
+            // an arbitrary path or arguments supplied by the remote peer.
+            using var verified=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read);
+            if(verified.Length!=release.Size||!Convert.ToHexString(await SHA256.HashDataAsync(verified,token))
+                .Equals(release.Hash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Ο έλεγχος SHA-256 της υπηρεσίας απέτυχε.");
+            var info=FileVersionInfo.GetVersionInfo(file);
+            if(info.ProductName!="FlameDesk Session Service"||
+                new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart)!=release.Version)
+                throw new InvalidDataException("Λανθασμένη έκδοση installer υπηρεσίας.");
+            token.ThrowIfCancellationRequested();
+            report("Εγκατάσταση υπηρεσίας Windows · Έγκριση διαχειριστή…");
+            try{
+                using var process=Process.Start(new ProcessStartInfo(file){
+                    UseShellExecute=true,Verb="runas",WorkingDirectory=dir,
+                    Arguments="/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+                })??throw new IOException("Δεν ξεκίνησε η εγκατάσταση υπηρεσίας.");
+                // Do not kill an elevated installer while it is modifying SCM.
+                await process.WaitForExitAsync();
+                if(process.ExitCode!=0)throw new IOException("Η εγκατάσταση υπηρεσίας απέτυχε ("+process.ExitCode+").");
+            }catch(System.ComponentModel.Win32Exception ex)when(ex.NativeErrorCode==1223){return false;}
+            return WindowsSessionServiceStatus.InstalledVersion() is { } installed&&installed>=release.Version;
+        }finally{
+            try{Directory.Delete(dir,true);}catch{}
+        }
     }
 
     public static async Task<bool> InstallAsync(Release release,Action<string> report,CancellationToken token,

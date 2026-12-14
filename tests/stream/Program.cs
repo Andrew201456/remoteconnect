@@ -1149,6 +1149,21 @@ try{
     Check(preferred.Url.AbsolutePath.EndsWith("/FlameDesk.exe")&&preferred.Hash==hash,
         "the updater prefers FlameDesk and keeps verified legacy package fallbacks");
     Check(Updater.Parse(json,release.Version)==null&&Updater.Parse(json,new Version(1,0,26,0))==null,"no downgrade");
+    var serviceManifest=Manifest("FlameDesk.exe","FlameDesk-Service-Setup.exe");
+    var service=Updater.ParseService(serviceManifest,release.Version);
+    Check(service!=null&&service.Version==release.Version&&service.Hash==hash&&
+        service.Url.AbsolutePath.EndsWith("/FlameDesk-Service-Setup.exe")&&
+        Updater.Parse(serviceManifest,release.Version)==null,
+        "service can install when desktop is already current using its own verified release asset");
+    Check(Updater.ParseService(json,release.Version)==null&&
+        Updater.ParseService(serviceManifest,new Version(1,0,26,0))==null,
+        "service does not install from an unrelated or older release");
+    Check(WindowsSessionServiceStatus.NeedsUpdate(null,release.Version)&&
+        WindowsSessionServiceStatus.NeedsUpdate(new Version(1,0,24,0),release.Version)&&
+        !WindowsSessionServiceStatus.NeedsUpdate(release.Version,release.Version)&&
+        !WindowsSessionServiceStatus.NeedsUpdate(new Version(1,0,26,0),release.Version),
+        "service only installs when missing or outdated, never downgrades");
+    try{Updater.ParseService(serviceManifest.Replace("github.com","invalid.example"),release.Version);throw new Exception("foreign service URL accepted");}catch(InvalidDataException){}
     try{Updater.Parse(json.Replace("github.com","invalid.example"),new Version(1,0));throw new Exception("foreign URL accepted");}catch(InvalidDataException){}
     Updater.Verify(stage,release);
     var installSteps=new List<int>();

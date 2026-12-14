@@ -169,7 +169,8 @@ internal sealed partial class RemoteForm : Form
         targetId.TextChanged+=(_,_)=>RememberTarget();
         Disposed+=(_,_)=>historyMenu.Dispose();
         UpdateButtons();
-        if(startServices)Shown+=async (_,_)=>await StartServicesAsync(updated.HasValue);
+        if(startServices)Shown+=async (_,_)=>await StartServicesAsync(updated.HasValue,
+            localUpdate:updated is UpdateStartup.Show or UpdateStartup.Paused);
         retry.Click += async (_,_) => await RegisterAsync();
         updateResultTimer.Tick+=(_,_)=>SetUpdateProgress(null);
         settings.Click += (_,_) => OpenSettings();

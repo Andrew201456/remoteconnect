@@ -4,6 +4,20 @@ using System.Text;
 internal static class WindowsSessionServiceStatus
 {
     const string PipeName = "FlameDesk.SessionStatus.v1";
+    internal static bool NeedsUpdate(Version? installed,Version available)=>installed==null||installed<available;
+
+    internal static Version? InstalledVersion(){
+        try{
+            using var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\FlameDeskSessionService");
+            if(key==null)return null;
+            string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                "FlameDesk Service","FlameDesk.Service.exe");
+            if(!File.Exists(file))return null;
+            var info=System.Diagnostics.FileVersionInfo.GetVersionInfo(file);
+            if(info.ProductName!="FlameDesk Session Service")return null;
+            return new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart);
+        }catch{return null;}
+    }
     internal static async Task<string> ReadAsync()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(900));

@@ -26,7 +26,9 @@ VersionInfoProductName=FlameDesk
 VersionInfoDescription=FlameDesk
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
+Name: "sessionservice"; Description: "Install or update the FlameDesk Windows session service (administrator approval required)"; GroupDescription: "Windows service:"
 [Files]
+Source: "..\installer-output\FlameDesk-Service-Setup.exe"; Flags: dontcopy
 Source: "..\publish\FlameDesk.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Refresh the old target on upgrades so pinned shortcuts still launch the current app.
 Source: "..\publish\FlameDesk.exe"; DestDir: "{app}"; DestName: "FlameSupport.exe"; Flags: ignoreversion; Check: HasLegacyExecutable
@@ -46,6 +48,23 @@ Type: files; Name: "{app}\FlameDesk.exe.previous"
 function HasLegacyExecutable: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\FlameSupport.exe'));
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ExitCode: Integer;
+begin
+  if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('sessionservice') then Exit;
+  ExtractTemporaryFile('FlameDesk-Service-Setup.exe');
+  { Keep the desktop app in the original user's profile. Only the separate,
+    machine-wide service component requests administrator approval. }
+  if not ShellExec('runas', ExpandConstant('{tmp}\FlameDesk-Service-Setup.exe'),
+      '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then
+  begin
+    Log('Windows session service setup did not complete.');
+    if not WizardSilent then
+      MsgBox('FlameDesk was installed. The Windows session service was not installed or updated. You can retry from Check for updates.', mbInformation, MB_OK);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

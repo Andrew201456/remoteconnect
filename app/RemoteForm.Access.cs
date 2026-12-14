@@ -192,7 +192,7 @@ internal sealed partial class RemoteForm
         _=ListenAsync();
     }
 
-    internal async Task StartServicesAsync(bool afterUpdate,bool atLogon=false)
+    internal async Task StartServicesAsync(bool afterUpdate,bool atLogon=false,bool localUpdate=false)
     {
         if(servicesStarted||closing)return;
         servicesStarted=true;
@@ -202,6 +202,10 @@ internal sealed partial class RemoteForm
         MfVideo.WarmUp();
         if(afterUpdate||atLogon){
             Avc444.WarmUp();
+            // The old updater already restarts a locally requested update in
+            // Show/Paused mode. Finish the service component before listening.
+            if(localUpdate)await CheckUpdatesAsync(serviceOnly:true);
+            if(closing||IsDisposed)return;
             await RegisterAsync(afterUpdate:true);
         }
         else await Task.WhenAll(PrepareCodecOnStartupAsync(),RegisterAsync());
@@ -221,7 +225,10 @@ internal sealed partial class RemoteForm
             text.StartsWith("Εγκατάσταση ·",StringComparison.Ordinal)||
             text.StartsWith("Προετοιμασία H.264",StringComparison.Ordinal)||
             text.StartsWith("Λήψη H.264",StringComparison.Ordinal)||
-            text.StartsWith("Εγκατάσταση H.264",StringComparison.Ordinal))&&
+            text.StartsWith("Εγκατάσταση H.264",StringComparison.Ordinal)||
+            text.StartsWith("Λήψη υπηρεσίας Windows",StringComparison.Ordinal)||
+            text.StartsWith("Επαλήθευση υπηρεσίας Windows",StringComparison.Ordinal)||
+            text.StartsWith("Εγκατάσταση υπηρεσίας Windows",StringComparison.Ordinal))&&
             !text.Contains("απέτυχε",StringComparison.OrdinalIgnoreCase);
         int? percent=null;
         if(working&&text!.EndsWith('%')){
@@ -273,7 +280,7 @@ internal sealed partial class RemoteForm
         }
     }
 
-    async Task CheckUpdatesAsync()
+    async Task CheckUpdatesAsync(bool serviceOnly=false)
     {
         if(busy||closing||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;
         using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
@@ -288,10 +295,16 @@ internal sealed partial class RemoteForm
             // Fail open on an unavailable release service rather than block normal startup.
             using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
             check.CancelAfter(TimeSpan.FromSeconds(10));
-            var release=await Updater.CheckAsync(check.Token);
+            var (release,service)=await Updater.CheckLocalAsync(check.Token);
             cancel.Token.ThrowIfCancellationRequested();
             if(release==null){
-                result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
+                var installed=WindowsSessionServiceStatus.InstalledVersion();
+                if(service!=null&&WindowsSessionServiceStatus.NeedsUpdate(installed,service.Version)&&!closeAfterCancel){
+                    bool completed=await Updater.InstallServiceAsync(service,SetUpdateProgress,cancel.Token);
+                    result=completed?"Έχεις την τελευταία έκδοση · Η υπηρεσία Windows εγκαταστάθηκε.":"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
+                }else result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
+            }else if(serviceOnly){
+                result="Διαθέσιμη νέα έκδοση. Πάτα Έλεγχος νέων εκδόσεων.";
             }else if(!closeAfterCancel){
                 // The explicit manual update action authorizes downloading and
                 // installing the newer verified release without another prompt.
@@ -444,7 +457,7 @@ internal sealed partial class RemoteForm
             var serviceStatus=Theme.Caption("Έλεγχος υπηρεσίας…",10);
             serviceStatus.Name="WindowsServiceStatus";
             var serviceCheck=new ActionButton{Text="Έλεγχος υπηρεσίας",AutoSize=true};
-            var serviceSetup=new ActionButton{Text="Λήψη installer υπηρεσίας",AutoSize=true};
+            var serviceSetup=new ActionButton{Text="Εγκατάσταση / ενημέρωση υπηρεσίας",AutoSize=true};
             async Task RefreshServiceStatus(){
                 serviceCheck.Enabled=false;
                 try{
@@ -454,9 +467,9 @@ internal sealed partial class RemoteForm
             }
             serviceCheck.Click+=async (_,_)=>await RefreshServiceStatus();
             serviceSetup.Click+=(_,_)=>{
-                try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                    "https://github.com/Andrew201456/remoteconnect/releases/latest"){UseShellExecute=true});}
-                catch(Exception){MessageBox.Show(form,"Άνοιξε τις εκδόσεις του FlameDesk στο GitHub για τον installer υπηρεσίας.");}
+                form.Close();
+                // The settings dialog reserves busy until its finally block.
+                BeginInvoke((Action)(async ()=>await CheckUpdatesAsync()));
             };
             SettingsWorkspace.Add(serviceCard,serviceStatus,serviceCheck,serviceSetup);
             SettingsWorkspace.Add(general,serviceCard);
