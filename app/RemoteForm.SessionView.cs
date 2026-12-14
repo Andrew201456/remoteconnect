@@ -163,14 +163,14 @@ internal sealed partial class RemoteForm
             shownDesktopStateEpoch=desktop.Epoch;
             lastReceivedAt=lastStatsAt=Environment.TickCount64;
             receivedFrames=lastImageBytes=0;
-            status.Text=desktop.Available?"Αναμονή νέας εικόνας…":"Αναμονή τοπικής ενέργειας στο άλλο PC";
+            status.Text=desktop.Available?"Επαναφορά εικόνας…":"Windows · Προστατευμένη οθόνη";
             if(!desktop.Available||desktop.Epoch>1){
                 presentedDesktopEpoch=-1;
                 latestMove=null;
                 var oldImage=screen.Image;
                 screen.Image=null;oldImage?.Dispose();
                 displayedCursor=-1;screen.Cursor=Cursors.Default;
-                desktopPaused.Text=desktop.Available?"Αναμονή νέας εικόνας…":DesktopPausedMessage;
+                desktopPaused.SetState(desktop.Available?DesktopWaitState.Restoring:DesktopWaitState.Protected);
                 if(!desktopPaused.Visible){desktopPaused.BringToFront();desktopPaused.Show();}
             }
         }

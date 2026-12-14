@@ -1393,6 +1393,21 @@ Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rec
     LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
     "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
+using(var waitView=new DesktopWaitView()){
+    Check(waitView.State==DesktopWaitState.Protected&&!waitView.TabStop&&
+        waitView.Text.Contains("τοπικά"),"protected desktop UI clearly identifies the local action requirement");
+    waitView.SetState(DesktopWaitState.Restoring);
+    Check(waitView.Title=="Επαναφορά εικόνας"&&waitView.Text.Contains("αυτόματα"),
+        "desktop restore state does not request credentials");
+    waitView.SetState(DesktopWaitState.Reconnecting,"Εγκατάσταση · 90%");
+    Check(waitView.Title=="Επανασύνδεση"&&waitView.Detail=="Εγκατάσταση · 90%",
+        "reconnect view preserves updater status");
+    foreach(var size in new[]{new Size(800,280),new Size(320,180),new Size(160,110)}){
+        waitView.Size=size;
+        using var image=new Bitmap(size.Width,size.Height);
+        waitView.DrawToBitmap(image,new Rectangle(Point.Empty,size));
+    }
+}
 Check(RemoteForm.HomeLayoutScale(650,478)==1&&RemoteForm.HomeLayoutScale(1000,510)==1&&
     RemoteForm.HomeLayoutScale(1500,840)==1.5&&RemoteForm.HomeLayoutScale(3840,2160)==1.8&&
     RemoteForm.HomeLayoutScale(1920,478)==1,"home scales by both axes with bounded enlargement");

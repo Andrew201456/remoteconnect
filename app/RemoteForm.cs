@@ -37,9 +37,7 @@ internal sealed partial class RemoteForm : Form
     readonly ViewerBox screen=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Visible=false};
     const int PresentFrameMessage=0x8047;
     int presentationPosted;
-    const string DesktopPausedMessage="Η σύνδεση περιμένει όσο εμφανίζεται η προστατευμένη οθόνη των Windows.\r\nΗ εικόνα επανέρχεται όταν ξεκλειδωθεί το άλλο PC ή κλείσει η προτροπή.";
-    readonly Label desktopPaused=new(){Dock=DockStyle.Fill,Visible=false,TextAlign=ContentAlignment.MiddleCenter,
-        ForeColor=Theme.Text,BackColor=Theme.Viewer,Text=DesktopPausedMessage};
+    readonly DesktopWaitView desktopPaused=new(){Name="DesktopWaitView",Dock=DockStyle.Fill,Visible=false};
     int presentedDesktopEpoch=-1,shownDesktopStateEpoch;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
     readonly System.Windows.Forms.Timer listener = new() { Interval = 1600 };

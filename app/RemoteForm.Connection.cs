@@ -497,8 +497,9 @@ internal sealed partial class RemoteForm
         latestDesktop?.Dispose(); latestDesktop=null;
         HideAccessNotice();
         if(keepViewer){
-            desktopPaused.Text=(updateReconnect?.InstallPercent is int installPercent?$"Εγκατάσταση · {installPercent}%\r\n":"")+
-                UpdateReconnectMessage+"\r\nEsc για ακύρωση";desktopPaused.Show();
+            desktopPaused.SetState(DesktopWaitState.Reconnecting,
+                (updateReconnect?.InstallPercent is int installPercent?$"Εγκατάσταση · {installPercent}%\r\n":"")+
+                UpdateReconnectMessage+"\r\nEsc για ακύρωση");desktopPaused.Show();
         }else{
             if(fullscreen)ToggleFullscreen();
             if(hadViewer&&WindowState==FormWindowState.Maximized)WindowState=FormWindowState.Normal;
