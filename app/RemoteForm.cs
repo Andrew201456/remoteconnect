@@ -12,7 +12,7 @@ internal sealed partial class RemoteForm : Form
         BackColor=Color.FromArgb(23,26,39),ForeColor=Theme.Text,Padding=new Padding(14,5,14,5)};
     readonly BufferedLayoutPanel updates=new(){
         Name="UpdateFooter",Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty,Padding=new Padding(18,0,18,12),
-        ColumnCount=3,RowCount=3
+        ColumnCount=4,RowCount=3
     };
     readonly Label updateProgress=new(){
         Name="UpdateProgress",AutoSize=true,Visible=false,Anchor=AnchorStyles.Left|AnchorStyles.Right,

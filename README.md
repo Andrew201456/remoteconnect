@@ -18,13 +18,17 @@ The main build workflow tests and publishes version 1.0.RUN_NUMBER. Keep the wor
 
 When Windows switches to a protected desktop, FlameDesk pauses capture and remote input. Complete any Windows prompt at the host PC. After Windows returns to the interactive desktop, FlameDesk starts a fresh H.264 stream and resumes remote input. Update both PCs to see the pause notice in the viewer.
 
+## Windows sign-in via Remote Desktop (RDP)
+
+For PCs that already allow Microsoft Remote Desktop, choose **Είσοδος RDP** in the home footer, protected-screen card or session actions menu. This explicitly opens the Windows Remote Desktop client in a separate window. Enter the trusted host name or IP and authenticate in Windows; FlameDesk does not collect or relay Windows credentials, change RDP settings, enable ports or bypass the protected desktop. RDP needs a supported Windows host edition (such as Pro), Remote Desktop enabled by its administrator, an authorized Windows account, and a reachable trusted LAN, VPN or configured RD Gateway. Keep NLA enabled and do not expose RDP directly to the internet. This also works independently of the FlameDesk per-user listener after a reboot once Windows networking and RDP are available. RDP may use a different session and lock the physical console; it is not transparent console sharing and does not use a FlameDesk ID or Cloudflare relay.
+
 ## Optional Windows session service (foundation)
 
 The main **FlameDesk-Setup.exe** includes the optional Windows session service component, selected by default. Only that component requests administrator approval; the ordinary app remains installed in the original user profile. The local **Έλεγχος νέων εκδόσεων** action also downloads the matching verified service installer when it is missing or outdated, including when the app is already current. After a local app update it checks the service on restart. A declined UAC prompt leaves the app usable and can be retried by checking for updates again. Remote/tray updates never launch the elevated installer. The separately published **FlameDesk-Service-Setup.exe** remains available for repair and explicit administrator deployment, but does not need to be downloaded manually. The service runs under LocalService in Program Files, starts at boot, and can be stopped in Services or removed separately in Installed Apps. It is machine-wide and is not removed by uninstalling one user's desktop application.
 
 This initial service observes Windows console-session changes and supplies a bounded read-only local status message to the Settings → General page. Its pipe accepts no commands, no credentials and no network clients. It has no remote listener, screen capture, input injection, user impersonation or access to the user's DPAPI-protected device keys. Existing FlameDesk authentication, device IDs and protected-desktop input blocking remain unchanged.
 
-**Remote login, secure desktop capture, UAC, Ctrl+Alt+Del and pre-logon connections are not supported by this service yet.** The status service is infrastructure, not a way to unlock Windows. Keep the existing desktop app for normal remote sessions. Service installation and updates require explicit Windows administrator approval.
+**Native FlameDesk remote login, secure desktop capture, UAC, Ctrl+Alt+Del and pre-logon connections are not supported by this service.** The status service is infrastructure, not a way to unlock Windows. Keep the existing desktop app for normal remote sessions. Service installation and updates require explicit Windows administrator approval.
 
 ## Picture quality
 Update both PCs for live quality control. Choose before connecting or during a session. F8 opens the same menu in fullscreen. The viewer remembers the selection locally.

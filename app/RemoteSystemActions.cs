@@ -24,6 +24,26 @@ internal static class RemoteSystemActions
 
 internal sealed partial class RemoteForm
 {
+    // Launch only the installed Windows client, on an explicit local click.
+    // The operator enters the destination and credentials in Windows itself.
+    internal static ProcessStartInfo WindowsRemoteDesktopStartInfo(){
+        var info=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"mstsc.exe")){UseShellExecute=false};
+        info.ArgumentList.Add("/public");
+        info.ArgumentList.Add("/prompt");
+        return info;
+    }
+    void OpenWindowsRemoteDesktop(){
+        if(MessageBox.Show(this,
+            "Η είσοδος RDP ανοίγει ξεχωριστή συνεδρία Windows. Απαιτεί ενεργοποιημένο Remote Desktop στο άλλο PC, πρόσβαση μέσω LAN ή VPN και δικά σου διαπιστευτήρια Windows. Θα πληκτρολογήσεις το όνομα ή IP του PC στο παράθυρο των Windows. Δεν χρησιμοποιείται το ID ή ο κωδικός FlameDesk. Συνέχεια;",
+            "Είσοδος μέσω Windows RDP",MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+        try{
+            using var process=Process.Start(WindowsRemoteDesktopStartInfo());
+            if(process==null)throw new IOException("Δεν ξεκίνησε το Windows Remote Desktop.");
+        }catch(Exception ex){
+            MessageBox.Show(this,"Αδυναμία εκκίνησης Windows Remote Desktop: "+ex.Message,Program.AppName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
+    }
+
     void ConfigureSystemActions(){
         Theme.StyleMenu(systemActionsMenu);
         systemActionsMenu.ShowItemToolTips=true;
@@ -38,7 +58,9 @@ internal sealed partial class RemoteForm
         var shutdown=new ToolStripMenuItem("Τερματισμός");
         restart.Click+=async (_,_)=>await RequestPowerAsync("restartPC");
         shutdown.Click+=async (_,_)=>await RequestPowerAsync("shutdownPC");
-        items.AddRange([restart,sas,shutdown]);
+        var rdp=new ToolStripMenuItem("Είσοδος RDP"){ToolTipText="Ξεχωριστή συνεδρία Windows μέσω LAN ή VPN"};
+        rdp.Click+=(_,_)=>OpenWindowsRemoteDesktop();
+        items.AddRange([restart,sas,shutdown,new ToolStripSeparator(),rdp]);
         if(restart.Owner is ToolStripDropDown dropdown)dropdown.Opening+=(_,_)=>{
             restart.Enabled=shutdown.Enabled=CanControl&&session?.SystemActions==true;
         };

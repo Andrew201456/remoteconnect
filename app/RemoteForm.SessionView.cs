@@ -437,6 +437,7 @@ internal sealed partial class RemoteForm
 
         viewport.Controls.Add(screen);
         viewport.Controls.Add(desktopPaused);
+        desktopPaused.RdpRequested+=OpenWindowsRemoteDesktop;
         desktopPaused.BringToFront();
         viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
         fullscreenBarTimer.Tick+=(_,_)=>AnimateFullscreenBar();

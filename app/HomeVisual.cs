@@ -256,6 +256,9 @@ internal enum DesktopWaitState { Protected, Restoring, Reconnecting }
 // no desktop capture, and no animation or input while the secure desktop is active.
 internal sealed class DesktopWaitView : Control
 {
+    readonly ActionButton rdpButton=new(){Name="ProtectedWindowsRdp",Text="Είσοδος μέσω RDP",AccessibleName="Είσοδος μέσω Windows Remote Desktop",
+        AutoSize=false,BackColor=Color.FromArgb(53,39,85),ForeColor=Theme.Text};
+    internal event Action? RdpRequested;
     internal DesktopWaitState State{get;private set;}=DesktopWaitState.Protected;
     internal string Title=>State switch{
         DesktopWaitState.Protected=>"Προστατευμένη οθόνη Windows",
@@ -273,18 +276,34 @@ internal sealed class DesktopWaitView : Control
             ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|ControlStyles.Opaque,true);
         SetStyle(ControlStyles.Selectable,false);
         TabStop=false;BackColor=Theme.Viewer;ForeColor=Theme.Text;
-        AccessibleRole=AccessibleRole.StaticText;
+        AccessibleRole=AccessibleRole.Pane;
+        rdpButton.Click+=(_,_)=>RdpRequested?.Invoke();
+        Controls.Add(rdpButton);
         SetState(DesktopWaitState.Protected);
     }
     internal void SetState(DesktopWaitState state,string? detail=null){
         State=state;
         Detail=detail??(state==DesktopWaitState.Protected?
-            "Ξεκλείδωσε το άλλο PC ή ολοκλήρωσε την προτροπή των Windows τοπικά.":
+            "Ξεκλείδωσε το PC τοπικά ή χρησιμοποίησε ξεχωριστή σύνδεση Windows RDP (LAN / VPN).":
             "Η εικόνα θα επανέλθει αυτόματα μόλις είναι διαθέσιμη.");
         Text=Title+"\r\n"+StatusLine+"\r\n"+Detail;
         AccessibleName=Title;
         AccessibleDescription=StatusLine+". "+Detail;
+        LayoutRdpButton();
         Invalidate();
+    }
+    void LayoutRdpButton(){
+        int D(int value)=>LogicalToDeviceUnits(value);
+        int cardHeight=Math.Min(D(286),Math.Max(1,Height-D(24)));
+        int cardWidth=Math.Min(D(490),Math.Max(1,Width-D(24)));
+        bool show=State==DesktopWaitState.Protected&&cardHeight>=D(236)&&cardWidth>=D(250);
+        rdpButton.Enabled=State==DesktopWaitState.Protected;
+        rdpButton.Visible=show;
+        if(show)rdpButton.SetBounds((Width-D(196))/2,(Height+cardHeight)/2-D(52),D(196),D(36));
+    }
+    protected override void OnResize(EventArgs e){
+        base.OnResize(e);
+        LayoutRdpButton();
     }
     protected override void OnPaintBackground(PaintEventArgs e){}
     protected override void OnPaint(PaintEventArgs e){
@@ -301,7 +320,7 @@ internal sealed class DesktopWaitView : Control
         }
         int D(int value)=>LogicalToDeviceUnits(value);
         int width=Math.Min(D(490),Math.Max(1,Width-D(24)));
-        int height=Math.Min(D(236),Math.Max(1,Height-D(24)));
+        int height=Math.Min(D(State==DesktopWaitState.Protected?286:236),Math.Max(1,Height-D(24)));
         var card=new Rectangle((Width-width)/2,(Height-height)/2,width,height);
         using var titleFont=new Font("Segoe UI Semibold",16);
         using var bodyFont=new Font("Segoe UI",10);
@@ -341,7 +360,8 @@ internal sealed class DesktopWaitView : Control
         TextRenderer.DrawText(g,Title,titleFont,titleBounds,textColor,flags);
         var stateBounds=new Rectangle(card.Left+D(10),titleBounds.Bottom,width-D(20),D(25));
         TextRenderer.DrawText(g,StatusLine,stateFont,stateBounds,accent,flags);
-        var bodyBounds=new Rectangle(card.Left+D(18),stateBounds.Bottom+D(3),width-D(36),Math.Max(1,card.Bottom-stateBounds.Bottom-D(12)));
+        bool hasRdp=State==DesktopWaitState.Protected&&height>=D(236)&&width>=D(250);
+        var bodyBounds=new Rectangle(card.Left+D(18),stateBounds.Bottom+D(3),width-D(36),Math.Max(1,card.Bottom-stateBounds.Bottom-D(hasRdp?60:12)));
         TextRenderer.DrawText(g,Detail,bodyFont,bodyBounds,muted,flags);
     }
 }

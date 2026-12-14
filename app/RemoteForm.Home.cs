@@ -235,6 +235,7 @@ internal sealed partial class RemoteForm
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         updates.RowCount=2;
         updates.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         updates.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -243,16 +244,22 @@ internal sealed partial class RemoteForm
         update.Anchor=AnchorStyles.Left;
         update.Margin=new Padding(0,10,12,4);
         updates.Controls.Add(update,0,0);
+        var rdp=new ActionButton{Name="HomeWindowsRdp",Text="Είσοδος RDP",AccessibleName="Είσοδος μέσω Windows Remote Desktop",
+            Anchor=AnchorStyles.Right,Margin=new Padding(0,10,8,4),BackColor=Color.FromArgb(35,40,67)};
+        FixUtilityButton(rdp,118,36);
+        rdp.Click+=(_,_)=>OpenWindowsRemoteDesktop();
+        monitorTips.SetToolTip(rdp,"Σύνδεση με όνομα υπολογιστή ή IP μέσω Windows Remote Desktop");
+        updates.Controls.Add(rdp,1,0);
         var version=Theme.Caption("v"+Updater.Current.ToString(3),9);
         version.Anchor=AnchorStyles.Right;
         version.Margin=new Padding(0,10,0,4);
-        updates.Controls.Add(version,1,0);
+        updates.Controls.Add(version,2,0);
         exitButton.Anchor=AnchorStyles.Right;
         exitButton.Margin=new Padding(12,10,0,4);
         exitButton.Click+=(_,_)=>RequestAppExit();
-        updates.Controls.Add(exitButton,2,0);
+        updates.Controls.Add(exitButton,3,0);
         updates.Controls.Add(updateProgress,0,1);
-        updates.SetColumnSpan(updateProgress,3);
+        updates.SetColumnSpan(updateProgress,4);
         update.Click+=async (_,_)=>await CheckUpdatesAsync();
         root.Controls.Add(updates,0,2);
         return root;
