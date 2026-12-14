@@ -336,10 +336,11 @@ internal sealed partial class RemoteForm
             else audio?.SetVolume(viewerVolume);
             if(s.LiveTuning)await SafeSend(new Packet("streamOptions",StreamOptions:streamOptions));
             if(session!=s)return;
-            nint presentationWindow=Handle;
             slot.FrameAvailable=()=>{
                 if(s.Token.IsCancellationRequested||presentationSuspended||Interlocked.Exchange(ref presentationPosted,1)!=0)return;
-                if(!PostPresentation(presentationWindow,PresentFrameMessage,0,0))Interlocked.Exchange(ref presentationPosted,0);
+                // Fullscreen and DPI changes can recreate the viewer window.
+                nint window=Volatile.Read(ref presentationWindow);
+                if(window==0||!PostPresentation(window,PresentFrameMessage,0,0))Interlocked.Exchange(ref presentationPosted,0);
             };
             try { await Task.Run(()=>DesktopViewerStream.RunAsync(s,slot,text=>ReceiveClipboardAsync(s,text),
                 (paths,sequence)=>ReceiveClipboardFilesAsync(s,paths,sequence),

@@ -250,69 +250,56 @@ internal class HomeBackgroundLayout : TableLayoutPanel
     }
 }
 
-internal enum DesktopWaitState { Protected, Restoring, Reconnecting }
+internal enum DesktopWaitState { Protected, Locked, Unavailable, Restoring, Reconnecting }
 
-// A single buffered, DPI-aware status surface. No fake Windows login controls,
-// no desktop capture, and no animation or input while the secure desktop is active.
 internal sealed class DesktopWaitView : Control
 {
-    readonly ActionButton rdpButton=new(){Name="ProtectedWindowsRdp",Text="Είσοδος μέσω RDP",AccessibleName="Είσοδος μέσω Windows Remote Desktop",
-        AutoSize=false,BackColor=Color.FromArgb(53,39,85),ForeColor=Theme.Text};
-    internal event Action? RdpRequested;
-    internal DesktopWaitState State{get;private set;}=DesktopWaitState.Protected;
+    internal DesktopWaitState State{get;private set;}
     internal string Title=>State switch{
+        DesktopWaitState.Locked=>"Κλειδωμένα Windows",
         DesktopWaitState.Protected=>"Προστατευμένη οθόνη Windows",
+        DesktopWaitState.Unavailable=>"Αναμονή εικόνας",
         DesktopWaitState.Restoring=>"Επαναφορά εικόνας",
         _=>"Επανασύνδεση"
     };
-    internal string Detail{get;private set;}="Ξεκλείδωσε το άλλο PC ή ολοκλήρωσε την προτροπή των Windows τοπικά.";
-    internal string StatusLine=>State switch{
-        DesktopWaitState.Protected=>"Συνδεδεμένο · Αναμονή τοπικής ενέργειας",
-        DesktopWaitState.Restoring=>"Συνδεδεμένο · Αναμονή νέου καρέ",
-        _=>"Αναμονή απομακρυσμένου PC"
-    };
+    internal string Detail{get;private set;}="";
     internal DesktopWaitView(){
         SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|
             ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|ControlStyles.Opaque,true);
         SetStyle(ControlStyles.Selectable,false);
         TabStop=false;BackColor=Theme.Viewer;ForeColor=Theme.Text;
         AccessibleRole=AccessibleRole.Pane;
-        rdpButton.Click+=(_,_)=>RdpRequested?.Invoke();
-        Controls.Add(rdpButton);
         SetState(DesktopWaitState.Protected);
     }
+
+    internal void ShowDesktopState(DesktopControlState desktop){
+        SetState(desktop.Available?DesktopWaitState.Restoring:desktop.Reason switch{
+            DesktopPauseReason.Locked=>DesktopWaitState.Locked,
+            DesktopPauseReason.Unavailable=>DesktopWaitState.Unavailable,
+            _=>DesktopWaitState.Protected
+        });
+    }
+
     internal void SetState(DesktopWaitState state,string? detail=null){
         State=state;
-        Detail=detail??(state==DesktopWaitState.Protected?
-            "Ξεκλείδωσε το PC τοπικά ή χρησιμοποίησε ξεχωριστή σύνδεση Windows RDP (LAN / VPN).":
-            "Η εικόνα θα επανέλθει αυτόματα μόλις είναι διαθέσιμη.");
-        Text=Title+"\r\n"+StatusLine+"\r\n"+Detail;
+        Detail=detail??state switch{
+            DesktopWaitState.Locked=>"Μόλις γίνει είσοδος στο άλλο PC, η σύνδεση συνεχίζεται αυτόματα.",
+            DesktopWaitState.Protected=>"Ολοκλήρωσε την ενέργεια των Windows τοπικά. Η εικόνα θα επανέλθει αυτόματα.",
+            DesktopWaitState.Unavailable=>"Το FlameDesk ελέγχει ξανά αν είναι διαθέσιμη η επιφάνεια εργασίας.",
+            _=>"Η εικόνα θα επανέλθει αυτόματα."
+        };
+        Text=Title+"\r\n"+Detail;
         AccessibleName=Title;
-        AccessibleDescription=StatusLine+". "+Detail;
-        LayoutRdpButton();
+        AccessibleDescription=Detail;
         Invalidate();
     }
-    void LayoutRdpButton(){
-        int D(int value)=>LogicalToDeviceUnits(value);
-        int cardHeight=Math.Min(D(286),Math.Max(1,Height-D(24)));
-        int cardWidth=Math.Min(D(490),Math.Max(1,Width-D(24)));
-        bool show=State==DesktopWaitState.Protected&&cardHeight>=D(236)&&cardWidth>=D(250);
-        rdpButton.Enabled=State==DesktopWaitState.Protected;
-        rdpButton.Visible=show;
-        if(show)rdpButton.SetBounds((Width-D(196))/2,(Height+cardHeight)/2-D(52),D(196),D(36));
-    }
-    protected override void OnResize(EventArgs e){
-        base.OnResize(e);
-        LayoutRdpButton();
-    }
+
     protected override void OnPaintBackground(PaintEventArgs e){}
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;
         bool hc=SystemInformation.HighContrast;
-        g.Clear(hc?SystemColors.Window:Color.FromArgb(13,16,29));
+        g.Clear(hc?SystemColors.Window:Theme.Viewer);
         if(Width<4||Height<4)return;
-        g.SmoothingMode=SmoothingMode.AntiAlias;
-        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         if(!hc){
             using var background=new LinearGradientBrush(ClientRectangle,
                 Color.FromArgb(30,21,53),Color.FromArgb(13,20,34),35f);
@@ -320,48 +307,38 @@ internal sealed class DesktopWaitView : Control
         }
         int D(int value)=>LogicalToDeviceUnits(value);
         int width=Math.Min(D(490),Math.Max(1,Width-D(24)));
-        int height=Math.Min(D(State==DesktopWaitState.Protected?286:236),Math.Max(1,Height-D(24)));
-        var card=new Rectangle((Width-width)/2,(Height-height)/2,width,height);
         using var titleFont=new Font("Segoe UI Semibold",16);
         using var bodyFont=new Font("Segoe UI",10);
-        using var stateFont=new Font("Segoe UI Semibold",10);
         var textColor=hc?SystemColors.WindowText:Theme.Text;
         var muted=hc?SystemColors.WindowText:Theme.Muted;
-        var accent=hc?SystemColors.WindowText:Color.FromArgb(187,157,255);
         var flags=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|
             TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis;
-        if(width<D(190)||height<D(156)){
+        if(width<D(310)||Height<D(166)){
             TextRenderer.DrawText(g,Text,bodyFont,ClientRectangle,textColor,flags);
             return;
         }
-        using var shape=Theme.Round(card,D(18));
-        using var panel=new SolidBrush(hc?SystemColors.Window:Color.FromArgb(26,29,48));
-        using var outline=new Pen(hc?SystemColors.WindowText:Color.FromArgb(91,76,145),1.2f);
-        g.FillPath(panel,shape);g.DrawPath(outline,shape);
-        int cx=card.Left+card.Width/2;
-        int iconSize=D(42),iconY=card.Top+D(12);
-        using(var iconShape=Theme.Round(new Rectangle(cx-iconSize/2,iconY,iconSize,iconSize),D(12)))
-        using(var iconFill=new SolidBrush(hc?SystemColors.Window:Color.FromArgb(53,39,85))){
-            g.FillPath(iconFill,iconShape);
-        }
-        using(var iconPen=new Pen(accent,D(2)){StartCap=LineCap.Round,EndCap=LineCap.Round}){
-            int ix=cx-D(10),iy=iconY+D(9);
-            if(State==DesktopWaitState.Protected){
-                g.DrawArc(iconPen,ix+D(4),iy,D(12),D(16),180,180);
-                using var lockBody=Theme.Round(new Rectangle(ix,iy+D(8),D(20),D(15)),D(3));
-                g.DrawPath(iconPen,lockBody);
-                g.DrawLine(iconPen,cx,iy+D(13),cx,iy+D(17));
+        int height=Math.Min(Height-D(12),D(State==DesktopWaitState.Reconnecting?210:178));
+        int top=(Height-height)/2,left=(Width-width)/2;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        int cx=Width/2,y=top+D(8);
+        var icon=new Rectangle(cx-D(24),y,D(48),D(48));
+        using(var fill=new SolidBrush(hc?SystemColors.Window:Color.FromArgb(53,39,85)))
+            g.FillEllipse(fill,icon);
+        using(var pen=new Pen(hc?SystemColors.WindowText:Color.FromArgb(195,166,255),D(2)){
+            StartCap=LineCap.Round,EndCap=LineCap.Round}){
+            if(State is DesktopWaitState.Locked or DesktopWaitState.Protected){
+                g.DrawArc(pen,cx-D(6),y+D(11),D(12),D(16),180,180);
+                using var body=Theme.Round(new Rectangle(cx-D(10),y+D(19),D(20),D(15)),D(3));
+                g.DrawPath(pen,body);
+                g.DrawLine(pen,cx,y+D(24),cx,y+D(28));
             }else{
-                g.DrawArc(iconPen,ix,iy+D(2),D(20),D(20),35,285);
-                g.DrawLines(iconPen,[new Point(ix+D(20),iy+D(3)),new Point(ix+D(20),iy+D(9)),new Point(ix+D(14),iy+D(9))]);
+                g.DrawArc(pen,cx-D(10),y+D(14),D(20),D(20),35,285);
+                g.DrawLines(pen,[new Point(cx+D(10),y+D(15)),new Point(cx+D(10),y+D(21)),new Point(cx+D(4),y+D(21))]);
             }
         }
-        var titleBounds=new Rectangle(card.Left+D(10),iconY+iconSize+D(4),width-D(20),D(32));
-        TextRenderer.DrawText(g,Title,titleFont,titleBounds,textColor,flags);
-        var stateBounds=new Rectangle(card.Left+D(10),titleBounds.Bottom,width-D(20),D(25));
-        TextRenderer.DrawText(g,StatusLine,stateFont,stateBounds,accent,flags);
-        bool hasRdp=State==DesktopWaitState.Protected&&height>=D(236)&&width>=D(250);
-        var bodyBounds=new Rectangle(card.Left+D(18),stateBounds.Bottom+D(3),width-D(36),Math.Max(1,card.Bottom-stateBounds.Bottom-D(hasRdp?60:12)));
-        TextRenderer.DrawText(g,Detail,bodyFont,bodyBounds,muted,flags);
+        var heading=new Rectangle(left,icon.Bottom+D(10),width,D(36));
+        TextRenderer.DrawText(g,Title,titleFont,heading,textColor,flags);
+        var bodyBounds=new Rectangle(left,heading.Bottom+D(6),width,Math.Max(1,top+height-heading.Bottom-D(6)));
+        TextRenderer.DrawText(g,Detail,bodyFont,bodyBounds,muted,flags & ~TextFormatFlags.VerticalCenter);
     }
 }

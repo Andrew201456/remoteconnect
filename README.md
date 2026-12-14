@@ -16,11 +16,9 @@ The main build workflow tests and publishes version 1.0.RUN_NUMBER. Keep the wor
 
 ## Windows prompts and the lock screen
 
-When Windows switches to a protected desktop, FlameDesk pauses capture and remote input. Complete any Windows prompt at the host PC. After Windows returns to the interactive desktop, FlameDesk starts a fresh H.264 stream and resumes remote input. Update both PCs to see the pause notice in the viewer.
+FlameDesk keeps the existing connection open when Windows locks or switches to a protected screen. The viewer distinguishes a reported session lock from a protected prompt or an unavailable desktop. Complete Windows sign-in or approve the prompt at the host. A fresh frame from the same session restores the viewer automatically. No separate Remote Desktop client launches, and FlameDesk never asks for Windows credentials.
 
-## Windows sign-in via Remote Desktop (RDP)
-
-For PCs that already allow Microsoft Remote Desktop, choose **Είσοδος RDP** in the home footer, protected-screen card or session actions menu. This explicitly opens the Windows Remote Desktop client in a separate window. Enter the trusted host name or IP and authenticate in Windows; FlameDesk does not collect or relay Windows credentials, change RDP settings, enable ports or bypass the protected desktop. RDP needs a supported Windows host edition (such as Pro), Remote Desktop enabled by its administrator, an authorized Windows account, and a reachable trusted LAN, VPN or configured RD Gateway. Keep NLA enabled and do not expose RDP directly to the internet. This also works independently of the FlameDesk per-user listener after a reboot once Windows networking and RDP are available. RDP may use a different session and lock the physical console; it is not transparent console sharing and does not use a FlameDesk ID or Cloudflare relay.
+The lock hint comes from the current Windows session and is only for display. It cannot grant remote control. Both peers retain the protected desktop checks, and older hosts show the generic notice. Update both PCs for the more specific status.
 
 ## Optional Windows session service (foundation)
 

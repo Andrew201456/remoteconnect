@@ -12,7 +12,7 @@ internal sealed partial class RemoteForm : Form
         BackColor=Color.FromArgb(23,26,39),ForeColor=Theme.Text,Padding=new Padding(14,5,14,5)};
     readonly BufferedLayoutPanel updates=new(){
         Name="UpdateFooter",Dock=DockStyle.Fill,AutoSize=true,Margin=Padding.Empty,Padding=new Padding(18,0,18,12),
-        ColumnCount=4,RowCount=3
+        ColumnCount=3,RowCount=2
     };
     readonly Label updateProgress=new(){
         Name="UpdateProgress",AutoSize=true,Visible=false,Anchor=AnchorStyles.Left|AnchorStyles.Right,
@@ -37,6 +37,7 @@ internal sealed partial class RemoteForm : Form
     readonly ViewerBox screen=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Visible=false};
     const int PresentFrameMessage=0x8047;
     int presentationPosted;
+    nint presentationWindow;
     readonly DesktopWaitView desktopPaused=new(){Name="DesktopWaitView",Dock=DockStyle.Fill,Visible=false};
     int presentedDesktopEpoch=-1,shownDesktopStateEpoch;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
@@ -199,7 +200,14 @@ internal sealed partial class RemoteForm : Form
                 await RegisterAsync(afterUpdate:true);
             }else await ListenAsync();
         };
-        timer.Tick+=(_,_)=>{if(CanControl&&Visible&&WindowState!=FormWindowState.Minimized){UpdateStreamStats();}};
+        timer.Tick+=(_,_)=>{
+            if(!CanControl||!Visible||WindowState==FormWindowState.Minimized)return;
+            // A desktop transition can be the last message before a long pause.
+            // Recover a missed post, including the first frame after unlock.
+            if(latestDesktop is { } slot&&(slot.Desktop.Epoch!=shownDesktopStateEpoch||desktopPaused.Visible))
+                PresentLatestDesktop();
+            UpdateStreamStats();
+        };
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };
         screen.MouseMove += async (_,e)=>{
             if(!TryDesktopInputEpoch(out int epoch))return;
@@ -290,9 +298,15 @@ internal sealed partial class RemoteForm : Form
     {
         base.OnHandleCreated(e);
         WindowChrome.Apply(this);
+        Volatile.Write(ref presentationWindow,Handle);
     }
 
-
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        Volatile.Write(ref presentationWindow,0);
+        Interlocked.Exchange(ref presentationPosted,0);
+        base.OnHandleDestroyed(e);
+    }
 
     async Task SetQualityAsync(int mode)
     {

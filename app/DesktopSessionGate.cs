@@ -1,4 +1,13 @@
-internal sealed record DesktopControlState(int Epoch, bool Available);
+internal enum DesktopPauseReason { Unspecified, Locked, SystemPrompt, Unavailable }
+
+internal sealed record DesktopControlState(int Epoch, bool Available,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    DesktopPauseReason Reason=DesktopPauseReason.Unspecified)
+{
+    internal DesktopControlState DescribePause(DesktopAvailability probe, bool locked) =>
+        Available ? this : this with { Reason = locked ? DesktopPauseReason.Locked :
+            probe == DesktopAvailability.Protected ? DesktopPauseReason.SystemPrompt : DesktopPauseReason.Unavailable };
+}
 
 internal sealed class DesktopSessionGate
 {

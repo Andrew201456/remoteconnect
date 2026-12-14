@@ -84,6 +84,18 @@ Check(desktopGate.Observe(DesktopAvailability.Interactive,1300)==null&&
 var restoredDesktop=desktopGate.Observe(DesktopAvailability.Interactive,1500+DesktopSessionGate.ResumeStableMs);
 Check(restoredDesktop is {Epoch:3,Available:true}&&!desktopGate.AllowsInput(1,true)&&
     desktopGate.AllowsInput(3,true),"desktop resume rejects previously queued input");
+var lockedDesktop=pausedDesktop!.DescribePause(DesktopAvailability.Protected,true);
+var windowsPrompt=pausedDesktop.DescribePause(DesktopAvailability.Protected,false);
+var missingDesktop=pausedDesktop.DescribePause(DesktopAvailability.Unknown,false);
+Check(lockedDesktop is {Available:false,Reason:DesktopPauseReason.Locked}&&
+    windowsPrompt.Reason==DesktopPauseReason.SystemPrompt&&missingDesktop.Reason==DesktopPauseReason.Unavailable&&
+    restoredDesktop!.DescribePause(DesktopAvailability.Protected,true)==restoredDesktop,
+    "pause hints only describe unavailable desktops and never authorize input");
+Check(System.Text.Json.JsonSerializer.Deserialize<DesktopControlState>("{\"Epoch\":1,\"Available\":false}")
+        is {Available:false,Reason:DesktopPauseReason.Unspecified}&&
+    System.Text.Json.JsonSerializer.Deserialize<DesktopControlState>(
+        System.Text.Json.JsonSerializer.Serialize(lockedDesktop))==lockedDesktop,
+    "Windows lock status roundtrips and older hosts can omit the hint");
 var statusPacket=new Packet("desktopState",DesktopStatus:true,DesktopState:restoredDesktop,DesktopEpoch:3);
 Check(System.Text.Json.JsonSerializer.Deserialize<Packet>(System.Text.Json.JsonSerializer.Serialize(statusPacket))==statusPacket&&
     System.Text.Json.JsonSerializer.Deserialize<Packet>("{\"Type\":\"auth\"}") is {DesktopStatus:false,DesktopEpoch:0},
@@ -1415,17 +1427,18 @@ Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rec
     LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
     "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
-var rdpStart=RemoteForm.WindowsRemoteDesktopStartInfo();
-Check(rdpStart.FileName==Path.Combine(Environment.SystemDirectory,"mstsc.exe")&&!rdpStart.UseShellExecute&&
-    rdpStart.ArgumentList.SequenceEqual(new[]{"/public","/prompt"}),
-    "RDP uses the native client with Windows credential prompt, no cached password or peer-supplied command");
 using(var waitView=new DesktopWaitView()){
     Check(waitView.State==DesktopWaitState.Protected&&!waitView.TabStop&&
         waitView.Text.Contains("τοπικά"),"protected desktop UI clearly identifies the local action requirement");
-    var rdpAction=waitView.Controls.OfType<ActionButton>().Single(b=>b.Name=="ProtectedWindowsRdp");
-    Check(rdpAction.Enabled,"protected screen provides a separate Windows RDP action");
-    waitView.SetState(DesktopWaitState.Restoring);
-    Check(!rdpAction.Enabled,"restoring does not offer a protected-screen RDP action");
+    Check(waitView.Controls.Count==0,"protected desktop has no RDP or credential controls");
+    waitView.ShowDesktopState(lockedDesktop);
+    Check(waitView.State==DesktopWaitState.Locked&&waitView.Text.Contains("αυτόματα")&&
+        !waitView.Text.Contains("RDP"),"locked Windows session waits without a second sign-in window");
+    waitView.ShowDesktopState(missingDesktop);
+    Check(waitView.State==DesktopWaitState.Unavailable,"failed desktop probes do not claim Windows is locked");
+    waitView.ShowDesktopState(windowsPrompt);
+    Check(waitView.State==DesktopWaitState.Protected,"system prompts and session locks have distinct notices");
+    waitView.ShowDesktopState(restoredDesktop!);
     Check(waitView.Title=="Επαναφορά εικόνας"&&waitView.Text.Contains("αυτόματα"),
         "desktop restore state does not request credentials");
     waitView.SetState(DesktopWaitState.Reconnecting,"Εγκατάσταση · 90%");
@@ -1453,8 +1466,8 @@ Check(RemoteForm.HomeLayoutScale(650,478)==1&&RemoteForm.HomeLayoutScale(1000,51
     form.ClientSize=new Size(916,478);form.PerformLayout();
     int baseHeight=scaledButton.Height;float baseFont=scaledTitle.Font.Size;
     var fixedActions=Children(form).OfType<ActionButton>().Where(b=>b.Name is
-        "HomeSettings" or "HomeHistory" or "HomeUpdateCheck" or "ExitApplication" or "HomeWindowsRdp").ToArray();
-    Check(fixedActions.Length==5,"all five home utility actions are present");
+        "HomeSettings" or "HomeHistory" or "HomeUpdateCheck" or "ExitApplication").ToArray();
+    Check(fixedActions.Length==4,"all four home utility actions are present");
     var fixedSizes=fixedActions.Select(b=>(b.Size,b.Font.Size,b.Padding)).ToArray();
     form.ClientSize=new Size(1500,840);form.PerformLayout();Application.DoEvents();
     double factor=RemoteForm.HomeLayoutScale((int)(form.ClientSize.Width*96d/Math.Max(96,form.DeviceDpi)),
@@ -1538,7 +1551,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var toolbarMonitors=controls.OfType<MonitorPicker>().Single(c=>c.Name=="SessionMonitors");
     var sessionPeer=controls.OfType<Label>().Single(label=>label.Name=="SessionPeer");
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
-    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός","Είσοδος RDP"}),"system actions are on the top toolbar");
+    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
     Check(sessionToolbar is BufferedLayoutPanel {SessionGlass:true}&&
         remoteUpdate.SessionGlass&&((ActionButton)disconnectButton).SessionDanger,
         "session rail and buttons use the neon glass palette");
@@ -1592,9 +1605,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     Check(updateButton.Visible&&updateButton.Bottom<=updateButton.Parent!.ClientSize.Height
         &&form.PointToClient(updateButton.PointToScreen(new Point(0,updateButton.Height))).Y<=form.ClientSize.Height,
         "update action fits in the compact home window");
-    var homeRdp=controls.OfType<ActionButton>().Single(b=>b.Name=="HomeWindowsRdp");
-    Check(homeRdp.Visible&&homeRdp.Parent!.ClientRectangle.Contains(homeRdp.Bounds)&&
-        !homeRdp.Bounds.IntersectsWith(updateButton.Bounds),"RDP is available before a FlameDesk connection without overlapping the updater");
+    Check(!controls.Any(c=>c.Name=="HomeWindowsRdp"),"the home footer does not launch a separate desktop");
     var progress=controls.OfType<Label>().Single(l=>l.Name=="UpdateProgress");
     var footer=(TableLayoutPanel)progress.Parent!;
     Check(footer.RowCount==2&&!footer.Controls.OfType<Panel>().Any(),
@@ -1803,16 +1814,28 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
         Check(!updateButton.Enabled,"the toolbar does not send an update request to an older peer");
         var slot=new LatestDesktopFrame();
-        slot.SetDesktop(new DesktopControlState(1,true));
         formType.GetField("latestDesktop",ports)!.SetValue(form,slot);
-        formType.GetField("presentedDesktopEpoch",ports)!.SetValue(form,1);
         viewer.PeerKey="test-pinned-key";
         viewer.RemoteUpdates=viewer.DesktopStatus=true;
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
+        var waitSurface=Children(form).OfType<DesktopWaitView>().Single();
+        var present=formType.GetMethod("PresentLatestDesktop",ports)!;
+        slot.SetDesktop(new DesktopControlState(1,false,DesktopPauseReason.Locked));
+        present.Invoke(form,null);
+        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Locked&&!updateButton.Enabled,
+            "a viewer joining an already locked host stays connected with protected actions disabled");
+        slot.SetDesktop(new DesktopControlState(2,true));
+        present.Invoke(form,null);
+        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Restoring&&!updateButton.Enabled,
+            "unlock waits for a new frame before allowing remote actions");
+        slot.Publish(new Bitmap(16,16),42,5);
+        present.Invoke(form,null);
+        Check(!waitSurface.Visible&&updateButton.Enabled&&ReferenceEquals(formType.GetField("session",ports)!.GetValue(form),viewer),
+            "first fresh frame resumes the same viewer without reconnecting or opening another client");
         updateButton.PerformClick();
         Packet request;
         do{request=ReadMonitor();}while(request.Type=="release");
-        Check(request is {Type:"appUpdateRequest",DesktopEpoch:1,UpdateRequestId:>0}&&!updateButton.Enabled,
+        Check(request is {Type:"appUpdateRequest",DesktopEpoch:2,UpdateRequestId:>0}&&!updateButton.Enabled,
             "toolbar sends one authenticated update request against the current desktop");
         var receiveProgress=formType.GetMethod("ReceiveRemoteUpdateAsync",ports)!;
         var unrelated=new RemoteUpdateProgress(request.UpdateRequestId+1,RemoteUpdateStage.Restarting,"1.0.125");

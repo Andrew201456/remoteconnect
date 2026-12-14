@@ -55,7 +55,7 @@ internal sealed partial class RemoteForm
     void RefreshRemoteUpdateButton()
     {
         bool supported=CanControl&&session?.RemoteUpdates==true;
-        remoteUpdateButton.Enabled=supported&&remoteUpdatePending==0;
+        remoteUpdateButton.Enabled=supported&&remoteUpdatePending==0&&TryDesktopInputEpoch(out _);
         string description=CanControl&&!supported?$"Χρειάζεται νεότερο {Program.AppName} στο άλλο PC.":RemoteUpdateDescription;
         if(remoteUpdatePercent is int percent&&remoteUpdatePending!=0){
             remoteUpdateButton.Glyph=ButtonGlyph.None;

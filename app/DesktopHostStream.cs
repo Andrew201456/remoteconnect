@@ -226,9 +226,11 @@ internal static class DesktopHostStream
                     audio.SetEnabled(false);
                     audioWanted=false;
                 }
-                if(s.DesktopStatus)
-                    await s.SendAsync(new Packet("desktopState",DesktopState:desktopState))
+                if(s.DesktopStatus){
+                    var notice=desktopState.Available?desktopState:desktopState.DescribePause(availability,WindowsSessionLock.IsLocked());
+                    await s.SendAsync(new Packet("desktopState",DesktopState:notice))
                         .WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
+                }
                 if(!desktopState.Available&&audioActive){
                     audioActive=false;
                     await audioStatus(false).ConfigureAwait(false);

@@ -85,3 +85,46 @@ internal static class DesktopAvailabilityCheck
     [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool CloseDesktop(nint desktop);
 }
+
+// A read-only hint for the viewer. Only the desktop probe and the input gate
+// decide whether capture and input are allowed, never the session flags.
+internal static class WindowsSessionLock
+{
+    const int WTSSessionInfoEx = 25;
+    const uint CurrentSession = 0xffffffff;
+
+    // WTSINFOEXW.Level followed by the 8-byte aligned Level1 union.
+    // Read only its numeric prefix and never copy the account fields.
+    [StructLayout(LayoutKind.Explicit, Size=20)]
+    internal struct InfoHeader
+    {
+        [FieldOffset(0)] internal uint Level;
+        [FieldOffset(8)] internal uint SessionId;
+        [FieldOffset(12)] internal int SessionState;
+        [FieldOffset(16)] internal int SessionFlags;
+    }
+
+    internal static bool IsLocked()
+    {
+        if (!OperatingSystem.IsWindows() ||
+            !WTSQuerySessionInformationW(0, CurrentSession, WTSSessionInfoEx, out var buffer, out uint size))
+            return false;
+        try
+        {
+            if (buffer == 0 || size < Marshal.SizeOf<InfoHeader>()) return false;
+            var info = Marshal.PtrToStructure<InfoHeader>(buffer);
+            return info is { Level: 1, SessionState: 0, SessionFlags: 0 };
+        }
+        finally
+        {
+            if (buffer != 0) WTSFreeMemory(buffer);
+        }
+    }
+
+    [DllImport("wtsapi32.dll", ExactSpelling=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool WTSQuerySessionInformationW(nint server, uint session, int kind, out nint buffer, out uint size);
+
+    [DllImport("wtsapi32.dll", ExactSpelling=true)]
+    static extern void WTSFreeMemory(nint buffer);
+}

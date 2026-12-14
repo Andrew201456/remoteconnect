@@ -163,23 +163,32 @@ internal sealed partial class RemoteForm
             shownDesktopStateEpoch=desktop.Epoch;
             lastReceivedAt=lastStatsAt=Environment.TickCount64;
             receivedFrames=lastImageBytes=0;
-            status.Text=desktop.Available?"Επαναφορά εικόνας…":"Windows · Προστατευμένη οθόνη";
             if(!desktop.Available||desktop.Epoch>1){
                 presentedDesktopEpoch=-1;
                 latestMove=null;
                 var oldImage=screen.Image;
                 screen.Image=null;oldImage?.Dispose();
                 displayedCursor=-1;screen.Cursor=Cursors.Default;
-                desktopPaused.SetState(desktop.Available?DesktopWaitState.Restoring:DesktopWaitState.Protected);
+                desktopPaused.ShowDesktopState(desktop);
+                status.Text=desktopPaused.Title;
+                SetSessionDot(Color.FromArgb(237,185,104));
+                RefreshRemoteUpdateButton();
                 if(!desktopPaused.Visible){desktopPaused.BringToFront();desktopPaused.Show();}
             }
         }
         if(pending is not { } next){PresentRemoteCursor();return;}
         if((tracksDesktop&&(!desktop.Available||next.DesktopEpoch!=desktop.Epoch||slot.Desktop!=desktop))||
             (session?.MultiMonitor==true&&next.Epoch!=requestedMonitorEpoch)){next.Image.Dispose();return;}
+        bool firstFrame=presentedDesktopEpoch!=next.DesktopEpoch;
         presentedDesktopEpoch=next.DesktopEpoch;
         presentedMonitorEpoch=next.Epoch;
-        if(desktopPaused.Visible){desktopPaused.Hide();screen.Focus();}
+        if(desktopPaused.Visible){
+            desktopPaused.Hide();
+            status.Text="Η σύνδεση συνεχίζεται";
+            SetSessionDot(Theme.Ready);
+            screen.Focus();
+        }
+        if(firstFrame)RefreshRemoteUpdateButton();
         var previous=screen.Image;bool changedSize=previous?.Size!=next.Image.Size;
         screen.FrameReadyAt=next.ReadyAt;
         screen.Image=next.Image;previous?.Dispose();
@@ -250,7 +259,7 @@ internal sealed partial class RemoteForm
         double fps=receivedFrames*1000.0/elapsed;
         receivedFrames=0;lastStatsAt=now;
         if(session?.DesktopStatus==true&&latestDesktop?.Desktop is {Epoch:>0,Available:false}){
-            status.Text="Αναμονή τοπικής ενέργειας στο άλλο PC";
+            status.Text=desktopPaused.Title;
             return;
         }
         bool idle=latestDesktop is { } slot&&now-Interlocked.Read(ref slot.IdleAt)<3500;
@@ -437,7 +446,6 @@ internal sealed partial class RemoteForm
 
         viewport.Controls.Add(screen);
         viewport.Controls.Add(desktopPaused);
-        desktopPaused.RdpRequested+=OpenWindowsRemoteDesktop;
         desktopPaused.BringToFront();
         viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
         fullscreenBarTimer.Tick+=(_,_)=>AnimateFullscreenBar();
