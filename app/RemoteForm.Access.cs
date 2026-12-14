@@ -192,7 +192,7 @@ internal sealed partial class RemoteForm
         _=ListenAsync();
     }
 
-    internal async Task StartServicesAsync(bool afterUpdate,bool atLogon=false,bool localUpdate=false)
+    internal async Task StartServicesAsync(bool afterUpdate,bool atLogon=false)
     {
         if(servicesStarted||closing)return;
         servicesStarted=true;
@@ -202,9 +202,7 @@ internal sealed partial class RemoteForm
         MfVideo.WarmUp();
         if(afterUpdate||atLogon){
             Avc444.WarmUp();
-            // The old updater already restarts a locally requested update in
-            // Show/Paused mode. Finish the service component before listening.
-            if(localUpdate)await CheckUpdatesAsync(serviceOnly:true);
+            // App updates never install or update the optional Windows service.
             if(closing||IsDisposed)return;
             await RegisterAsync(afterUpdate:true);
         }
@@ -280,7 +278,7 @@ internal sealed partial class RemoteForm
         }
     }
 
-    async Task CheckUpdatesAsync(bool serviceOnly=false)
+    async Task CheckUpdatesAsync(bool installService=false)
     {
         if(busy||closing||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;
         using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
@@ -291,27 +289,32 @@ internal sealed partial class RemoteForm
         bool restart=false;
         string? result=null;
         try{
-            SetUpdateProgress("Έλεγχος για νέα έκδοση…");
-            // Fail open on an unavailable release service rather than block normal startup.
+            SetUpdateProgress(installService?"Έλεγχος έκδοσης υπηρεσίας…":"Έλεγχος για νέα έκδοση…");
             using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
             check.CancelAfter(TimeSpan.FromSeconds(10));
-            var (release,service)=await Updater.CheckLocalAsync(check.Token);
-            cancel.Token.ThrowIfCancellationRequested();
-            if(release==null){
-                var installed=WindowsSessionServiceStatus.InstalledVersion();
-                if(service!=null&&WindowsSessionServiceStatus.NeedsUpdate(installed,service.Version)&&!closeAfterCancel){
-                    bool completed=await Updater.InstallServiceAsync(service,SetUpdateProgress,cancel.Token);
-                    result=completed?"Έχεις την τελευταία έκδοση · Η υπηρεσία Windows εγκαταστάθηκε.":"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
-                }else result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
-            }else if(serviceOnly){
-                result="Διαθέσιμη νέα έκδοση. Πάτα Έλεγχος νέων εκδόσεων.";
-            }else if(!closeAfterCancel){
-                // The explicit manual update action authorizes downloading and
-                // installing the newer verified release without another prompt.
+            // Only the explicit service button in Settings may enter the elevated installer path.
+            if(installService){
+                var (app,service)=await Updater.CheckLocalAsync(check.Token);
                 cancel.Token.ThrowIfCancellationRequested();
-                restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token,
-                    paused?UpdateStartup.Paused:UpdateStartup.Show);
-                if(!restart)result="Η ενημέρωση δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
+                if(app!=null){
+                    result="Ενημέρωσε πρώτα το FlameDesk και μετά την υπηρεσία από τις Ρυθμίσεις.";
+                }else if(service==null){
+                    result="Δεν υπάρχει συμβατός installer υπηρεσίας για αυτή την έκδοση.";
+                }else if(WindowsSessionServiceStatus.NeedsUpdate(WindowsSessionServiceStatus.InstalledVersion(),service.Version)&&!closeAfterCancel){
+                    bool completed=await Updater.InstallServiceAsync(service,SetUpdateProgress,cancel.Token);
+                    result=completed?"Η υπηρεσία Windows εγκαταστάθηκε.":"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
+                }else result="Η υπηρεσία Windows είναι ήδη ενημερωμένη.";
+            }else{
+                var release=await Updater.CheckAsync(check.Token);
+                cancel.Token.ThrowIfCancellationRequested();
+                if(release==null)result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
+                else if(!closeAfterCancel){
+                    // The explicit manual update action authorizes the verified app release only.
+                    cancel.Token.ThrowIfCancellationRequested();
+                    restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token,
+                        paused?UpdateStartup.Paused:UpdateStartup.Show);
+                    if(!restart)result="Η ενημέρωση δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
+                }
             }
         }catch(Exception ex){
             StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);
@@ -469,7 +472,7 @@ internal sealed partial class RemoteForm
             serviceSetup.Click+=(_,_)=>{
                 form.Close();
                 // The settings dialog reserves busy until its finally block.
-                BeginInvoke((Action)(async ()=>await CheckUpdatesAsync()));
+                BeginInvoke((Action)(async ()=>await CheckUpdatesAsync(installService:true)));
             };
             SettingsWorkspace.Add(serviceCard,serviceStatus,serviceCheck,serviceSetup);
             SettingsWorkspace.Add(general,serviceCard);
