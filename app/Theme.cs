@@ -86,7 +86,6 @@ internal sealed class Surface : TableLayoutPanel
     internal Color BorderTint;
     internal bool NeonEdge;
     internal double NeonPulse;
-    internal AmbientGlow? AmbientUnderlay;
 
     // Draw the same gradient in nested controls, not a rectangular solid
     // approximation of the parent card's background.
@@ -125,8 +124,8 @@ internal sealed class Surface : TableLayoutPanel
     {
         if(Width<2||Height<2)return;
         var g=e.Graphics;
-        if(AmbientUnderlay?.PaintUnderlay(g,this)!=true&&!PaintParentInterior(g,this))
-            g.Clear(Parent?.BackColor??Theme.Night);
+        if(!PaintParentInterior(g,this)&&!HomeBackgroundLayout.PaintBackdrop(g,this))
+            g.Clear(Parent is {BackColor.A:255} parent?parent.BackColor:Theme.Night);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         using var shape=Theme.Round(new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2)),BackColor==Theme.Field?9:CornerRadius);
@@ -151,16 +150,15 @@ internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home
 
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
-    internal bool SessionGlass;
-    internal AmbientGlow? AmbientUnderlay;
+    internal bool SessionGlass,HomeFooter;
     internal BufferedLayoutPanel(){
         SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
         DoubleBuffered=true;
     }
     protected override void OnPaintBackground(PaintEventArgs e){
-        if(AmbientUnderlay!=null&&Width>4&&Height>4&&!SystemInformation.HighContrast){
+        if(HomeFooter&&Width>4&&Height>4&&!SystemInformation.HighContrast){
             var surface=e.Graphics;
-            if(!AmbientUnderlay.PaintUnderlay(surface,this))surface.Clear(BackColor);
+            if(!HomeBackgroundLayout.PaintBackdrop(surface,this))surface.Clear(BackColor);
             surface.SmoothingMode=SmoothingMode.AntiAlias;
             surface.PixelOffsetMode=PixelOffsetMode.HighQuality;
             using var outline=Theme.Round(new Rectangle(1,1,Width-2,Height-2),LogicalToDeviceUnits(14));
@@ -190,7 +188,6 @@ internal sealed class ActionButton : Button
     internal bool Quiet;
     internal bool VioletAccent;
     internal bool HomePrimary;
-    internal AmbientGlow? AmbientUnderlay;
     internal bool SessionGlass,SessionDanger;
     internal float PressAmount=>pressAmount;
     internal float ClickGlow=>clickGlow;
@@ -355,7 +352,8 @@ internal sealed class ActionButton : Button
             if(parent.BackColor.A==255){background=parent.BackColor;break;}
         }
         if(SettingsNavStyle)background=SettingsNavBackground;
-        if(AmbientUnderlay?.PaintUnderlay(g,this)!=true&&(SettingsNavStyle||!Surface.PaintParentInterior(g,this)))
+        if(SettingsNavStyle||(!Surface.PaintParentInterior(g,this)&&
+            !(Parent is HomeBackgroundLayout&&HomeBackgroundLayout.PaintBackdrop(g,this))))
             g.Clear(background);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;

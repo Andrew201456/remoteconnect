@@ -163,7 +163,6 @@ internal sealed partial class RemoteForm
         systemActionsButton.Enabled=CanControl;
         remoteStop.Enabled=CanControl||IsReconnectingAfterUpdate;
         RefreshRemoteUpdateButton();
-        RefreshHomeMotion();
         resume.Visible=paused&&Configured&&session==null&&!busy;
         RefreshTray();
     }

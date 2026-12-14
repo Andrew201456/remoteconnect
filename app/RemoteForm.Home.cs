@@ -4,63 +4,16 @@ internal sealed partial class RemoteForm
     static readonly Color HomePanel=Color.FromArgb(22,24,37);
     HomeHeroPanel? homeHero;
     Surface? homeDeviceCard,homeConnectCard;
-    readonly AmbientGlow homeAmbient=new(){Name="HomeAmbient"};
-    Control? homeCanvas;
     bool homeResizing;
-    bool ambientMaskQueued;
-    HomeAnimationPump? homeMotion;
-    readonly List<Control> ambientForeground=[];
-
-    void QueueAmbientMask(){
-        if(scalingHome||ambientMaskQueued||homeCanvas==null||homeCanvas.IsDisposed)return;
-        if(!homeCanvas.IsHandleCreated){FitAmbientMask();return;}
-        ambientMaskQueued=true;
-        try{
-            homeCanvas.BeginInvoke((Action)(()=>{
-                ambientMaskQueued=false;
-                FitAmbientMask();
-            }));
-        }catch(InvalidOperationException){ambientMaskQueued=false;}
-    }
-
     void BeginHomeResize(){
-        if(homeResizing||homeRoot==null||!homeRoot.Visible)return;
+        if(homeRoot==null||!homeRoot.Visible)return;
         homeResizing=true;
-        homeMotion?.Stop();homeMotionClock.Stop();
-        homeAmbient.SetResizing(true);
-        // Keep the last complete frame visible. Only the lightweight mask
-        // follows the layout; the expensive scene is not recreated per pixel.
-        homeAmbient.Invalidate();
     }
-
     void EndHomeResize(){
         if(!homeResizing)return;
         homeResizing=false;
-        homeAmbient.SetResizing(false);
         FitHomeScale();
-        FitAmbientMask();
         homeRoot.Invalidate(true);
-        RefreshHomeMotion();
-    }
-    void FitAmbientMask(){
-        if(scalingHome||homeCanvas==null||homeCanvas.IsDisposed||homeAmbient.IsDisposed)return;
-        AmbientGlow.Cutout InCanvas(Control control){
-            var bounds=control.ClientRectangle;
-            for(Control? p=control;p!=null&&p!=homeCanvas;p=p.Parent)bounds.Offset(p.Left,p.Top);
-            return new AmbientGlow.Cutout(bounds,0);
-        }
-        homeAmbient.SetProtectedBounds(ambientForeground.Where(c=>c.Visible).Select(InCanvas));
-    }
-    void ProtectFromAmbient(params Control[] controls){
-        foreach(var control in controls){
-            ambientForeground.Add(control);
-            if(control is Surface surface)surface.AmbientUnderlay=homeAmbient;
-            else if(control is ActionButton button)button.AmbientUnderlay=homeAmbient;
-            else if(control is BufferedLayoutPanel layout)layout.AmbientUnderlay=homeAmbient;
-            control.LocationChanged+=(_,_)=>QueueAmbientMask();
-            control.SizeChanged+=(_,_)=>QueueAmbientMask();
-            control.VisibleChanged+=(_,_)=>QueueAmbientMask();
-        }
     }
     readonly ActionButton historyButton=new(){Name="HomeHistory",Text="Ιστορικό",AutoSize=true,Glyph=ButtonGlyph.History};
     readonly List<string> recentPeers=[];
@@ -132,7 +85,7 @@ internal sealed partial class RemoteForm
         void Capture(Control control){
             // The footer and header utility actions are fixed-size chrome,
             // not part of the responsive content cards.
-            if(ReferenceEquals(control,updates)||ReferenceEquals(control,settings)||ReferenceEquals(control,historyButton)||ReferenceEquals(control,homeAmbient))return;
+            if(ReferenceEquals(control,updates)||ReferenceEquals(control,settings)||ReferenceEquals(control,historyButton))return;
             homeScaleItems.Add(new HomeScaleItem(control,control.Font,control.Padding,control.Margin,
                 control.Size,control.MinimumSize,control.MaximumSize,control is Surface card?card.CornerRadius:0));
             foreach(Control child in control.Controls)Capture(child);
@@ -210,44 +163,7 @@ internal sealed partial class RemoteForm
                 var limit=new Size(Math.Max(24,strip.DisplayRectangle.Width),status.Font.Height*3);
                 if(status.MaximumSize!=limit)status.MaximumSize=limit;
             }
-        }finally{scalingHome=false;FitAmbientMask();}
-    }
-    readonly System.Diagnostics.Stopwatch homeMotionClock=new();
-    internal static bool HomeMotionAllowed(bool visible,bool minimized,bool resizing,bool sessionActive,bool highContrast,bool animationsEnabled)=>
-        visible&&!minimized&&!resizing&&!sessionActive&&!highContrast&&animationsEnabled;
-    void RefreshHomeMotion(){
-        if(closing||IsDisposed||homeHero==null||homeMotion==null)return;
-        bool run=HomeMotionAllowed(Visible&&homeRoot.Visible,WindowState==FormWindowState.Minimized,homeResizing,
-            accepted||IsReconnectingAfterUpdate,SystemInformation.HighContrast,RemotePointer.ClientAnimationsEnabled()!=false);
-        if(run&&!homeMotion.Enabled&&IsHandleCreated){
-            homeAmbient.ResetFrameRate();homeMotionClock.Start();homeMotion.Start();
-        }
-        else if(!run&&homeMotion.Enabled){homeMotion.Stop();homeMotionClock.Stop();}
-    }
-    void AnimateHome(){
-        if(homeResizing||closing||IsDisposed||!homeAmbient.Visible||accepted||IsReconnectingAfterUpdate)return;
-        double phase=homeMotionClock.Elapsed.TotalSeconds*2*Math.PI/9;
-        homeAmbient.SetPhase(phase);
-        // Only the perimeter needs a fresh copy of the background. Native
-        // input fields and text children are not invalidated on every tick.
-        foreach(var foreground in ambientForeground){
-            if(!foreground.Visible||foreground.Width<4||foreground.Height<4)continue;
-            if(foreground is ActionButton){foreground.Invalidate();continue;}
-            int radius=foreground is Surface card?card.CornerRadius:LogicalToDeviceUnits(14);
-            int w=foreground.Width,h=foreground.Height,r=Math.Min(radius+3,Math.Min(w,h)/2);
-            foreground.Invalidate(new Rectangle(0,0,r,r),false);
-            foreground.Invalidate(new Rectangle(w-r,0,r,r),false);
-            foreground.Invalidate(new Rectangle(0,h-r,r,r),false);
-            foreground.Invalidate(new Rectangle(w-r,h-r,r,r),false);
-            foreground.Invalidate(new Rectangle(r,0,w-2*r,3),false);
-            foreground.Invalidate(new Rectangle(r,h-3,w-2*r,3),false);
-            foreground.Invalidate(new Rectangle(0,r,3,h-2*r),false);
-            foreground.Invalidate(new Rectangle(w-3,r,3,h-2*r),false);
-        }
-        join.HomeLight=(1+Math.Sin(phase-.8))/2;join.Invalidate();
-        // Present before the next queued animation callback, rather than
-        // letting WM_PAINT starve behind repeated timer messages.
-        homeAmbient.Update();
+        }finally{scalingHome=false;}
     }
     readonly Label connectingTitle=new(){
         Name="ConnectingTitle",Text="Σύνδεση…",AutoSize=true,Visible=false,
@@ -291,9 +207,7 @@ internal sealed partial class RemoteForm
 
     Control BuildHomeView()
     {
-        var canvas=new HomeCanvasPanel{Dock=DockStyle.Fill,BackColor=HomeBackground,Margin=Padding.Empty};
-        homeCanvas=canvas;
-        var root=new TableLayoutPanel{
+        var root=new HomeBackgroundLayout{
             Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=Padding.Empty,BackColor=HomeBackground
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -302,7 +216,7 @@ internal sealed partial class RemoteForm
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.Controls.Add(CreateHomeHeading(),0,0);
 
-        var content=new TableLayoutPanel{
+        var content=new HomeBackgroundLayout{
             Name="MainContent",Dock=DockStyle.Fill,Padding=HomeInsets,Margin=Padding.Empty,
             ColumnCount=1,RowCount=1,BackColor=HomeBackground
         };
@@ -313,6 +227,7 @@ internal sealed partial class RemoteForm
         root.Controls.Add(content,0,1);
 
         updates.BackColor=Color.FromArgb(21,24,44);
+        updates.HomeFooter=true;
         updates.Margin=new Padding(18,0,18,12);
         updates.Padding=new Padding(12,4,12,6);
         update.BackColor=Color.FromArgb(35,40,67);
@@ -340,19 +255,7 @@ internal sealed partial class RemoteForm
         updates.SetColumnSpan(updateProgress,3);
         update.Click+=async (_,_)=>await CheckUpdatesAsync();
         root.Controls.Add(updates,0,2);
-        ProtectFromAmbient(updates);
-        canvas.Controls.Add(root);
-        canvas.Controls.Add(homeAmbient);
-        homeAmbient.BringToFront();
-        canvas.Layout+=(_,_)=>QueueAmbientMask();
-        canvas.VisibleChanged+=(_,_)=>FitAmbientMask();
-        homeAmbient.SizeChanged+=(_,_)=>QueueAmbientMask();
-        foreach(var parent in new Control[]{root,homeContent!,homeWorkspace!,homeHero!}){
-            parent.LocationChanged+=(_,_)=>QueueAmbientMask();
-            parent.SizeChanged+=(_,_)=>QueueAmbientMask();
-        }
-        FitAmbientMask();
-        return canvas;
+        return root;
     }
 
     TableLayoutPanel CreateHomeHeading()
@@ -395,16 +298,13 @@ internal sealed partial class RemoteForm
         targetId.EnabledChanged+=(_,_)=>historyButton.Enabled=targetId.Enabled;
         heading.Controls.Add(historyButton,3,0);
         heading.Controls.Add(settings,4,0);
-        homeAmbient.SetBrandArtwork(emblem,wordmark,subtitle);
-        // The ambient canvas composites branding; only interactive buttons
-        // need native-window cutouts in this row.
-        ProtectFromAmbient(historyButton,settings);
+
         return heading;
     }
 
     TableLayoutPanel CreateHomeWorkspace()
     {
-        var workspace=new TableLayoutPanel{
+        var workspace=new HomeBackgroundLayout{
             Name="HomeWorkspace",Dock=DockStyle.Fill,ColumnCount=2,RowCount=3,Margin=Padding.Empty,
             BackColor=HomeBackground
         };
@@ -428,7 +328,7 @@ internal sealed partial class RemoteForm
         }
         workspace.Controls.Add(device,0,1);
         workspace.Controls.Add(connection,1,1);
-        ProtectFromAmbient(device,connection);
+
         connection.TabIndex=0;
         device.TabIndex=1;
         return workspace;

@@ -1393,41 +1393,17 @@ Check(LiveSessionMenu.ClampMenuLocation(new Rectangle(1850,1010,300,200),new Rec
     LiveSessionMenu.ClampMenuLocation(new Rectangle(-2000,-50,300,200),new Rectangle(-1920,0,1920,1040))==new Point(-1920,0),
     "stream menus clamp to their own display even with negative monitor coordinates");
 Check(typeof(FlameMark).Assembly.GetManifestResourceInfo("FlameSupport.Icon")!=null,"preview includes the real application icon");
-Check(RemoteForm.HomeMotionAllowed(true,false,false,false,false,true)&&
-    !RemoteForm.HomeMotionAllowed(true,false,false,true,false,true)&&
-    !RemoteForm.HomeMotionAllowed(true,true,false,false,false,true)&&
-    !RemoteForm.HomeMotionAllowed(false,false,false,false,false,true)&&
-    !RemoteForm.HomeMotionAllowed(true,false,true,false,false,true)&&
-    !RemoteForm.HomeMotionAllowed(true,false,false,false,true,true)&&
-    !RemoteForm.HomeMotionAllowed(true,false,false,false,false,false),
-    "home motion is independent of focus but pauses when resizing, hidden, streaming or reduced motion is enabled");
-Check(AmbientGlow.TargetFps==60&&Math.Abs(AmbientGlow.FramePeriodTicks/(double)System.Diagnostics.Stopwatch.Frequency-1d/60)<.00001,
-    "home animation uses a monotonic 60 Hz frame deadline");
 Check(RemoteForm.HomeLayoutScale(650,478)==1&&RemoteForm.HomeLayoutScale(1000,510)==1&&
     RemoteForm.HomeLayoutScale(1500,840)==1.5&&RemoteForm.HomeLayoutScale(3840,2160)==1.8&&
     RemoteForm.HomeLayoutScale(1920,478)==1,"home scales by both axes with bounded enlargement");
 {
     var original=form.ClientSize;
-    var motionAmbient=Children(form).OfType<AmbientGlow>().Single();
     var formMethods=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
-    // WinForms raises ResizeBegin for a move as well as a sizing operation.
-    typeof(Form).GetMethod("OnResizeBegin",formMethods)!.Invoke(form,[EventArgs.Empty]);
-    Check(motionAmbient.Visible&&!(bool)typeof(RemoteForm).GetField("homeResizing",formMethods)!.GetValue(form)!,
-        "title-bar dragging does not stop or hide the ambient animation");
-    typeof(Form).GetMethod("OnResizeEnd",formMethods)!.Invoke(form,[EventArgs.Empty]);
     typeof(RemoteForm).GetMethod("BeginHomeResize",formMethods)!.Invoke(form,null);
-    int allocations=motionAmbient.FrameAllocations,maskRebuilds=motionAmbient.MaskRebuilds;
-    form.ClientSize=new Size(1000,510);form.PerformLayout();
-    form.ClientSize=new Size(1100,570);form.PerformLayout();Application.DoEvents();
-    using(var frozen=new Bitmap(Math.Max(1,motionAmbient.Width),Math.Max(1,motionAmbient.Height)))
-    using(var graphics=Graphics.FromImage(frozen)){
-        Check(motionAmbient.Visible&&motionAmbient.PaintUnderlay(graphics,motionAmbient)&&motionAmbient.FrameAllocations==allocations,
-            "interactive resize retains the visible snapshot without reallocating its frame");
-    }
-    Check(motionAmbient.Region!=null&&motionAmbient.MaskRebuilds-maskRebuilds<=3,
-        "interactive resize coalesces mask updates rather than rebuilding for each control");
+    form.ClientSize=new Size(1100,570);form.PerformLayout();
     typeof(RemoteForm).GetMethod("EndHomeResize",formMethods)!.Invoke(form,null);
-    Check(motionAmbient.Visible,"ambient canvas resumes after interactive resize");
+    Check(Children(form).OfType<HomeBackgroundLayout>().Any(p=>p.Visible&&p.Region==null),
+        "resize uses normal visible layout surfaces without clipping overlays");
     var scaledButton=Children(form).OfType<ActionButton>().Single(b=>b.Text=="Σύνδεση");
     var scaledTitle=Children(form).OfType<Label>().Single(b=>b.Name=="AppWordmark");
     form.ClientSize=new Size(916,478);form.PerformLayout();
@@ -1484,45 +1460,20 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var homeSettings=controls.OfType<ActionButton>().Single(b=>b.Name=="HomeSettings");
     Check(homeSettings.Visible&&homeSettings.LeadingSymbol==MenuSymbol.Settings&&
         homeSettings.Parent?.Name=="HomeHero","settings remain accessible in the hero header");
-    var ambient=controls.OfType<AmbientGlow>().Single();
-    Check(ambient.Bounds==ambient.Parent!.ClientRectangle&&ambient.Controls.Count==0&&!ambient.TabStop,
-        "one continuous noninteractive ambient canvas fills the home window");
-    foreach(var foreground in new Control[]{devicePanel,connectionForm,homeSettings,controls.OfType<ActionButton>().Single(b=>b.Name=="HomeHistory")}){
-        var center=ambient.PointToClient(foreground.PointToScreen(new Point(foreground.Width/2,foreground.Height/2)));
-        Check(ambient.Region!=null&&!ambient.Region.IsVisible(center),"ambient region excludes foreground controls");
-    }
-    foreach(var foreground in new Control[]{devicePanel,connectionForm,homeSettings,controls.OfType<ActionButton>().Single(b=>b.Name=="HomeHistory")}){
-        var corner=ambient.PointToClient(foreground.PointToScreen(new Point(1,1)));
-        Check(!ambient.Region!.IsVisible(corner)&&
-            (foreground is Surface {AmbientUnderlay: not null}||foreground is ActionButton {AmbientUnderlay: not null}),
-            "foreground owns its antialiased corners and composites the shared background instead of binary clipping");
-        using var cornerFrame=new Bitmap(foreground.Width,foreground.Height);
-        using var cornerGraphics=Graphics.FromImage(cornerFrame);
-        Check(ambient.PaintUnderlay(cornerGraphics,foreground),"foreground can paint the full-resolution shared animation frame");
-    }
+    var rootBackground=controls.OfType<HomeBackgroundLayout>().First(p=>p.Parent==form);
+    Check(rootBackground.Region==null&&rootBackground.ClientSize==form.ClientSize,
+        "static background fills the entire home window without a clipping region");
+    Check(controls.OfType<HomeBackgroundLayout>().All(p=>p.Region==null)&&
+        connectionForm.Visible&&devicePanel.Visible&&homeSettings.Visible,
+        "foreground controls are visible on normal layout surfaces");
+    Check(connectionForm.Left-devicePanel.Right>=18,"cards retain their responsive gutter");
     if(!SystemInformation.HighContrast){
-        using var firstFrame=new Bitmap(devicePanel.Width,devicePanel.Height);
-        using var secondFrame=new Bitmap(devicePanel.Width,devicePanel.Height);
-        using(var graphics=Graphics.FromImage(firstFrame)){
-            ambient.SetPhase(0);
-            Check(ambient.PaintUnderlay(graphics,devicePanel),"aurora renders its initial frame");
-        }
-        using(var graphics=Graphics.FromImage(secondFrame)){
-            ambient.SetPhase(Math.PI/2);
-            Check(ambient.PaintUnderlay(graphics,devicePanel),"aurora renders its next frame");
-        }
-        Check(Enumerable.Range(1,4).Any(x=>Enumerable.Range(1,4).Any(y=>
-            firstFrame.GetPixel(firstFrame.Width*x/5,firstFrame.Height*y/5).ToArgb()!=
-            secondFrame.GetPixel(secondFrame.Width*x/5,secondFrame.Height*y/5).ToArgb())),
-            "animated aurora changes the shared background with time");
-        ambient.SetPhase(0);
+        using var backgroundSample=new Bitmap(rootBackground.Width,rootBackground.Height);
+        using var graphics=Graphics.FromImage(backgroundSample);
+        Check(HomeBackgroundLayout.PaintBackdrop(graphics,rootBackground)&&
+            backgroundSample.GetPixel(1,1).ToArgb()!=backgroundSample.GetPixel(backgroundSample.Width-2,backgroundSample.Height-2).ToArgb(),
+            "native static gradient renders over the complete window");
     }
-    var logoText=controls.OfType<Label>().Single(b=>b.Name=="AppWordmark");
-    var brandCenter=ambient.PointToClient(logoText.PointToScreen(new Point(logoText.Width/2,logoText.Height/2)));
-    Check(ambient.Region!.IsVisible(brandCenter),"branding is composited on the continuous background without a dark rectangle");
-    var gap=ambient.PointToClient(devicePanel.PointToScreen(new Point(devicePanel.Width+6,devicePanel.Height/2)));
-    Check(ambient.Region!.IsVisible(gap)&&connectionForm.Left-devicePanel.Right>=18,
-        "cards are separated by a continuous animated background gutter");
     Check(connectionForm is Surface {NeonEdge:true}&&devicePanel is Surface {NeonEdge:true}&&
         controls.OfType<ActionButton>().Single(b=>b.Text=="Σύνδεση") is ActionButton {HomePrimary:true},"home cards and connection action use the neon theme");
     Check(!controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Glyph is (ButtonGlyph.Home or ButtonGlyph.Info)),

@@ -155,23 +155,17 @@ internal sealed partial class RemoteForm : Form
         ClientSizeChanged+=(_,_)=>FitHomeScale();
         homeRoot.SizeChanged+=(_,_)=>FitHomeScale();
         FitHomeScale();
-        homeMotion=new HomeAnimationPump(this,AnimateHome);
-        // ResizeBegin also fires for title-bar moves. Only WM_SIZING
-        // enters the resize-specific path; ordinary dragging keeps animating.
+        // Avoid expensive font/layout scaling during actual interactive sizing.
         ResizeEnd+=(_,_)=>EndHomeResize();
-        Activated+=(_,_)=>RefreshHomeMotion();
-        Shown+=(_,_)=>RefreshHomeMotion();
         DpiChanged+=(_,_)=>FitHomeScale();
-        // Losing focus does not stop home animation.
-        Disposed+=(_,_)=>{homeMotion.Dispose();ReleaseHomeScale();};
+        Disposed+=(_,_)=>ReleaseHomeScale();
         Resize += (_,_) => {
             bool minimized=WindowState==FormWindowState.Minimized;
             presentationSuspended=minimized||!Visible;
             if(minimized!=minimizing){minimizing=minimized;StreamTrace.Write("window "+(minimized?"minimized":"restored"));}
             if(!minimized&&!homeResizing) { ApplyViewerLayout(); PresentLatestDesktop(); screen.Invalidate(); }
-            RefreshHomeMotion();
         };
-        VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();RefreshHomeMotion();};
+        VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();};
         LoadSettings();
         LoadPeerHistory();
         targetId.TextChanged+=(_,_)=>RememberTarget();
