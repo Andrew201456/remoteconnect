@@ -36,7 +36,14 @@ internal sealed class SessionStatusService : ServiceBase
     protected override void OnSessionChange(SessionChangeDescription change)
     {
         uint console = WTSGetActiveConsoleSessionId();
-        if (console == uint.MaxValue || (uint)change.SessionId != console) return;
+        // Disconnect can be delivered after Windows has detached the physical console.
+        // Never carry a lock hint from a different session across that transition.
+        if (console == uint.MaxValue)
+        {
+            Volatile.Write(ref state, new ConsoleState(uint.MaxValue, "unknown"));
+            return;
+        }
+        if ((uint)change.SessionId != console) return;
         string? value = change.Reason switch
         {
             SessionChangeReason.SessionLock => "locked",
@@ -52,9 +59,19 @@ internal sealed class SessionStatusService : ServiceBase
 
     string Snapshot()
     {
-        var current = Volatile.Read(ref state);
+        var before = Volatile.Read(ref state);
         uint console = WTSGetActiveConsoleSessionId();
-        return "v1|" + (console != uint.MaxValue && current.Session == console ? current.State : "unknown") + "\n";
+        if (console == uint.MaxValue) return "v1|unknown\n";
+
+        // A service started after a lock/unlock event has no event history.
+        // Ask Windows for a fresh read-only hint, falling back to session events
+        // when the LocalService account cannot query the console.
+        string? queried = QueryConsoleState(console);
+        var after = Volatile.Read(ref state);
+        if (WTSGetActiveConsoleSessionId() != console) return "v1|unknown\n";
+        string fallback = after.Session == console ? after.State : "unknown";
+        if (!ReferenceEquals(before, after)) return "v1|" + fallback + "\n";
+        return "v1|" + (queried ?? fallback) + "\n";
     }
 
     static NamedPipeServerStream CreateStatusPipe()
@@ -125,6 +142,48 @@ internal sealed class SessionStatusService : ServiceBase
         catch (OperationCanceledException) { }
         finally { cancel.Dispose(); server = null; }
     }
+
+    // WTSINFOEXW level 1 has a union aligned to 8 bytes on Windows x64.
+    // Read only the fixed numeric prefix; never marshal or transmit user names.
+    const int WTSSessionInfoEx = 25;
+    const int WtsActive = 0;
+    const int WtsDisconnected = 4;
+    const int WtsInfoExPrefixBytes = 20;
+    static string? QueryConsoleState(uint session)
+    {
+        if (!Environment.Is64BitProcess) return null;
+        IntPtr buffer = IntPtr.Zero;
+        try
+        {
+            if (!WTSQuerySessionInformationW(IntPtr.Zero, session, WTSSessionInfoEx,
+                out buffer, out uint bytes) || buffer == IntPtr.Zero || bytes < WtsInfoExPrefixBytes)
+                return null;
+            if (Marshal.ReadInt32(buffer, 0) != 1 ||
+                unchecked((uint)Marshal.ReadInt32(buffer, 8)) != session)
+                return null;
+            int connection = Marshal.ReadInt32(buffer, 12);
+            if (connection == WtsDisconnected) return "disconnected";
+            if (connection != WtsActive) return null;
+            return Marshal.ReadInt32(buffer, 16) switch
+            {
+                0 => "locked",
+                1 => "unlocked",
+                _ => null
+            };
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero) WTSFreeMemory(buffer);
+        }
+    }
+
+    [DllImport("wtsapi32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool WTSQuerySessionInformationW(IntPtr server, uint session,
+        int infoClass, out IntPtr buffer, out uint bytesReturned);
+
+    [DllImport("wtsapi32.dll", ExactSpelling = true)]
+    static extern void WTSFreeMemory(IntPtr buffer);
 
     [DllImport("kernel32.dll")]
     static extern uint WTSGetActiveConsoleSessionId();
