@@ -12,15 +12,15 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
     internal SettingsWorkspace(){
         Name="SettingsWorkspace";Dock=DockStyle.Fill;Margin=Padding.Empty;
         BackColor=Color.FromArgb(19,15,39);ColumnCount=2;RowCount=2;
-        ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,204));ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,244));ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         RowStyles.Add(new RowStyle(SizeType.Absolute,68));RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        var header=new HomeBackgroundLayout{Dock=DockStyle.Fill,Margin=Padding.Empty,Padding=new Padding(20,8,20,8),
-            BackColor=Color.FromArgb(29,23,53),ColumnCount=2,RowCount=1};
+        var header=new BufferedLayoutPanel{Dock=DockStyle.Fill,Margin=Padding.Empty,Padding=new Padding(20,8,20,8),
+            BackColor=Color.FromArgb(19,15,39),ColumnCount=2,RowCount=1};
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         header.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(40,40),Anchor=AnchorStyles.Left,Margin=Padding.Empty},0,0);
         var title=Theme.Caption(Program.AppName+"  —  Ρυθμίσεις",19,true);title.Anchor=AnchorStyles.Left;title.Margin=Padding.Empty;
         header.Controls.Add(title,1,0);Controls.Add(header,0,0);SetColumnSpan(header,2);
-        var sidebar=new HomeNavigation{Dock=DockStyle.Fill,Margin=new Padding(10,4,0,10),BackColor=Color.FromArgb(24,18,43)};
+        var sidebar=new HomeNavigation{Dock=DockStyle.Fill,Margin=new Padding(10,4,0,10),BackColor=ActionButton.SettingsNavBackground};
         sidebar.Controls.Add(navigation);Controls.Add(sidebar,0,1);Controls.Add(body,1,1);
         body.SizeChanged+=(_,_)=>FitPage();
     }
@@ -29,7 +29,7 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
             ColumnCount=1,RowCount=0,Margin=Padding.Empty,BackColor=body.BackColor};
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         Add(page,Heading(title,subtitle,symbol,large:true));
-        var button=new ActionButton{Name="SettingsNav_"+key,Text=label,AccessibleName=label,AutoSize=false,Size=new Size(178,44),
+        var button=new ActionButton{Name="SettingsNav_"+key,Text=label,AccessibleName=label,AutoSize=false,Size=new Size(218,44),
             Font=new Font("Segoe UI Semibold",10.5f),LeadingSymbol=symbol,Margin=new Padding(0,0,0,7),
             BackColor=ActionButton.SettingsNavBackground,Quiet=true,SettingsNavStyle=true};
         button.FlatAppearance.MouseOverBackColor=ActionButton.SettingsNavHover;
@@ -66,13 +66,13 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
     }
     static Control Heading(string title,string subtitle,MenuSymbol symbol,bool large){
         var row=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-            ColumnCount=2,RowCount=1,Margin=new Padding(0,0,0,large?18:12)};
+            ColumnCount=2,RowCount=1,BackColor=Color.Transparent,Margin=new Padding(0,0,0,large?18:12)};
         int iconSize=large?52:39;
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,iconSize+12));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         row.Controls.Add(new SettingsEmblem(symbol){Size=new Size(iconSize,iconSize),Margin=Padding.Empty,Anchor=AnchorStyles.Top|AnchorStyles.Left},0,0);
         var text=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-            ColumnCount=1,RowCount=2,Margin=Padding.Empty};
+            ColumnCount=1,RowCount=2,BackColor=Color.Transparent,Margin=Padding.Empty};
         text.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         text.Controls.Add(Theme.Caption(title,large?20:14,true),0,0);
         var desc=Theme.Caption(subtitle,9.5f);desc.Margin=Padding.Empty;
@@ -84,7 +84,8 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
         foreach(var control in controls){
             int row=target.RowCount;
             target.RowCount=row+1;target.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            if(control is CheckBox or Label){control.Anchor=AnchorStyles.Left;control.Dock=DockStyle.None;}
+            if(control is SettingsToggle){control.AutoSize=false;control.Height=32;control.Dock=DockStyle.Top;control.Anchor=AnchorStyles.Left|AnchorStyles.Right;}
+            else if(control is CheckBox or Label){control.Anchor=AnchorStyles.Left;control.Dock=DockStyle.None;}
             else if(control is ActionButton){control.Anchor=AnchorStyles.Left;control.Dock=DockStyle.None;}
             else control.Dock=DockStyle.Top;
             target.Controls.Add(control,0,row);
@@ -133,8 +134,17 @@ internal sealed class SettingsToggle : CheckBox{
     public override Size GetPreferredSize(Size proposedSize){
         if(SystemInformation.HighContrast)return base.GetPreferredSize(proposedSize);
         int track=LogicalToDeviceUnits(42),gap=LogicalToDeviceUnits(10);
-        var text=TextRenderer.MeasureText(Text,Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPadding);
+        var text=TextRenderer.MeasureText(Text,Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);
         return new Size(track+gap+text.Width+LogicalToDeviceUnits(6),Math.Max(LogicalToDeviceUnits(28),text.Height+4));
+    }
+    protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);FitText();}
+    protected override void OnFontChanged(EventArgs e){base.OnFontChanged(e);FitText();}
+    protected override void OnTextChanged(EventArgs e){base.OnTextChanged(e);FitText();}
+    void FitText(){
+        if(Width<60||AutoSize)return;
+        int available=Math.Max(20,Width-LogicalToDeviceUnits(65));
+        int height=Math.Max(LogicalToDeviceUnits(32),TextRenderer.MeasureText(Text,Font,new Size(available,0),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height+8);
+        if(Height!=height)Height=height;
     }
     protected override void OnPaint(PaintEventArgs e){
         if(SystemInformation.HighContrast){base.OnPaint(e);return;}
@@ -143,7 +153,7 @@ internal sealed class SettingsToggle : CheckBox{
         g.SmoothingMode=SmoothingMode.AntiAlias;
         int w=LogicalToDeviceUnits(40),h=LogicalToDeviceUnits(22);
         if(Width<w+2||Height<h)return;
-        var r=new Rectangle(1,(Height-h)/2,w,h);
+        var r=new Rectangle(Width-w-2,(Height-h)/2,w,h);
         using var shape=Theme.Round(r,h/2);
         using Brush fill=Checked&&Enabled?new LinearGradientBrush(r,Color.FromArgb(119,48,222),Color.FromArgb(190,60,206),0f):
             new SolidBrush(Color.FromArgb(56,49,82));
@@ -152,9 +162,9 @@ internal sealed class SettingsToggle : CheckBox{
         int inset=LogicalToDeviceUnits(3),diameter=h-inset*2;
         using var knob=new SolidBrush(Enabled?Color.FromArgb(249,242,255):Theme.Muted);
         g.FillEllipse(knob,Checked?r.Right-inset-diameter:r.Left+inset,r.Top+inset,diameter,diameter);
-        int left=w+LogicalToDeviceUnits(11);
-        TextRenderer.DrawText(g,Text,Font,new Rectangle(left,0,Math.Max(1,Width-left),Height),
-            Enabled?ForeColor:Theme.Muted,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+        int available=Math.Max(1,Width-w-LogicalToDeviceUnits(15));
+        TextRenderer.DrawText(g,Text,Font,new Rectangle(1,0,available,Height),
+            Enabled?ForeColor:Theme.Muted,TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
         if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,ClientRectangle);
     }
     protected override void OnCheckedChanged(EventArgs e){base.OnCheckedChanged(e);Invalidate();}

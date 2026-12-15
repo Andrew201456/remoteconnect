@@ -348,7 +348,7 @@ internal sealed partial class RemoteForm
             var area=Screen.FromControl(this).WorkingArea;
             using var form=new Form{Text=$"{Program.AppName} — Ρυθμίσεις",
                 ClientSize=new Size(Math.Min(1030,Math.Max(580,area.Width-80)),Math.Min(760,Math.Max(420,area.Height-90))),
-                MinimumSize=new Size(580,420),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.Sizable,
+                MinimumSize=new Size(700,480),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.Sizable,
                 MaximizeBox=true,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Theme.Text,Icon=FlameMark.AppIcon};
             form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
             var box=new SettingsWorkspace();
@@ -393,6 +393,7 @@ internal sealed partial class RemoteForm
             field.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             field.Padding=new Padding(12,9,12,8);
             ids.Dock=DockStyle.Fill;
+            ids.HandleCreated+=(_,_)=>WindowChrome.ApplyDarkControl(ids);
             var idField=Theme.Input(ids,"Επιτρεπόμενα ID");idField.Dock=DockStyle.Top;idField.AutoSize=false;idField.Height=110;
             idField.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             idField.Padding=new Padding(12,8,12,8);
@@ -453,7 +454,7 @@ internal sealed partial class RemoteForm
             var restricted=new SettingsToggle{Text="Μόνο συγκεκριμένα ID",AutoSize=true,Checked=!any.Checked};
             restricted.CheckedChanged+=(_,_)=>any.Checked=!restricted.Checked;
             any.CheckedChanged+=(_,_)=>{if(restricted.Checked==any.Checked)restricted.Checked=!any.Checked;};
-            var actions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,WrapContents=true,Margin=Padding.Empty};
+            var actions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,WrapContents=true,Margin=Padding.Empty,BackColor=Color.Transparent};
             save.VioletAccent=true;save.MinimumSize=new Size(132,38);save.Margin=new Padding(0,5,8,0);
             remove.MinimumSize=new Size(0,38);remove.Margin=new Padding(0,5,0,0);
             actions.Controls.Add(save);actions.Controls.Add(remove);

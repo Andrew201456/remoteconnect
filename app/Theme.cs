@@ -51,11 +51,38 @@ internal static class Theme
         menu.Font=new Font("Segoe UI",10);
         menu.Padding=new Padding(8,7,8,7);
         menu.ShowImageMargin=true;
+        menu.ImageScalingSize=new Size(24,24);
+        menu.SizeChanged+=(_,_)=>RoundTray(menu);
+        menu.Opened+=(_,_)=>RoundTray(menu);
         menu.Renderer=new TrayGlassRenderer();
         foreach(ToolStripItem item in menu.Items)
-            if(item is ToolStripMenuItem) item.Padding=new Padding(7,7,12,7);
+            if(item is ToolStripMenuItem action){
+                action.Padding=new Padding(8,8,14,8);
+                action.Image=TrayIcon(action.Text,action.Name=="TrayClipboardFiles");
+            }
+        menu.Disposed+=(_,_)=>{foreach(ToolStripItem item in menu.Items)item.Image?.Dispose();};
     }
 
+    static void RoundTray(ContextMenuStrip menu){
+        if(menu.Width<8||menu.Height<8)return;
+        using var shape=Round(new Rectangle(0,0,menu.Width,menu.Height),12);
+        var previous=menu.Region;menu.Region=new Region(shape);previous?.Dispose();
+    }
+    static Bitmap TrayIcon(string text,bool files){
+        var image=new Bitmap(24,24);
+        using var g=Graphics.FromImage(image);g.SmoothingMode=SmoothingMode.AntiAlias;
+        using var tile=Round(new Rectangle(1,1,22,22),6);
+        using var fill=new LinearGradientBrush(new Rectangle(0,0,24,24),Color.FromArgb(94,57,145),Color.FromArgb(46,34,81),45f);
+        g.FillPath(fill,tile);
+        using var ink=new Pen(Color.FromArgb(235,220,255),1.6f){StartCap=LineCap.Round,EndCap=LineCap.Round};
+        if(files){g.DrawRectangle(ink,6,9,12,9);g.DrawLines(ink,[new Point(6,9),new Point(6,6),new Point(11,6),new Point(13,9)]);}
+        else if(text.StartsWith("Έξοδος")){g.DrawArc(ink,6,6,12,12,-55,290);g.DrawLine(ink,12,4,12,11);}
+        else if(text.StartsWith("Παύση")){g.DrawLine(ink,9,6,9,18);g.DrawLine(ink,15,6,15,18);}
+        else if(text.StartsWith("Ενεργοποίηση")){g.DrawPolygon(ink,[new Point(9,6),new Point(17,12),new Point(9,18)]);}
+        else if(text.StartsWith("Αποσύνδεση")){g.DrawLine(ink,7,7,17,17);g.DrawLine(ink,17,7,7,17);}
+        else {g.DrawRectangle(ink,5,6,14,10);g.DrawLine(ink,9,19,15,19);g.DrawLine(ink,12,16,12,19);}
+        return image;
+    }
     sealed class TrayGlassRenderer : ToolStripProfessionalRenderer{
         internal TrayGlassRenderer():base(new MenuPalette(false)){RoundedEdges=false;}
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){
@@ -69,7 +96,9 @@ internal static class Theme
             var r=e.ToolStrip.ClientRectangle;
             if(r.Width<3||r.Height<3)return;
             using var pen=new Pen(Color.FromArgb(148,85,200));
-            e.Graphics.DrawRectangle(pen,0,0,r.Width-1,r.Height-1);
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using var outline=Round(new Rectangle(1,1,r.Width-3,r.Height-3),12);
+            e.Graphics.DrawPath(pen,outline);
         }
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
             if(!e.Item.Enabled||(!e.Item.Selected&&e.Item is not ToolStripMenuItem{Checked:true}))return;
@@ -82,7 +111,7 @@ internal static class Theme
             e.Graphics.FillPath(b,p);e.Graphics.DrawPath(edge,p);
         }
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
-            e.TextColor=e.Item.Enabled?Text:Muted;
+            e.TextColor=e.Item.Enabled?Text:Color.FromArgb(192,180,215);
             base.OnRenderItemText(e);
         }
         protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e){
@@ -148,9 +177,9 @@ internal sealed class Surface : TableLayoutPanel
         var brush=new LinearGradientBrush(bounds,BackColor,GradientEnd,55f);
         if(GlassStyle){
             Color highlight=Color.FromArgb(
-                Math.Min(255,BackColor.R+27),Math.Min(255,BackColor.G+16),Math.Min(255,BackColor.B+32));
+                Math.Min(255,BackColor.R+20),Math.Min(255,BackColor.G+13),Math.Min(255,BackColor.B+29));
             brush.InterpolationColors=new ColorBlend{
-                Colors=[highlight,BackColor,GradientEnd],Positions=[0f,.20f,1f]};
+                Colors=[highlight,BackColor,GradientEnd],Positions=[0f,.28f,1f]};
         }
         return brush;
     }
@@ -200,21 +229,12 @@ internal sealed class Surface : TableLayoutPanel
         using var border=new Pen(ContainsFocus&&BackColor==Theme.Field?Theme.Accent:
             themed&&!BorderTint.IsEmpty?BorderTint:Theme.Line);
         g.FillPath(fill,shape);
-        if(NeonEdge&&themed&&Width>8&&Height>8){
-            using var glowPath=Theme.Round(new Rectangle(2,2,Width-5,Height-5),Math.Max(5,CornerRadius-2));
-            using var glow=new Pen(Color.FromArgb(32+(int)(NeonPulse*30),139,92,246),3);
-            g.DrawPath(glow,glowPath);
-            using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(167,103,220),Color.FromArgb(91,70,145),35f);
-            using var edge=new Pen(edgeBrush,1.1f);
+        if(GlassStyle&&themed){
+            using var edgeBrush=new LinearGradientBrush(ClientRectangle,
+                Color.FromArgb(158,111,205),Color.FromArgb(65,53,102),65f);
+            using var edge=new Pen(edgeBrush,1.15f);
             g.DrawPath(edge,shape);
         }else g.DrawPath(border,shape);
-        if(GlassStyle&&themed&&Width>12&&Height>12){
-            using var sheenPath=Theme.Round(new Rectangle(3,3,Width-7,Height-7),Math.Max(3,CornerRadius-2));
-            using var sheenBrush=new LinearGradientBrush(ClientRectangle,
-                Color.FromArgb(108,231,207,255),Color.FromArgb(8,231,207,255),90f);
-            using var sheen=new Pen(sheenBrush,1f);
-            g.DrawPath(sheen,sheenPath);
-        }
     }
 }
 

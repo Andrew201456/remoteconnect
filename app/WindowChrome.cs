@@ -18,6 +18,14 @@ internal static class WindowChrome
         Set(form.Handle,CornerPreference,Round);
     }
 
+    // Native dark scrollbar theme where Windows supports it; no change to scrolling behavior.
+    internal static void ApplyDarkControl(Control control){
+        if(!SystemInformation.HighContrast&&OperatingSystem.IsWindowsVersionAtLeast(10,0,17763)&&control.IsHandleCreated)
+            _=SetWindowTheme(control.Handle,"DarkMode_Explorer",null);
+    }
+    [DllImport("uxtheme.dll",CharSet=CharSet.Unicode)]
+    static extern int SetWindowTheme(nint hwnd,string? subAppName,string? subIdList);
+
     static void Set(nint window,int attribute,int value)=>_ = DwmSetWindowAttribute(window,attribute,ref value,sizeof(int));
 
     internal static bool SetTaskbarIdentity(nint window,string? identity)

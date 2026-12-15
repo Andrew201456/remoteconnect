@@ -227,10 +227,10 @@ internal sealed partial class RemoteForm
         content.Controls.Add(CreateHomeWorkspace(),0,0);
         root.Controls.Add(content,0,1);
 
-        updates.BackColor=Color.FromArgb(29,23,53);
+        updates.BackColor=Color.FromArgb(24,21,44);
         updates.HomeFooter=true;
         updates.Margin=new Padding(26,0,26,12);
-        updates.Padding=new Padding(12,4,12,6);
+        updates.Padding=new Padding(12,2,12,4);
         update.BackColor=Color.FromArgb(48,39,76);
         exitButton.BackColor=Color.FromArgb(68,30,50);
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -385,7 +385,7 @@ internal sealed partial class RemoteForm
         join.BackColor=Theme.Accent;
         join.VioletAccent=true;
         join.HomePrimary=true;
-        join.Font=new Font("Segoe UI Semibold",13);
+        join.Font=new Font("Segoe UI Semibold",14);
         join.Dock=DockStyle.None;
         join.Anchor=AnchorStyles.Left|AnchorStyles.Right;
         join.Margin=new Padding(0,4,0,0);

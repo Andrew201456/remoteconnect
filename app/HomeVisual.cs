@@ -76,8 +76,9 @@ internal sealed class HomeNavigation : Panel
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using var panel=Theme.Round(new Rectangle(1,1,Math.Max(1,Width-3),Math.Max(1,Height-3)),14);
-        using var glass=new LinearGradientBrush(ClientRectangle,Color.FromArgb(43,27,69),Color.FromArgb(21,18,40),90f);
+        using var glass=new LinearGradientBrush(ClientRectangle,ActionButton.SettingsNavBackground,ActionButton.SettingsNavBackground,90f);
         g.FillPath(glass,panel);
+        var saved=g.Save();g.SetClip(panel);
         using var ribbon=new GraphicsPath();
         int bottom=ClientSize.Height;
         ribbon.AddBezier(-8,bottom-29,46,bottom-47,19,bottom-89,95,bottom-138);
@@ -85,8 +86,8 @@ internal sealed class HomeNavigation : Panel
         ribbon.AddLine(29,bottom+1,-8,bottom+1);
         ribbon.CloseFigure();
         using var violet=new LinearGradientBrush(ClientRectangle,
-            Color.FromArgb(37,23,70),Color.FromArgb(136,44,194),90f);
-        g.FillPath(violet,ribbon);
+            Color.FromArgb(12,104,46,170),Color.FromArgb(138,156,59,219),90f);
+        g.FillPath(violet,ribbon);g.Restore(saved);
         using var divider=new Pen(Color.FromArgb(99,66,140));
         g.DrawPath(divider,panel);
     }
@@ -259,7 +260,7 @@ internal class HomeBackgroundLayout : TableLayoutPanel
                 contour.AddBezier(end,c,d,start);
                 contour.CloseFigure();
                 using var tint=new LinearGradientBrush(new RectangleF(0,0,w,h),
-                    Color.FromArgb(145,188,47,244),Color.FromArgb(8,98,45,190),35f);
+                    Color.FromArgb(110,188,47,244),Color.FromArgb(0,98,45,190),35f);
                 g.FillPath(tint,contour);
                 using var edge=new GraphicsPath();
                 edge.AddBezier(start,a,b,end);
