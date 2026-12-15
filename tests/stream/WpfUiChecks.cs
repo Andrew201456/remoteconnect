@@ -83,6 +83,13 @@ internal static class WpfUiChecks
         Check(form.HomePresentation!=null,"application mounts WPF by default");
         Check(!NativeChildren(form).OfType<HomeBackgroundLayout>().Any(),"default workspace does not construct the legacy screen");
         var view=form.HomePresentation!;
+        Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Visible,"main window mounts its integrated caption buttons");
+        view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Maximized,"custom maximize command maximizes the form");
+        view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Normal,"custom restore command restores the form");
+        Check(WindowChrome.ResizeHit(1,1,650,478,6)==13&&WindowChrome.ResizeHit(649,477,650,478,6)==17&&WindowChrome.ResizeHit(325,239,650,478,6)==0,"resize corners and interior are classified independently of window position");
+
         form.SetUpdateProgress("Έλεγχος για νέα έκδοση…");
         Check(view.Find<C.Grid>("UpdateOverlay").Visibility==W.Visibility.Visible&&view.Find<C.ProgressBar>("OverlayProgress").IsIndeterminate,"checking brings the update overlay in front");
         form.SetUpdateProgress("Λήψη νέας έκδοσης v1.0.218 · 52%");

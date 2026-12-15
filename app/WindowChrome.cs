@@ -18,6 +18,34 @@ internal static class WindowChrome
         Set(form.Handle,CornerPreference,Round);
     }
 
+    // Keep WS_THICKFRAME / system commands, but let the WPF home draw the
+    // complete client area. Session and high-contrast windows keep native chrome.
+    internal static bool RemoveCaption(Form form,ref Message message){
+        if(message.Msg!=0x0083)return false; // WM_NCCALCSIZE
+        if(IsZoomed(form.Handle)){
+            var area=Screen.FromHandle(form.Handle).WorkingArea;
+            Marshal.StructureToPtr(new ClientRect{Left=area.Left,Top=area.Top,Right=area.Right,Bottom=area.Bottom},message.LParam,false);
+        }
+        message.Result=0;return true;
+    }
+    internal static void RefreshFrame(Form form){
+        if(form.IsHandleCreated)_=SetWindowPos(form.Handle,0,0,0,0,0,0x0037);
+    }
+    internal static void BeginMoveOrResize(Form form,int hit){
+        if(!form.IsHandleCreated)return;
+        _=ReleaseCapture();_=SendMessage(form.Handle,0x00A1,hit,0); // WM_NCLBUTTONDOWN
+    }
+    internal static int ResizeHit(double x,double y,double width,double height,double edge){
+        bool left=x<edge,right=x>=width-edge,top=y<edge,bottom=y>=height-edge;
+        return top?(left?13:right?14:12):bottom?(left?16:right?17:15):left?10:right?11:0;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ClientRect{public int Left,Top,Right,Bottom;}
+    [DllImport("user32.dll")]static extern bool IsZoomed(nint window);
+    [DllImport("user32.dll")]static extern bool ReleaseCapture();
+    [DllImport("user32.dll",EntryPoint="SendMessageW")]static extern nint SendMessage(nint window,int message,nint wParam,nint lParam);
+    [DllImport("user32.dll")]static extern bool SetWindowPos(nint window,nint after,int x,int y,int width,int height,uint flags);
+
     // Native dark scrollbar theme where Windows supports it; no change to scrolling behavior.
     internal static void ApplyDarkControl(Control control){
         if(!SystemInformation.HighContrast&&OperatingSystem.IsWindowsVersionAtLeast(10,0,17763)&&control.IsHandleCreated)

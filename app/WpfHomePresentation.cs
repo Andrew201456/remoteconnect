@@ -28,7 +28,7 @@ internal sealed class WpfHomePresentation : IDisposable
         root.Background=(M.Brush)root.FindResource("HomeBackdrop");
         cards=Find<C.Grid>("Cards");local=Find<C.Border>("LocalCard");remote=Find<C.Border>("RemoteCard");
         foreach(var card in new[]{local,remote})card.SetResourceReference(W.FrameworkElement.StyleProperty,"HomeCard");
-        Find<C.ContentControl>("BrandIcon").Content=AppBrand.CreateLogo(48);
+        Find<C.ContentControl>("BrandIcon").Content=AppBrand.CreateLogo(40);
         Find<C.ContentControl>("FooterLogo").Content=AppBrand.CreateLogo(22);
         Find<C.TextBlock>("DeviceName").Text=Environment.MachineName;
         Find<C.ContentControl>("LocalIcon").Content=WpfDesign.Icon("display",28);
@@ -81,6 +81,52 @@ internal sealed class WpfHomePresentation : IDisposable
         void DisableTabs(F.Control control){control.TabStop=false;foreach(F.Control child in control.Controls)DisableTabs(child);}
         DisableTabs(native);container.Controls.Add(host);host.BringToFront();
         root.SizeChanged+=(_,_)=>ArrangeCards();ArrangeCards();
+
+    }
+    internal void InstallWindowActions(F.Form? window){
+        var controls=Find<C.StackPanel>("WindowActions");
+        // Test harnesses and embedded previews do not own a native main frame.
+        if(window is not RemoteForm){controls.Visibility=W.Visibility.Collapsed;return;}
+        controls.Visibility=W.Visibility.Visible;
+        var minimize=Find<C.Button>("WindowMinimize");var maximize=Find<C.Button>("WindowMaximize");var close=Find<C.Button>("WindowClose");
+        minimize.Content=WpfDesign.Label("","minimize");close.Content=WpfDesign.Label("","close");
+        void SyncWindow(){
+            bool restored=window.WindowState!=F.FormWindowState.Maximized;
+            maximize.Content=WpfDesign.Label("",restored?"maximize":"restore");
+            maximize.ToolTip=restored?"Μεγιστοποίηση":"Επαναφορά";
+            W.Automation.AutomationProperties.SetName(maximize,(string)maximize.ToolTip);
+        }
+        void Toggle(){window.WindowState=window.WindowState==F.FormWindowState.Maximized?F.FormWindowState.Normal:F.FormWindowState.Maximized;}
+        minimize.Click+=(_,_)=>window.WindowState=F.FormWindowState.Minimized;
+        maximize.Click+=(_,_)=>Toggle();close.Click+=(_,_)=>window.Close();
+        EventHandler resize=(_,_)=>SyncWindow();window.Resize+=resize;release.Add(()=>window.Resize-=resize);SyncWindow();
+        var header=Find<C.Border>("HomeHeaderFrame");
+        header.MouseLeftButtonDown+=(_,e)=>{
+            // A button consumes its click before the event reaches the header.
+            if(e.ClickCount==2)Toggle();else WindowChrome.BeginMoveOrResize(window,2);
+            e.Handled=true;
+        };
+        int EdgeHit(W.Input.MouseEventArgs e){
+            if(window.WindowState!=F.FormWindowState.Normal)return 0;
+            var point=e.GetPosition(root);return WindowChrome.ResizeHit(point.X,point.Y,root.ActualWidth,root.ActualHeight,6);
+        }
+        root.PreviewMouseMove+=(_,e)=>{
+            int hit=EdgeHit(e);
+            root.Cursor=hit switch{10 or 11=>W.Input.Cursors.SizeWE,12 or 15=>W.Input.Cursors.SizeNS,13 or 17=>W.Input.Cursors.SizeNWSE,14 or 16=>W.Input.Cursors.SizeNESW,_=>null};
+        };
+        root.PreviewMouseLeftButtonDown+=(_,e)=>{
+            int hit=EdgeHit(e);if(hit==0)return;e.Handled=true;WindowChrome.BeginMoveOrResize(window,hit);
+        };
+    }
+    void ArrangeHeaderActions(){
+        bool compact=root.ActualWidth<900;
+        foreach(var name in new[]{"History","Settings"}){
+            var action=Find<C.Button>(name);action.ToolTip=name=="History"?"Ιστορικό":"Ρυθμίσεις";
+            action.Padding=new W.Thickness(compact?10:14,8,compact?10:14,8);
+            if(action.Content is C.Grid label&&label.Children.Count>1){
+                ((W.UIElement)label.Children[1]).Visibility=compact?W.Visibility.Collapsed:W.Visibility.Visible;
+            }
+        }
     }
     void SyncUpdateOverlay(bool working,string message,int? percent){
         // Codec preparation runs in the background; only an app update takes
@@ -143,14 +189,14 @@ internal sealed class WpfHomePresentation : IDisposable
         cards.ColumnDefinitions[0].Width=new W.GridLength(1,W.GridUnitType.Star);
         cards.ColumnDefinitions[1].Width=stack?new W.GridLength(0):new W.GridLength(1,W.GridUnitType.Star);
         Find<C.StackPanel>("Introduction").Visibility=stack||root.ActualHeight<590?W.Visibility.Collapsed:W.Visibility.Visible;
-        Find<C.Border>("HeaderBadge").Visibility=root.ActualWidth<940?W.Visibility.Collapsed:W.Visibility.Visible;
-        Find<C.Grid>("HomeHeader").Margin=new W.Thickness(stack?20:42,roomy?22:12,stack?20:42,roomy?22:12);
+        Find<C.Border>("HeaderBadge").Visibility=root.ActualWidth<1040?W.Visibility.Collapsed:W.Visibility.Visible;
+        Find<C.Grid>("HomeHeader").Margin=new W.Thickness(stack?16:28,10,12,10);
         Find<C.ScrollViewer>("WorkspaceScroll").Padding=new W.Thickness(stack?20:42,roomy?24:8,stack?20:42,roomy?32:16);
         local.Padding=remote.Padding=new W.Thickness(stack?20:roomy?28:24);
         Find<C.Grid>("RemoteHeading").Margin=new W.Thickness(0,0,0,stack?16:20);
         Find<C.Button>("Connect").Margin=new W.Thickness(0,stack?16:20,0,0);
         Find<C.Button>("Connect").Height=stack?47:54;
-        Find<C.TextBlock>("BrandSubtitle").Visibility=root.ActualWidth<1180?W.Visibility.Collapsed:W.Visibility.Visible;
+        Find<C.TextBlock>("BrandSubtitle").Visibility=root.ActualWidth<1380?W.Visibility.Collapsed:W.Visibility.Visible;
         Find<C.TextBlock>("BrandTitle").FontSize=stack?23:30;
         Find<C.TextBlock>("IntroTitle").FontSize=roomy?36:30;
         Find<C.StackPanel>("Introduction").Margin=new W.Thickness(0,0,0,roomy?24:18);
@@ -160,6 +206,7 @@ internal sealed class WpfHomePresentation : IDisposable
             badge.Width=badge.Height=roomy?58:42;badge.Padding=new W.Thickness(roomy?14:8);
             var glyph=(W.FrameworkElement)Find<C.ContentControl>(name).Content;glyph.Width=glyph.Height=roomy?28:24;
         }
+        ArrangeHeaderActions();
         Find<C.Border>("FooterBrand").Visibility=stack?W.Visibility.Collapsed:W.Visibility.Visible;
         var footerStatus=Find<C.TextBlock>("UpdateStatus");
         C.Grid.SetRow(footerStatus,stack?1:0);C.Grid.SetColumn(footerStatus,stack?0:1);
@@ -196,7 +243,8 @@ internal sealed class WpfHomePresentation : IDisposable
         button.Click+=(_,_)=>source.PerformClick();
         Observe(source,()=>{button.Content=WpfDesign.Label(caption??source.Text,icon);button.IsEnabled=source.Enabled;
             button.Visibility=source.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
-            W.Automation.AutomationProperties.SetName(button,source.AccessibleName??source.Text);});
+            W.Automation.AutomationProperties.SetName(button,source.AccessibleName??source.Text);
+            if(name is "Settings")ArrangeHeaderActions();});
     }
     void Observe(F.Control source,Action sync){
         void Update(object? sender,EventArgs e){if(!disposed)sync();}
@@ -222,12 +270,17 @@ internal sealed class WpfHomePresentation : IDisposable
   <Ellipse Width="1100" Height="750" HorizontalAlignment="Center" VerticalAlignment="Center"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#244F386D"/><GradientStop Offset="1" Color="#004F386D"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
  </Grid>
  <Border Name="HomeHeaderFrame" BorderBrush="#343B3547" BorderThickness="0,0,0,1" Background="#4015151C">
-  <Grid Name="HomeHeader" Margin="30,18,30,16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+  <Grid Name="HomeHeader" Margin="28,10,12,10"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <ContentControl Name="BrandIcon" Margin="0,0,12,0" VerticalAlignment="Center"/>
    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Name="BrandTitle" Text="FlameDesk" FontSize="30" FontWeight="SemiBold"/><TextBlock Name="BrandSubtitle" Text="│   Απομακρυσμένη υποστήριξη" Foreground="#BFB4D1" FontSize="16" Margin="18,0,0,0" VerticalAlignment="Center"/></StackPanel>
    <Border Name="HeaderBadge" MinHeight="40" Grid.Column="2" BorderBrush="#3C64594F" BorderThickness="1" Background="#262E463D" CornerRadius="11" Padding="14,8" Margin="0,0,8,0" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><Ellipse Name="HeaderStatusDot" Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Name="HeaderStatus" FontSize="13" Foreground="#C6DCD2"/></StackPanel></Border>
    <Button Name="History" Grid.Column="3" Margin="0,0,8,0" VerticalAlignment="Center" />
    <Button Name="Settings" Grid.Column="4" VerticalAlignment="Center" Background="{DynamicResource HomeButton}"/>
+   <StackPanel Name="WindowActions" Visibility="Collapsed" Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+    <Button Name="WindowMinimize" Width="34" Height="32" MinHeight="32" Padding="0" Background="Transparent" BorderBrush="Transparent" ToolTip="Ελαχιστοποίηση" AutomationProperties.Name="Ελαχιστοποίηση"/>
+    <Button Name="WindowMaximize" Width="34" Height="32" MinHeight="32" Padding="0" Background="Transparent" BorderBrush="Transparent" Margin="2,0"/>
+    <Button Name="WindowClose" Width="34" Height="32" MinHeight="32" Padding="0" Background="#452028" BorderBrush="#63404A" ToolTip="Κλείσιμο" AutomationProperties.Name="Κλείσιμο"/>
+   </StackPanel>
   </Grid>
  </Border>
  <ScrollViewer Name="WorkspaceScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="30,16,30,24">

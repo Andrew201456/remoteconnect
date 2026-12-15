@@ -530,6 +530,8 @@ internal sealed partial class RemoteForm
     {
         if(homeRoot==null||sessionRoot==null||WindowState==FormWindowState.Minimized)return;
         bool remote=CanControl||IsReconnectingAfterUpdate;
+        bool customFrame=integratedHomeChrome&&!remote&&!fullscreen;
+        if(integratedFrame!=customFrame){integratedFrame=customFrame;WindowChrome.RefreshFrame(this);}
         homeRoot.Visible=!remote;
         sessionRoot.Visible=remote;
         if(!remote)FitHomeScale();

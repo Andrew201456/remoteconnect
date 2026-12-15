@@ -110,6 +110,7 @@ internal sealed partial class RemoteForm : Form
     ToolStripItem? activeNoticeItem,trayStatusItem,clipboardNoticeItem,trayDisconnectItem,trayPauseItem,trayResumeItem;
     ToolStripMenuItem? trayClipboardFiles;
     bool fullscreen;
+    bool integratedHomeChrome,integratedFrame;
     Rectangle windowedBounds;
     FormWindowState windowedState;
     Control? homeRoot,sessionRoot;
@@ -132,8 +133,10 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
+        integratedHomeChrome=integratedFrame=!nativeHome&&!SystemInformation.HighContrast;
         ClientSize=nativeHome||SystemInformation.HighContrast?new Size(1000,510):new Size(1100,680);MinimumSize=SizeFromClientSize(new Size(650,478));
         homeRoot=BuildHomeView(nativeHome);
+        wpfHome?.InstallWindowActions(this);
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
         sessionRoot=BuildSessionView();
         streamMenu.Closed+=(_,_)=>RestoreViewerFocus();
@@ -283,6 +286,7 @@ internal sealed partial class RemoteForm : Form
     // Deliver exactly one presentation per native message instead of allowing the
     // WinForms BeginInvoke queue to continuously drain callbacks ahead of WM_PAINT.
     protected override void WndProc(ref Message m){
+        if(integratedFrame&&WindowChrome.RemoveCaption(this,ref m))return;
         const int WmSizing=0x0214, WmExitSizeMove=0x0232;
         if(m.Msg==WmSizing)BeginHomeResize();
         if(m.Msg==PresentFrameMessage){
