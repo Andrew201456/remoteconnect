@@ -240,9 +240,22 @@ internal class HomeBackgroundLayout : TableLayoutPanel
         using var fill=new LinearGradientBrush(new Rectangle(-x,-y,root.Width,root.Height),
             Color.FromArgb(33,21,65),Color.FromArgb(15,26,52),30f);
         fill.InterpolationColors=new ColorBlend{
-            Colors=[Color.FromArgb(33,21,65),Color.FromArgb(15,18,33),Color.FromArgb(15,26,52)],
+            Colors=[Color.FromArgb(48,22,82),Color.FromArgb(19,15,39),Color.FromArgb(35,21,65)],
             Positions=[0f,.52f,1f]};
         g.FillRectangle(fill,owner.ClientRectangle);
+        // Static, window-aligned light ribbons; no animation or extra timers.
+        var state=g.Save();
+        try{
+            g.TranslateTransform(-x,-y);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            float w=root.Width,h=root.Height;
+            using var wave=new GraphicsPath();
+            wave.AddBezier(-w*.1f,h*.8f,w*.23f,h*.35f,w*.54f,h*1.35f,w*1.12f,h*.39f);
+            using var outer=new Pen(Color.FromArgb(13,157,72,255),Math.Max(5f,h*.055f));
+            using var middle=new Pen(Color.FromArgb(21,190,75,240),Math.Max(3f,h*.021f));
+            using var core=new Pen(Color.FromArgb(38,209,111,255),Math.Max(1f,h*.003f));
+            g.DrawPath(outer,wave);g.DrawPath(middle,wave);g.DrawPath(core,wave);
+        }finally{g.Restore(state);}
         return true;
     }
     protected override void OnPaintBackground(PaintEventArgs e){

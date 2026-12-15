@@ -87,6 +87,20 @@ internal sealed class Surface : TableLayoutPanel
     internal bool NeonEdge;
     internal double NeonPulse;
 
+    // A restrained glass-style tint, shared with child controls for seamless painting.
+    bool GlassStyle=>!GradientEnd.IsEmpty&&(NeonEdge||Name=="SettingsCard");
+    Brush InteriorBrush(Rectangle bounds){
+        if(GradientEnd.IsEmpty||SystemInformation.HighContrast)return new SolidBrush(BackColor);
+        var brush=new LinearGradientBrush(bounds,BackColor,GradientEnd,55f);
+        if(GlassStyle){
+            Color highlight=Color.FromArgb(
+                Math.Min(255,BackColor.R+19),Math.Min(255,BackColor.G+13),Math.Min(255,BackColor.B+25));
+            brush.InterpolationColors=new ColorBlend{
+                Colors=[highlight,BackColor,GradientEnd],Positions=[0f,.31f,1f]};
+        }
+        return brush;
+    }
+
     // Draw the same gradient in nested controls, not a rectangular solid
     // approximation of the parent card's background.
     internal static bool PaintParentInterior(Graphics g,Control owner){
@@ -94,9 +108,7 @@ internal sealed class Surface : TableLayoutPanel
         for(Control? p=owner.Parent;p!=null;p=p.Parent){
             if(p is Surface surface){
                 if(surface.Width<2||surface.Height<2)return false;
-                using Brush brush=surface.GradientEnd.IsEmpty||SystemInformation.HighContrast?
-                    new SolidBrush(surface.BackColor):new LinearGradientBrush(new Rectangle(-x,-y,surface.Width,surface.Height),
-                    surface.BackColor,surface.GradientEnd,55f);
+                using Brush brush=surface.InteriorBrush(new Rectangle(-x,-y,surface.Width,surface.Height));
                 g.FillRectangle(brush,owner.ClientRectangle);
                 return true;
             }
@@ -130,8 +142,7 @@ internal sealed class Surface : TableLayoutPanel
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         using var shape=Theme.Round(new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2)),BackColor==Theme.Field?9:CornerRadius);
         bool themed=!SystemInformation.HighContrast;
-        using Brush fill=GradientEnd.IsEmpty||!themed?new SolidBrush(BackColor):
-            new LinearGradientBrush(ClientRectangle,BackColor,GradientEnd,55f);
+        using Brush fill=InteriorBrush(ClientRectangle);
         using var border=new Pen(ContainsFocus&&BackColor==Theme.Field?Theme.Accent:
             themed&&!BorderTint.IsEmpty?BorderTint:Theme.Line);
         g.FillPath(fill,shape);
@@ -143,6 +154,13 @@ internal sealed class Surface : TableLayoutPanel
             using var edge=new Pen(edgeBrush,1.1f);
             g.DrawPath(edge,shape);
         }else g.DrawPath(border,shape);
+        if(GlassStyle&&themed&&Width>12&&Height>12){
+            using var sheenPath=Theme.Round(new Rectangle(3,3,Width-7,Height-7),Math.Max(3,CornerRadius-2));
+            using var sheenBrush=new LinearGradientBrush(ClientRectangle,
+                Color.FromArgb(85,231,207,255),Color.FromArgb(0,231,207,255),90f);
+            using var sheen=new Pen(sheenBrush,1f);
+            g.DrawPath(sheen,sheenPath);
+        }
     }
 }
 
