@@ -81,7 +81,7 @@ internal sealed partial class RemoteForm
     static Padding ScaleHomePadding(Padding value,double scale)=>new(ScaleHomeValue(value.Left,scale),
         ScaleHomeValue(value.Top,scale),ScaleHomeValue(value.Right,scale),ScaleHomeValue(value.Bottom,scale));
     void CaptureHomeScale(){
-        if(homeRoot==null||homeScaleItems.Count!=0)return;
+        if(wpfHome!=null||homeRoot==null||homeScaleItems.Count!=0)return;
         void Capture(Control control){
             // The footer and header utility actions are fixed-size chrome,
             // not part of the responsive content cards.
@@ -206,7 +206,52 @@ internal sealed partial class RemoteForm
         button.Size=size;
     }
 
-    Control BuildHomeView()
+    WpfHomePresentation? wpfHome;
+    internal WpfHomePresentation? HomePresentation=>wpfHome;
+    Control BuildHomeView(bool nativeHome=false)
+    {
+        if(nativeHome||SystemInformation.HighContrast)return BuildNativeHomeView();
+        // Mount only command/state controls for interoperability. The legacy
+        // WinForms screen is constructed exclusively for high contrast.
+        var native=new Panel{Name="HomeCommandState",Size=new Size(1,1),TabStop=false};
+        ownId.ReadOnly=true;ownId.AccessibleName="Το ID μου";
+        copy.AccessibleName="Αντιγραφή του ID μου";
+        settings.Name="HomeSettings";historyButton.Name="HomeHistory";
+        var state=CreateHomeStatus();
+        updates.Controls.AddRange([update,exitButton,updateProgress]);
+        native.Controls.AddRange([ownId,targetId,remotePassword,copy,join,settings,historyButton,stop,resume,retry,state,updates]);
+        update.Click+=async (_,_)=>await CheckUpdatesAsync();
+        exitButton.Click+=(_,_)=>RequestAppExit();
+        var container=new Panel{Dock=DockStyle.Fill,Name="HomePresentation",Margin=Padding.Empty};
+        container.Controls.Add(native);
+        wpfHome=new WpfHomePresentation(container,native,ownId,targetId,remotePassword,copy,join,settings,historyButton,
+            update,exitButton,stop,resume,retry,status,updateProgress,connectingProgress,ShowWpfPeerHistory);
+        return container;
+    }
+    System.Windows.Controls.ContextMenu? wpfHistoryMenu;
+    void CloseWpfHistory(){if(wpfHistoryMenu is {} menu){wpfHistoryMenu=null;menu.IsOpen=false;}}
+    void ShowWpfPeerHistory(System.Windows.Controls.Button anchor)
+    {
+        if(!targetId.Enabled)return;
+        CloseWpfHistory();
+        var menu=new System.Windows.Controls.ContextMenu{PlacementTarget=anchor,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+        WpfDesign.Install(menu);
+        foreach(string id in recentPeers){
+            var item=new System.Windows.Controls.MenuItem{Header=DeviceDirectory.Format(id),Icon=WpfDesign.Icon("display",17)};
+            item.Click+=(_,_)=>{if(!targetId.Enabled)return;targetId.Text=DeviceDirectory.Format(id);remotePassword.Clear();remotePassword.Focus();};menu.Items.Add(item);
+        }
+        if(recentPeers.Count==0)menu.Items.Add(new System.Windows.Controls.MenuItem{Header="Δεν υπάρχουν πρόσφατες συνδέσεις",IsEnabled=false});
+        else{
+            menu.Items.Add(new System.Windows.Controls.Separator());
+            var clear=new System.Windows.Controls.MenuItem{Header="Εκκαθάριση ιστορικού",Icon=WpfDesign.Icon("exit",17)};
+            clear.Click+=(_,_)=>{recentPeers.Clear();try{Microsoft.Win32.Registry.SetValue(RegistryPath,"RecentRemoteIds",Array.Empty<string>(),Microsoft.Win32.RegistryValueKind.MultiString);}catch{}};
+            menu.Items.Add(clear);
+        }
+        wpfHistoryMenu=menu;menu.Closed+=(_,_)=>{if(ReferenceEquals(wpfHistoryMenu,menu))wpfHistoryMenu=null;};
+        menu.IsOpen=true;
+    }
+
+    Control BuildNativeHomeView()
     {
         var root=new HomeBackgroundLayout{
             Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=Padding.Empty,BackColor=HomeBackground

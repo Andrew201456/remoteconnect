@@ -4,6 +4,7 @@ using Microsoft.Win32;
 
 internal sealed partial class RemoteForm
 {
+    WpfTrayPresentation? wpfTray;
     void InitializeAppTray()
     {
         if(appTray!=null||closing)return;
@@ -36,6 +37,11 @@ internal sealed partial class RemoteForm
         Theme.StyleTray(menu);
         var tray=new NotifyIcon{Icon=FlameMark.AppIcon,Text=Program.AppName,ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>RestoreApp();appTray=tray;appTrayMenu=menu;
+        if(!SystemInformation.HighContrast){
+            tray.ContextMenuStrip=null;
+            wpfTray=new WpfTrayPresentation(this,menu,RefreshTray);
+            tray.MouseUp+=(_,e)=>{if(e.Button==MouseButtons.Right)wpfTray?.Show();};
+        }
         menu.Opening+=(_,_)=>RefreshTray();
         RefreshTray();
     }
@@ -243,6 +249,7 @@ internal sealed partial class RemoteForm
                 percent=Math.Clamp(value,0,100);
         }
         update.SetUpdateIndicator(working,percent);
+        wpfHome?.RefreshUpdateIndicator();
     }
 
     internal void SetUpdateResult(string? text)

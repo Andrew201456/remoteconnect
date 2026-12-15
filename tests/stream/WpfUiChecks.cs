@@ -1,0 +1,149 @@
+using W=System.Windows;
+using C=System.Windows.Controls;
+using M=System.Windows.Media;
+using F=System.Windows.Forms;
+
+internal static class WpfUiChecks
+{
+    static void Check(bool value,string name){if(!value)throw new Exception("WPF: "+name);}
+    static IEnumerable<T> Descendants<T>(W.DependencyObject root) where T:W.DependencyObject{
+        if(root is T match)yield return match;
+        foreach(var child in W.LogicalTreeHelper.GetChildren(root).OfType<W.DependencyObject>())
+            foreach(var value in Descendants<T>(child))yield return value;
+    }
+    internal static void Verify()
+    {
+        if(F.SystemInformation.HighContrast)return; // Native accessibility path has its own existing regression checks.
+        using var owner=new F.Form{ClientSize=new System.Drawing.Size(1000,600)};
+        var native=new F.Panel{Dock=F.DockStyle.Fill};owner.Controls.Add(native);
+        var own=new F.TextBox{Text="123 456 789",ReadOnly=true};
+        var peer=new F.TextBox();var password=new F.TextBox{UseSystemPasswordChar=true};
+        var copy=new F.Button{Text="Αντιγραφή"};var join=new F.Button{Text="Σύνδεση"};
+        var settings=new F.Button{Text="Ρυθμίσεις"};var history=new F.Button{Text="Ιστορικό"};
+        var update=new ActionButton{Text="Έλεγχος νέων εκδόσεων"};var exit=new F.Button{Text="Έξοδος"};
+        var stop=new F.Button{Text="Διακοπή"};var resume=new F.Button{Text="Ενεργοποίηση"};var retry=new F.Button{Text="Επανάληψη"};
+        var status=new F.Label{Text="Online"};var progress=new F.Label{Visible=false};var connecting=new F.Panel{Visible=false};
+        native.Controls.AddRange([own,peer,password,copy,join,settings,history,update,exit,stop,resume,retry,status,progress,connecting]);
+        int clicks=0;join.Click+=(_,_)=>clicks++;
+        using(var view=new WpfHomePresentation(owner,native,own,peer,password,copy,join,settings,history,update,exit,stop,resume,retry,status,progress,connecting,_=>{})){
+            owner.Show();F.Application.DoEvents();
+            Check(view.Find<C.TextBox>("DeviceId").IsReadOnly,"local ID is selectable and read-only");
+            view.Find<C.TextBox>("PeerId").Text="987 654 321";
+            Check(peer.Text=="987 654 321","peer edit reaches existing connection state");
+            peer.Text="111 222 333";Check(view.Find<C.TextBox>("PeerId").Text==peer.Text,"state reaches the visible input");
+            view.Find<C.PasswordBox>("PeerPassword").Password="secure-test-password";
+            Check(password.Text=="secure-test-password","masked password reaches existing authentication handler");
+            password.Clear();Check(view.Find<C.PasswordBox>("PeerPassword").Password.Length==0,"clearing native state clears visible password");
+            view.Find<C.Button>("Connect").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+            Check(clicks==1,"one click executes one existing command");
+            join.Enabled=false;Check(!view.Find<C.Button>("Connect").IsEnabled,"busy state disables connection");join.Enabled=true;
+            status.Text="Έλεγχος WebRTC P2P…";connecting.Visible=true;
+            Check(view.Find<C.TextBlock>("ConnectionStatus").Text==status.Text&&view.Find<C.ProgressBar>("Connecting").Visibility==W.Visibility.Visible,"handshake state and progress stay synchronized");
+            connecting.Visible=false;Check(view.Find<C.ProgressBar>("Connecting").Visibility==W.Visibility.Collapsed,"idle removes connection progress");
+            update.SetUpdateIndicator(true,52);progress.Text="Λήψη νέας έκδοσης · 52%";progress.Visible=true;
+            Check(view.Find<C.TextBlock>("UpdateStatus").Text==progress.Text&&view.Find<C.ProgressBar>("Download").Visibility==W.Visibility.Visible,"update progress remains visible outside scrolling content");
+            progress.Visible=false;
+            foreach(var size in new[]{new System.Drawing.Size(650,478),new System.Drawing.Size(1000,600),new System.Drawing.Size(1500,840)}){
+                owner.ClientSize=size;F.Application.DoEvents();view.View.UpdateLayout();
+                var remote=view.Find<C.Border>("RemoteCard");
+                Check(C.Grid.GetRow(remote)==(WpfHomePresentation.StackCards(view.View.ActualWidth)?1:0),"compact cards stack and wide cards share a row");
+                Check(view.Find<C.Button>("Exit").ActualWidth>0&&view.Find<C.Button>("Settings").ActualWidth>0,"header and footer remain available");
+                Capture(view.View,"home-"+size.Width+"x"+size.Height);
+            }
+        }
+        // Changing the command source after disposal must not call a dead view.
+        peer.Text="222 333 444";join.Enabled=false;
+        owner.Close();
+        VerifyActualHome();
+        VerifySettings();
+        VerifyTray();
+        Console.WriteLine("WPF home, shared templates, settings state and lifecycle checks passed.");
+    }
+    static void VerifyActualHome()
+    {
+        using var form=new RemoteForm(startServices:false);form.Show();F.Application.DoEvents();
+        Check(form.HomePresentation!=null,"application mounts WPF by default");
+        Check(!NativeChildren(form).OfType<HomeBackgroundLayout>().Any(),"default workspace does not construct the legacy screen");
+        var view=form.HomePresentation!;
+        form.SetUpdateProgress("Λήψη νέας έκδοσης v1.0.218 · 52%");
+        Check(view.Find<C.ProgressBar>("Download").Value==52&&!view.Find<C.ProgressBar>("Download").IsIndeterminate,"real updater publishes the current percentage without a frame delay");
+        form.SetUpdateProgress("Έχεις την τελευταία έκδοση.");
+        Check(view.Find<C.ProgressBar>("Download").Visibility==W.Visibility.Collapsed,"completed update result does not animate a download");
+        form.SetUpdateProgress(null);
+        Capture(view.View,"application-home");form.Close();
+    }
+    static IEnumerable<F.Control> NativeChildren(F.Control root){
+        foreach(F.Control child in root.Controls){yield return child;foreach(var nested in NativeChildren(child))yield return nested;}
+    }
+    static void VerifySettings()
+    {
+        using var form=new F.Form{ClientSize=new System.Drawing.Size(920,650)};
+        var workspace=new SettingsWorkspace();form.Controls.Add(workspace);
+        var access=workspace.AddPage("access","Πρόσβαση","Πρόσβαση","Ασφάλεια",MenuSymbol.Shield);
+        var general=workspace.AddPage("general","Γενικά","Γενικά","Προτιμήσεις",MenuSymbol.Settings);
+        var card=SettingsWorkspace.Card("Ασφάλεια","",MenuSymbol.Shield);
+        var secret=new F.TextBox{UseSystemPasswordChar=true,Text="test-password",AccessibleName="Κωδικός"};
+        var reveal=new SettingsToggle{Text="Εμφάνιση κωδικού"};reveal.CheckedChanged+=(_,_)=>secret.UseSystemPasswordChar=!reveal.Checked;
+        int saved=0;var save=new F.Button{Text="Αποθήκευση"};save.Click+=(_,_)=>saved++;
+        SettingsWorkspace.Add(card,secret,reveal,save);SettingsWorkspace.Add(access,card);
+        var startup=new SettingsToggle{Text="Εκκίνηση με Windows"};SettingsWorkspace.Add(general,startup);
+        using var presentation=new WpfSettingsPresentation(workspace,form);presentation.Attach();form.Show();F.Application.DoEvents();
+        var host=form.Controls.OfType<System.Windows.Forms.Integration.ElementHost>().Single();
+        var root=(W.FrameworkElement)host.Child;
+        var password=Descendants<C.PasswordBox>(root).Single();Check(password.Password==secret.Text,"settings password is populated");
+        password.Password="updated-password";Check(secret.Text==password.Password,"settings edits reach storage source");
+        var toggle=Descendants<C.Primitives.ToggleButton>(root).Single();toggle.IsChecked=true;
+        toggle.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        Check(!secret.UseSystemPasswordChar&&password.Visibility==W.Visibility.Collapsed,"show password switches to readable input");
+        var plain=Descendants<C.TextBox>(root).Single();Check(plain.Text==secret.Text&&plain.Visibility==W.Visibility.Visible,"revealed field preserves the edited value");
+        var saveAction=Descendants<C.Button>(root).Single(b=>b.Content is string text&&text=="Αποθήκευση");
+        saveAction.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));Check(saved==1,"settings save runs once");
+        workspace.Enabled=false;Check(!root.IsEnabled,"asynchronous settings operation disables the full workspace");workspace.Enabled=true;
+        var generalNav=Descendants<C.Button>(root).Single(b=>W.Automation.AutomationProperties.GetName(b)=="Γενικά");
+        generalNav.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        Check(Descendants<C.PasswordBox>(root).Count()==0,"changing page removes previous controls");
+        var startupToggle=Descendants<C.Primitives.ToggleButton>(root).Single();startup.Checked=true;
+        Check(startupToggle.IsChecked==true,"native preference changes reach the active WPF page");
+        var accessNav=Descendants<C.Button>(root).Single(b=>W.Automation.AutomationProperties.GetName(b)=="Πρόσβαση");
+        for(int i=0;i<4;i++){
+            accessNav.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+            generalNav.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        }
+        accessNav.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        reveal.Checked=false;
+        Check(Descendants<C.PasswordBox>(root).Single().Visibility==W.Visibility.Visible,"password can be masked again after leaving and returning to the page");
+        generalNav.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        startup.Checked=false;Check(Descendants<C.Primitives.ToggleButton>(root).Single().IsChecked==false,"repeated page changes keep a single live binding");
+        root.UpdateLayout();Capture(root,"settings-general");form.Close();
+    }
+    static void VerifyTray()
+    {
+        using var owner=new F.Form();using var source=new F.ContextMenuStrip();
+        source.Items.Add("Διαθέσιμο για σύνδεση").Enabled=false;
+        int clicks=0;var action=source.Items.Add("Άνοιγμα FlameDesk");action.Click+=(_,_)=>clicks++;
+        var hidden=source.Items.Add("Αποσύνδεση");hidden.Available=false;
+        source.Items.Add(new F.ToolStripSeparator());
+        var files=new F.ToolStripMenuItem("Μεταφορά αρχείων"){Checked=true};source.Items.Add(files);
+        using var tray=new WpfTrayPresentation(owner,source,()=>{});tray.Show();F.Application.DoEvents();
+        var menu=tray.View!;Check(menu.Items.Count==4,"tray retains separators and omits unavailable actions");
+        Check(!((C.MenuItem)menu.Items[0]).IsEnabled&&((C.MenuItem)menu.Items[3]).IsChecked,"tray preserves disabled and checked state");
+        ((C.MenuItem)menu.Items[1]).RaiseEvent(new W.RoutedEventArgs(C.MenuItem.ClickEvent));
+        Check(clicks==1&&!menu.IsOpen,"tray command executes once and dismisses popup");
+        files.Checked=false;tray.Show();F.Application.DoEvents();
+        Check(!((C.MenuItem)tray.View!.Items[3]).IsChecked,"reopening tray refreshes current state");
+        tray.Dispose();Check(tray.View==null,"disposing owner closes shell popup");
+    }
+    static void Capture(W.FrameworkElement view,string name)
+    {
+        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")!="1")return;
+        view.UpdateLayout();
+        var bitmap=new M.Imaging.RenderTargetBitmap(Math.Max(1,(int)Math.Ceiling(view.ActualWidth)),Math.Max(1,(int)Math.Ceiling(view.ActualHeight)),96,96,M.PixelFormats.Pbgra32);
+        bitmap.Render(view);var encoder=new M.Imaging.PngBitmapEncoder();encoder.Frames.Add(M.Imaging.BitmapFrame.Create(bitmap));
+        Directory.CreateDirectory("ui-previews");using var output=File.Create(Path.Combine("ui-previews",name+".png"));encoder.Save(output);
+        // Log a bounded preview as well as an artifact so remote reviews can
+        // inspect real WPF rendering without a signed artifact download.
+        using var buffer=new MemoryStream();encoder.Save(buffer);
+        var encoded=Convert.ToBase64String(buffer.ToArray());
+        for(int i=0;i<encoded.Length;i+=1000)Console.WriteLine("WPF_PREVIEW "+name+" "+encoded.Substring(i,Math.Min(1000,encoded.Length-i)));
+    }
+}

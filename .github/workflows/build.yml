@@ -35,6 +35,13 @@ jobs:
           FLAMESUPPORT_UI_PREVIEW: '1'
           FLAMESUPPORT_TEST_AVC444: '1'
         run: dotnet run --project tests/stream/StreamTests.csproj -c Release
+      - name: Upload WPF visual previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlameDesk-WPF-previews
+          path: ui-previews/*.png
+          if-no-files-found: warn
       - name: Show codec diagnostics on test failure
         if: failure()
         shell: pwsh

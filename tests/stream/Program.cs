@@ -8,6 +8,7 @@ if(args is ["--image-quality"]){
     return;
 }
 ApplicationConfiguration.Initialize();
+WpfUiChecks.Verify();
 static void Check(bool ok,string name){
     if(!ok)throw new Exception(name);
     Console.WriteLine("PASS "+name);
@@ -1220,7 +1221,8 @@ try{
     }
 }finally{dir.Delete(true);}
 
-using var form=new RemoteForm(startServices:false);
+// Preserve native accessibility fallback layout regressions alongside WPF checks.
+using var form=new RemoteForm(startServices:false,nativeHome:true);
 static IEnumerable<Control> Children(Control root){
     foreach(Control c in root.Controls){
         yield return c;

@@ -122,7 +122,7 @@ internal sealed partial class RemoteForm : Form
 
     public RemoteForm():this(startServices:true) { }
 
-    internal RemoteForm(bool startServices,UpdateStartup? updated=null)
+    internal RemoteForm(bool startServices,UpdateStartup? updated=null,bool nativeHome=false)
     {
         directory = new DeviceDirectory(identity);
         paused=updated==UpdateStartup.Paused;
@@ -132,8 +132,8 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        ClientSize=new Size(1000,510);MinimumSize=SizeFromClientSize(new Size(650,478));
-        homeRoot=BuildHomeView();
+        ClientSize=nativeHome||SystemInformation.HighContrast?new Size(1000,510):new Size(1100,680);MinimumSize=SizeFromClientSize(new Size(650,478));
+        homeRoot=BuildHomeView(nativeHome);
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
         sessionRoot=BuildSessionView();
         streamMenu.Closed+=(_,_)=>RestoreViewerFocus();
@@ -181,10 +181,12 @@ internal sealed partial class RemoteForm : Form
             try{
                 Clipboard.SetText(ownId.Text);
                 copy.Glyph=ButtonGlyph.Check;
+                wpfHome?.RefreshCopyIndicator();
                 monitorTips.SetToolTip(copy,"Αντιγράφηκε");
                 await Task.Delay(1200);
                 if(!copy.IsDisposed){
                     copy.Glyph=ButtonGlyph.Copy;
+                    wpfHome?.RefreshCopyIndicator();
                     monitorTips.SetToolTip(copy,"Αντιγραφή του ID");
                 }
             }catch{status.Text="Αδυναμία αντιγραφής.";}
@@ -324,7 +326,7 @@ internal sealed partial class RemoteForm : Form
     protected override void Dispose(bool disposing)
     {
         // WinForms still uses the menu handle after Closed returns on an item click.
-        if(disposing){windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();updateResultTimer.Dispose();fullscreenBarTimer.Dispose();}
+        if(disposing){CloseWpfHistory();wpfHome?.Dispose();wpfTray?.Dispose();windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();updateResultTimer.Dispose();fullscreenBarTimer.Dispose();}
         base.Dispose(disposing);
     }
 }
