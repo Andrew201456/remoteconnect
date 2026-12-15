@@ -117,12 +117,12 @@ internal sealed class WpfSettingsPresentation : IDisposable
             var label=Text(check.Text);label.VerticalAlignment=W.VerticalAlignment.Center;label.Margin=new W.Thickness(0,0,12,0);row.Children.Add(label);
             var toggle=new C.Primitives.ToggleButton{Width=46,Height=26,Cursor=W.Input.Cursors.Hand};
             var template=new C.ControlTemplate(typeof(C.Primitives.ToggleButton));
-            var track=new W.FrameworkElementFactory(typeof(C.Border));track.SetValue(C.Border.CornerRadiusProperty,new W.CornerRadius(13));track.SetValue(C.Border.BackgroundProperty,B("#4C435D"));
+            var track=new W.FrameworkElementFactory(typeof(C.Border),"Track");track.SetValue(C.Border.CornerRadiusProperty,new W.CornerRadius(13));track.SetValue(C.Border.BackgroundProperty,B("#4C435D"));
             var knob=new W.FrameworkElementFactory(typeof(C.Border),"Knob");knob.SetValue(W.FrameworkElement.WidthProperty,18d);knob.SetValue(W.FrameworkElement.HeightProperty,18d);
             knob.SetValue(C.Border.CornerRadiusProperty,new W.CornerRadius(9));knob.SetValue(C.Border.BackgroundProperty,B("#FFFFFF"));knob.SetValue(W.FrameworkElement.MarginProperty,T(4));knob.SetValue(W.FrameworkElement.HorizontalAlignmentProperty,W.HorizontalAlignment.Left);track.AppendChild(knob);
             template.VisualTree=track;
             var on=new W.Trigger{Property=C.Primitives.ToggleButton.IsCheckedProperty,Value=true};
-            on.Setters.Add(new W.Setter(C.Border.BackgroundProperty,B("#A34DE5")));on.Setters.Add(new W.Setter(W.FrameworkElement.HorizontalAlignmentProperty,W.HorizontalAlignment.Right,"Knob"));template.Triggers.Add(on);
+            on.Setters.Add(new W.Setter(C.Border.BackgroundProperty,B("#A34DE5"),"Track"));on.Setters.Add(new W.Setter(W.FrameworkElement.HorizontalAlignmentProperty,W.HorizontalAlignment.Right,"Knob"));template.Triggers.Add(on);
             toggle.Template=template;C.Grid.SetColumn(toggle,1);row.Children.Add(toggle);
             toggle.Click+=(_,_)=>{check.Checked=toggle.IsChecked==true;foreach(var sync in refresh.ToArray())sync();};
             void SyncCheck(){toggle.IsChecked=check.Checked;toggle.IsEnabled=check.Enabled;label.Text=check.Text;}
