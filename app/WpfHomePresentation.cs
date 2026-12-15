@@ -14,6 +14,7 @@ internal sealed class WpfHomePresentation : IDisposable
     readonly C.Grid cards;
     readonly C.Border local,remote;
     bool disposed,pulseActive;
+    W.IInputElement? focusBeforeUpdate;
     Action? updateState,copyState;
     internal void RefreshUpdateIndicator()=>updateState?.Invoke();
     internal void RefreshCopyIndicator()=>copyState?.Invoke();
@@ -70,6 +71,7 @@ internal sealed class WpfHomePresentation : IDisposable
             int? percent=(update as ActionButton)?.UpdatePercent;
             progress.IsIndeterminate=!percent.HasValue;progress.Value=percent??0;
             bool downloading=progress.Visibility==W.Visibility.Visible;
+            SyncUpdateOverlay(downloading,updateProgress.Text,percent);
             Find<C.Button>("Update").Content=WpfDesign.Label(downloading?(percent.HasValue?$"Ενημέρωση · {percent}%":"Ενημέρωση…"):"Έλεγχος νέων εκδόσεων",downloading?"download":"refresh");
         };
         Observe(updateProgress,updateState);
@@ -79,6 +81,46 @@ internal sealed class WpfHomePresentation : IDisposable
         void DisableTabs(F.Control control){control.TabStop=false;foreach(F.Control child in control.Controls)DisableTabs(child);}
         DisableTabs(native);container.Controls.Add(host);host.BringToFront();
         root.SizeChanged+=(_,_)=>ArrangeCards();ArrangeCards();
+    }
+    void SyncUpdateOverlay(bool working,string message,int? percent){
+        // Codec preparation runs in the background; only an app update takes
+        // over the workspace. Completion and failures return to the footer.
+        bool appUpdate=working&&(message.StartsWith("Έλεγχος για νέα έκδοση",StringComparison.Ordinal)||
+            message.StartsWith("Λήψη νέας έκδοσης",StringComparison.Ordinal)||
+            message.StartsWith("Έλεγχος αρχείου",StringComparison.Ordinal)||
+            message.StartsWith("Εγκατάσταση ·",StringComparison.Ordinal));
+        var overlay=Find<C.Grid>("UpdateOverlay");
+        bool wasVisible=overlay.Visibility==W.Visibility.Visible;
+        if(appUpdate&&!wasVisible)focusBeforeUpdate=W.Input.Keyboard.FocusedElement;
+        overlay.Visibility=appUpdate?W.Visibility.Visible:W.Visibility.Collapsed;
+        foreach(var name in new[]{"HomeHeaderFrame","WorkspaceScroll","HomeFooter"})Find<W.FrameworkElement>(name).IsEnabled=!appUpdate;
+        var rotation=(M.RotateTransform)Find<W.FrameworkElement>("UpdateSpinner").RenderTransform;
+        if(appUpdate){
+            bool installing=message.StartsWith("Εγκατάσταση",StringComparison.Ordinal)||message.StartsWith("Έλεγχος αρχείου",StringComparison.Ordinal);
+            int stage=installing?2:message.StartsWith("Λήψη",StringComparison.Ordinal)?1:0;
+            Find<C.TextBlock>("OverlayMessage").Text=message;
+            Find<C.TextBlock>("OverlayPercent").Text=percent.HasValue?$"{percent}%":"Σε εξέλιξη";
+            Find<C.TextBlock>("OverlayNote").Text=installing?"Το FlameDesk θα επανεκκινηθεί για να εφαρμοστεί η ενημέρωση.":"Περίμενε όσο ολοκληρώνεται η διαδικασία.";
+            var bar=Find<C.ProgressBar>("OverlayProgress");bar.IsIndeterminate=!percent.HasValue;bar.Value=percent??0;
+            for(int i=0;i<3;i++){
+                var label=Find<C.TextBlock>("UpdateStep"+i);
+                label.Foreground=WpfDesign.Brush(i<stage?"#79D9B6":i==stage?"#EEE5FF":"#797585");
+                label.FontWeight=i==stage?W.FontWeights.SemiBold:W.FontWeights.Normal;
+            }
+            if(!wasVisible){
+                overlay.Focus();
+                if(W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast){
+                    rotation.BeginAnimation(M.RotateTransform.AngleProperty,new System.Windows.Media.Animation.DoubleAnimation(0,360,TimeSpan.FromSeconds(1.6)){
+                        RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever});
+                    WpfDesign.Reveal(Find<C.Border>("UpdateDialog"));
+                }
+            }
+        }else if(wasVisible){
+            rotation.BeginAnimation(M.RotateTransform.AngleProperty,null);
+            if(focusBeforeUpdate is W.UIElement previous&&previous.IsVisible&&previous.IsEnabled)previous.Focus();
+            else Find<C.Button>("Update").Focus();
+            focusBeforeUpdate=null;
+        }
     }
     void SetOnlinePulse(bool online){
         bool animate=online&&W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast;
@@ -161,15 +203,15 @@ internal sealed class WpfHomePresentation : IDisposable
         source.TextChanged+=Update;source.EnabledChanged+=Update;source.VisibleChanged+=Update;
         release.Add(()=>{source.TextChanged-=Update;source.EnabledChanged-=Update;source.VisibleChanged-=Update;});sync();
     }
-    public void Dispose(){if(disposed)return;SetOnlinePulse(false);disposed=true;foreach(var action in release)action();release.Clear();updateState=copyState=null;if(!host.IsDisposed){host.Child=null;host.Dispose();}}
+    public void Dispose(){if(disposed)return;SetOnlinePulse(false);Find<W.FrameworkElement>("UpdateSpinner").RenderTransform.BeginAnimation(M.RotateTransform.AngleProperty,null);disposed=true;foreach(var action in release)action();release.Clear();updateState=copyState=null;if(!host.IsDisposed){host.Child=null;host.Dispose();}}
     const string HomeResources="""
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
- <LinearGradientBrush x:Key="HomeBackdrop" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#19132F"/><GradientStop Offset=".5" Color="#141027"/><GradientStop Offset="1" Color="#17132E"/></LinearGradientBrush>
- <LinearGradientBrush x:Key="HomeGlass" StartPoint="0,0" EndPoint=".9,1"><GradientStop Color="#D5473068"/><GradientStop Offset="1" Color="#E924223B"/></LinearGradientBrush>
+ <LinearGradientBrush x:Key="HomeBackdrop" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#15151C"/><GradientStop Offset=".5" Color="#101116"/><GradientStop Offset="1" Color="#17151E"/></LinearGradientBrush>
+ <LinearGradientBrush x:Key="HomeGlass" StartPoint="0,0" EndPoint=".9,1"><GradientStop Color="#E0272532"/><GradientStop Offset="1" Color="#F01C1C26"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeAccent" StartPoint="0,0" EndPoint="1,.7"><GradientStop Color="#B83BFA"/><GradientStop Offset=".5" Color="#851CEC"/><GradientStop Offset="1" Color="#C52AC7"/></LinearGradientBrush>
- <LinearGradientBrush x:Key="HomeButton" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#493B5F"/><GradientStop Offset="1" Color="#272239"/></LinearGradientBrush>
- <LinearGradientBrush x:Key="HomeIcon" StartPoint="0,0" EndPoint=".7,1"><GradientStop Color="#B33EF4"/><GradientStop Offset="1" Color="#4D2479"/></LinearGradientBrush>
- <Style x:Key="HomeCard" TargetType="Border"><Setter Property="CornerRadius" Value="20"/><Setter Property="Padding" Value="24"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#88719F"/><Setter Property="Background" Value="{StaticResource HomeGlass}"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#080414" BlurRadius="24" ShadowDepth="8" Opacity=".3"/></Setter.Value></Setter></Style>
+ <LinearGradientBrush x:Key="HomeButton" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#37323F"/><GradientStop Offset="1" Color="#24212C"/></LinearGradientBrush>
+ <LinearGradientBrush x:Key="HomeIcon" StartPoint="0,0" EndPoint=".7,1"><GradientStop Color="#71498F"/><GradientStop Offset="1" Color="#392C49"/></LinearGradientBrush>
+ <Style x:Key="HomeCard" TargetType="Border"><Setter Property="CornerRadius" Value="20"/><Setter Property="Padding" Value="24"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#514A60"/><Setter Property="Background" Value="{StaticResource HomeGlass}"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#080414" BlurRadius="24" ShadowDepth="8" Opacity=".3"/></Setter.Value></Setter></Style>
  <Style x:Key="IconBadge" TargetType="Border"><Setter Property="Width" Value="58"/><Setter Property="Height" Value="58"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="{StaticResource HomeIcon}"/><Setter Property="BorderBrush" Value="#B471E2"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="14"/></Style>
 </ResourceDictionary>
 """;
@@ -177,16 +219,9 @@ internal sealed class WpfHomePresentation : IDisposable
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Name="HomeWorkspace" KeyboardNavigation.TabNavigation="Cycle">
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <Grid Grid.RowSpan="3" ClipToBounds="True" IsHitTestVisible="False">
-  <Ellipse Width="900" Height="650" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-390,-250,0"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#805F1D9E"/><GradientStop Offset="1" Color="#005F3597"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
-  <Ellipse Width="700" Height="650" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-350,0,0,-410"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#704B137F"/><GradientStop Offset="1" Color="#004B396F"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+  <Ellipse Width="1100" Height="750" HorizontalAlignment="Center" VerticalAlignment="Center"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#244F386D"/><GradientStop Offset="1" Color="#004F386D"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
  </Grid>
- <Viewbox Grid.RowSpan="3" Stretch="Fill" IsHitTestVisible="False" ClipToBounds="True" Opacity=".8">
-  <Canvas Width="1500" Height="840">
-   <Path Data="M 470,135 C 770,145 850,10 1130,-30 L 1320,-30 C 970,20 870,115 470,135 Z" Stroke="#B951F4" StrokeThickness="1.5"><Path.Effect><DropShadowEffect Color="#A12DDF" BlurRadius="22" ShadowDepth="0" Opacity=".8"/></Path.Effect><Path.Fill><LinearGradientBrush StartPoint="0,1" EndPoint=".8,0"><GradientStop Color="#001B1031"/><GradientStop Offset=".6" Color="#473E1066"/><GradientStop Offset="1" Color="#B48E20BA"/></LinearGradientBrush></Path.Fill></Path>
-   <Path Data="M -40,755 C 90,660 150,720 400,680 C 215,735 115,712 -40,825 Z" Stroke="#C451FF" StrokeThickness="1.5"><Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#B6A12DE0"/><GradientStop Offset=".45" Color="#533F0F66"/><GradientStop Offset="1" Color="#001B1031"/></LinearGradientBrush></Path.Fill></Path>
-  </Canvas>
- </Viewbox>
- <Border BorderBrush="#303F344D" BorderThickness="0,0,0,1" Background="#32110F1A">
+ <Border Name="HomeHeaderFrame" BorderBrush="#343B3547" BorderThickness="0,0,0,1" Background="#4015151C">
   <Grid Name="HomeHeader" Margin="30,18,30,16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <ContentControl Name="BrandIcon" Margin="0,0,12,0" VerticalAlignment="Center"/>
    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Name="BrandTitle" Text="FlameDesk" FontSize="30" FontWeight="SemiBold"/><TextBlock Name="BrandSubtitle" Text="│   Απομακρυσμένη υποστήριξη" Foreground="#BFB4D1" FontSize="16" Margin="18,0,0,0" VerticalAlignment="Center"/></StackPanel>
@@ -202,7 +237,7 @@ internal sealed class WpfHomePresentation : IDisposable
     <Border Name="LocalCard"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid Margin="0,0,0,24"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="LocalIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Name="LocalTitle" Text="Ο υπολογιστής μου" FontSize="23" FontWeight="SemiBold"/><TextBlock Name="DeviceName" Foreground="#AB9BBE" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/></StackPanel></Grid>
      <StackPanel Grid.Row="1"><TextBlock Text="Το ID σου" FontSize="14" FontWeight="SemiBold" Foreground="#C1AED5" Margin="0,0,0,9"/>
-      <Border CornerRadius="13" BorderBrush="#A264C8" BorderThickness="1" Background="#55291A42"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Name="DeviceId" Height="78" MinHeight="0" FontFamily="Segoe UI Semibold" FontSize="36" Background="Transparent" BorderThickness="0" Padding="16,12" VerticalContentAlignment="Center" AutomationProperties.Name="Το ID μου"/><Button Name="Copy" Grid.Column="1" Width="52" Height="52" MinHeight="0" VerticalAlignment="Center" HorizontalContentAlignment="Center" Margin="0,0,12,0" Padding="0" Background="{DynamicResource HomeIcon}" BorderBrush="#71568B" ToolTip="Αντιγραφή του ID"/></Grid></Border>
+      <Border CornerRadius="13" BorderBrush="#6B527D" BorderThickness="1" Background="#44221D2D"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Name="DeviceId" Height="78" MinHeight="0" FontFamily="Segoe UI Semibold" FontSize="36" Background="Transparent" BorderThickness="0" Padding="16,12" VerticalContentAlignment="Center" AutomationProperties.Name="Το ID μου"/><Button Name="Copy" Grid.Column="1" Width="52" Height="52" MinHeight="0" VerticalAlignment="Center" HorizontalContentAlignment="Center" Margin="0,0,12,0" Padding="0" Background="{DynamicResource HomeIcon}" BorderBrush="#71568B" ToolTip="Αντιγραφή του ID"/></Grid></Border>
       <TextBlock Text="Δώσε αυτό το ID στο άτομο που θα σε υποστηρίξει." Foreground="#C1B8D0" FontSize="14" Margin="0,12,0,0" TextWrapping="Wrap"/>
      </StackPanel>
      <StackPanel Grid.Row="3" Margin="0,24,0,0"><Border CornerRadius="10" Background="#70305245" BorderBrush="#78609C79" BorderThickness="1" Padding="12,10"><StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Ellipse Name="StatusDot" Width="10" Height="10" VerticalAlignment="Top" Margin="0,5,8,0"/><TextBlock Name="ConnectionStatus" Grid.Column="1" FontSize="14" Foreground="#C0C9C4" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Grid><ProgressBar Name="Connecting" Height="3" Margin="0,10,0,0" IsIndeterminate="True" Background="#352C42" Foreground="#BA89F2"/></StackPanel></Border>
@@ -220,7 +255,7 @@ internal sealed class WpfHomePresentation : IDisposable
    </Grid>
   </Grid>
  </ScrollViewer>
- <Border Grid.Row="2" BorderBrush="#68513B80" BorderThickness="0,1,0,0" Background="#70110D24" Padding="24,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+ <Border Name="HomeFooter" Grid.Row="2" BorderBrush="#45423A50" BorderThickness="0,1,0,0" Background="#7013121A" Padding="24,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <Border Name="FooterBrand" BorderBrush="#71627F" BorderThickness="0,0,1,0" Padding="0,0,22,0"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><ContentControl Name="FooterLogo" Margin="0,0,8,0"/><TextBlock Text="FlameDesk" FontSize="15" VerticalAlignment="Center"/></StackPanel></Border>
   <TextBlock Name="UpdateStatus" Grid.Column="1" TextWrapping="Wrap" FontSize="12" Foreground="#D5C6E9" Margin="18,0,12,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
   <Button Name="Update" Grid.Column="2" Height="40" FontSize="12" Padding="14,8"/>
@@ -228,6 +263,24 @@ internal sealed class WpfHomePresentation : IDisposable
   <Button Name="Exit" Height="40" Grid.Column="4" Background="#4E192A" BorderBrush="#94475F" Foreground="#F1A2B6" FontSize="13" Padding="12,8"/>
   <ProgressBar Name="Download" Grid.Row="2" Grid.ColumnSpan="5" Height="3" Foreground="#B688ED" Background="#31263D" Margin="0,7,0,0"/>
  </Grid></Border>
+ <Grid Name="UpdateOverlay" Grid.RowSpan="3" Panel.ZIndex="100" Background="#CF090A0F" Visibility="Collapsed" Focusable="True" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="Ενημέρωση FlameDesk">
+  <Border Name="UpdateDialog" MaxWidth="440" Margin="24" Padding="28" HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="24" BorderThickness="1" BorderBrush="#675576" Background="#F51F1D29">
+   <Border.Effect><DropShadowEffect Color="#000000" BlurRadius="36" ShadowDepth="12" Opacity=".4"/></Border.Effect>
+   <StackPanel>
+    <Grid Width="72" Height="72" HorizontalAlignment="Center">
+     <Ellipse Stroke="#43394F" StrokeThickness="3" Margin="4"/>
+     <Path Name="UpdateSpinner" Data="M 36,4 A 32,32 0 0 1 68,36" Stroke="#BA91ED" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin=".5,.5"><Path.RenderTransform><RotateTransform/></Path.RenderTransform></Path>
+     <TextBlock Text="↓" FontSize="30" Foreground="#D9C1F8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Grid>
+    <TextBlock Text="Ενημέρωση FlameDesk" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,8"/>
+    <TextBlock Name="OverlayMessage" TextAlignment="Center" TextWrapping="Wrap" FontSize="14" Foreground="#C4BDD0" MinHeight="40" AutomationProperties.LiveSetting="Polite"/>
+    <TextBlock Name="OverlayPercent" TextAlignment="Center" FontSize="28" FontWeight="SemiBold" Margin="0,8,0,14"/>
+    <ProgressBar Name="OverlayProgress" Height="5" Background="#37313F" Foreground="#AC80E2" AutomationProperties.Name="Πρόοδος ενημέρωσης"/>
+    <UniformGrid Columns="3" Margin="0,14,0,0"><TextBlock Name="UpdateStep0" Text="Έλεγχος" TextAlignment="Center" FontSize="12"/><TextBlock Name="UpdateStep1" Text="Λήψη" TextAlignment="Center" FontSize="12"/><TextBlock Name="UpdateStep2" Text="Εγκατάσταση" TextAlignment="Center" FontSize="12"/></UniformGrid>
+    <TextBlock Name="OverlayNote" Foreground="#96909F" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,22,0,0"/>
+   </StackPanel>
+  </Border>
+ </Grid>
 </Grid>
 """;
 }

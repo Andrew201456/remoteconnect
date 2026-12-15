@@ -38,7 +38,7 @@ internal sealed class WpfSettingsPresentation : IDisposable
         root.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new W.GridLength(228)});
         root.SizeChanged+=(_,_)=>{root.ColumnDefinitions[0].Width=new W.GridLength(root.ActualWidth<760?196:228);page.Margin=T(root.ActualWidth<760?16:28);};
         root.ColumnDefinitions.Add(new C.ColumnDefinition());
-        var side=new C.Border{Background=B("#701B152B"),BorderBrush=B("#50443860"),BorderThickness=new W.Thickness(0,0,1,0),Padding=new W.Thickness(16,22,16,16),Child=new C.ScrollViewer{Content=nav,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=C.ScrollBarVisibility.Disabled}};
+        var side=new C.Border{Background=B("#80181720"),BorderBrush=B("#50443E50"),BorderThickness=new W.Thickness(0,0,1,0),Padding=new W.Thickness(16,22,16,16),Child=new C.ScrollViewer{Content=nav,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=C.ScrollBarVisibility.Disabled}};
         var brand=new C.StackPanel{Orientation=C.Orientation.Horizontal,Margin=new W.Thickness(0,0,0,3)};
         var logo=AppBrand.CreateLogo(30);logo.Margin=new W.Thickness(0,0,9,0);brand.Children.Add(logo);
         brand.Children.Add(Text(Program.AppName,20,true));nav.Children.Add(brand);
