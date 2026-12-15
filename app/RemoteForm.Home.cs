@@ -1,7 +1,7 @@
 internal sealed partial class RemoteForm
 {
-    static readonly Color HomeBackground=Color.FromArgb(12,15,30);
-    static readonly Color HomePanel=Color.FromArgb(22,24,37);
+    static readonly Color HomeBackground=Color.FromArgb(19,15,39);
+    static readonly Color HomePanel=Color.FromArgb(26,21,48);
     HomeHeroPanel? homeHero;
     Surface? homeDeviceCard,homeConnectCard;
     bool homeResizing;
@@ -227,11 +227,11 @@ internal sealed partial class RemoteForm
         content.Controls.Add(CreateHomeWorkspace(),0,0);
         root.Controls.Add(content,0,1);
 
-        updates.BackColor=Color.FromArgb(21,24,44);
+        updates.BackColor=Color.FromArgb(29,23,53);
         updates.HomeFooter=true;
         updates.Margin=new Padding(18,0,18,12);
         updates.Padding=new Padding(12,4,12,6);
-        update.BackColor=Color.FromArgb(35,40,67);
+        update.BackColor=Color.FromArgb(48,39,76);
         exitButton.BackColor=Color.FromArgb(68,30,50);
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -286,12 +286,12 @@ internal sealed partial class RemoteForm
         settings.Margin=Padding.Empty;
         settings.Name="HomeSettings";
         settings.Quiet=false;
-        settings.BackColor=Color.FromArgb(31,35,59);
+        settings.BackColor=Color.FromArgb(43,34,72);
         settings.LeadingSymbol=MenuSymbol.Settings;
         FixUtilityButton(settings,128,38);
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         historyButton.Anchor=AnchorStyles.Right;
-        historyButton.BackColor=Color.FromArgb(31,35,59);
+        historyButton.BackColor=Color.FromArgb(43,34,72);
         FixUtilityButton(historyButton,106,38);
         historyButton.Margin=new Padding(0,0,8,0);
         Theme.StyleMenu(historyMenu);
@@ -373,8 +373,8 @@ internal sealed partial class RemoteForm
     {
         var connect=new Surface(1){
             Name="ConnectionForm",RowCount=6,Padding=new Padding(17,13,17,13),
-            BackColor=Color.FromArgb(30,26,58),GradientEnd=Color.FromArgb(19,24,45),
-            BorderTint=Color.FromArgb(106,82,170),CornerRadius=22,NeonEdge=true
+            BackColor=Color.FromArgb(51,32,82),GradientEnd=Color.FromArgb(25,21,50),
+            BorderTint=Color.FromArgb(150,90,201),CornerRadius=22,NeonEdge=true
         };
         for(int i=0;i<connect.RowCount;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.Controls.Add(CreateCardHeading("ConnectionHeading","Σύνδεση σε άλλο PC",HomeSymbol.Connect),0,0);
@@ -400,8 +400,8 @@ internal sealed partial class RemoteForm
     {
         var local=new Surface(1){
             Name="DevicePanel",RowCount=6,Padding=new Padding(17,13,17,13),
-            BackColor=Color.FromArgb(29,31,60),GradientEnd=Color.FromArgb(17,23,43),
-            BorderTint=Color.FromArgb(85,101,176),CornerRadius=22,NeonEdge=true
+            BackColor=Color.FromArgb(47,32,76),GradientEnd=Color.FromArgb(24,20,48),
+            BorderTint=Color.FromArgb(135,83,191),CornerRadius=22,NeonEdge=true
         };
         for(int i=0;i<local.RowCount;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         local.Controls.Add(CreateCardHeading("DeviceHeading","Ο υπολογιστής μου",HomeSymbol.Laptop),0,0);
