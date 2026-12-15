@@ -463,7 +463,7 @@ internal sealed partial class RemoteForm
                 brand.ColumnStyles[0].Width=D(34);
                 // Compact mode retains at least two monitor slots; the overflow
                 // remains reachable even with a large multi-monitor host.
-                int slots=width>=D(1600)?4:width>=D(1120)?3:2;
+                int slots=width>=D(1600)?4:width>=D(740)?3:2;
                 toolbarMonitors.SetSlots(slots);
                 sessionBar.ColumnStyles[2].Width=D(36*slots+8);
                 foreach(var button in actions){
