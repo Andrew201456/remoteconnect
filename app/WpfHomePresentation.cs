@@ -81,6 +81,7 @@ internal sealed class WpfHomePresentation : IDisposable
     internal static bool StackCards(double width)=>width<800;
     void ArrangeCards(){
         bool stack=StackCards(root.ActualWidth);
+        bool roomy=!stack&&root.ActualHeight>=720;
         C.Grid.SetColumn(remote,stack?0:1);C.Grid.SetRow(remote,0);C.Grid.SetRow(local,stack?1:0);
         local.Margin=new W.Thickness(0,stack?16:0,stack?0:12,0);
         remote.Margin=new W.Thickness(stack?0:12,0,0,0);
@@ -88,18 +89,20 @@ internal sealed class WpfHomePresentation : IDisposable
         cards.ColumnDefinitions[1].Width=stack?new W.GridLength(0):new W.GridLength(1,W.GridUnitType.Star);
         Find<C.StackPanel>("Introduction").Visibility=stack||root.ActualHeight<590?W.Visibility.Collapsed:W.Visibility.Visible;
         Find<C.Border>("HeaderBadge").Visibility=root.ActualWidth<940?W.Visibility.Collapsed:W.Visibility.Visible;
-        Find<C.Grid>("HomeHeader").Margin=new W.Thickness(stack?20:42,stack?12:22,stack?20:42,stack?12:22);
-        Find<C.ScrollViewer>("WorkspaceScroll").Padding=new W.Thickness(stack?20:42,stack?8:24,stack?20:42,stack?16:32);
-        local.Padding=remote.Padding=new W.Thickness(stack?20:28);
+        Find<C.Grid>("HomeHeader").Margin=new W.Thickness(stack?20:42,roomy?22:12,stack?20:42,roomy?22:12);
+        Find<C.ScrollViewer>("WorkspaceScroll").Padding=new W.Thickness(stack?20:42,roomy?24:8,stack?20:42,roomy?32:16);
+        local.Padding=remote.Padding=new W.Thickness(roomy?28:24);
         Find<C.Grid>("RemoteHeading").Margin=new W.Thickness(0,0,0,stack?16:20);
         Find<C.Button>("Connect").Margin=new W.Thickness(0,stack?16:20,0,0);
         Find<C.Button>("Connect").Height=stack?47:54;
         Find<C.TextBlock>("BrandSubtitle").Visibility=root.ActualWidth<1180?W.Visibility.Collapsed:W.Visibility.Visible;
         Find<C.TextBlock>("BrandTitle").FontSize=stack?23:30;
+        Find<C.TextBlock>("IntroTitle").FontSize=roomy?36:30;
+        Find<C.StackPanel>("Introduction").Margin=new W.Thickness(0,0,0,roomy?24:18);
         foreach(var name in new[]{"LocalTitle","RemoteTitle"})Find<C.TextBlock>(name).FontSize=stack?18:23;
         foreach(var name in new[]{"LocalIcon","RemoteIcon"}){
             var badge=(C.Border)Find<C.ContentControl>(name).Parent;
-            badge.Width=badge.Height=stack?42:58;badge.Padding=new W.Thickness(stack?8:14);
+            badge.Width=badge.Height=roomy?58:42;badge.Padding=new W.Thickness(roomy?14:8);
         }
         Find<C.Border>("FooterBrand").Visibility=stack?W.Visibility.Collapsed:W.Visibility.Visible;
         var footerStatus=Find<C.TextBlock>("UpdateStatus");
@@ -165,8 +168,8 @@ internal sealed class WpfHomePresentation : IDisposable
  </Grid>
  <Viewbox Grid.RowSpan="3" Stretch="Fill" IsHitTestVisible="False" ClipToBounds="True" Opacity=".8">
   <Canvas Width="1500" Height="840">
-   <Path Data="M 470,135 C 770,145 850,10 1130,-30 L 1320,-30 C 970,20 870,115 470,135 Z" Stroke="#9750C9" StrokeThickness="1"><Path.Fill><LinearGradientBrush StartPoint="0,1" EndPoint=".8,0"><GradientStop Color="#001B1031"/><GradientStop Offset=".6" Color="#473E1066"/><GradientStop Offset="1" Color="#B48E20BA"/></LinearGradientBrush></Path.Fill></Path>
-   <Path Data="M -40,755 C 90,660 150,720 400,680 C 215,735 115,712 -40,825 Z" Stroke="#9141BC" StrokeThickness="1"><Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#B6A12DE0"/><GradientStop Offset=".45" Color="#533F0F66"/><GradientStop Offset="1" Color="#001B1031"/></LinearGradientBrush></Path.Fill></Path>
+   <Path Data="M 470,135 C 770,145 850,10 1130,-30 L 1320,-30 C 970,20 870,115 470,135 Z" Stroke="#B951F4" StrokeThickness="1.5"><Path.Effect><DropShadowEffect Color="#A12DDF" BlurRadius="22" ShadowDepth="0" Opacity=".8"/></Path.Effect><Path.Fill><LinearGradientBrush StartPoint="0,1" EndPoint=".8,0"><GradientStop Color="#001B1031"/><GradientStop Offset=".6" Color="#473E1066"/><GradientStop Offset="1" Color="#B48E20BA"/></LinearGradientBrush></Path.Fill></Path>
+   <Path Data="M -40,755 C 90,660 150,720 400,680 C 215,735 115,712 -40,825 Z" Stroke="#C451FF" StrokeThickness="1.5"><Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#B6A12DE0"/><GradientStop Offset=".45" Color="#533F0F66"/><GradientStop Offset="1" Color="#001B1031"/></LinearGradientBrush></Path.Fill></Path>
   </Canvas>
  </Viewbox>
  <Border BorderBrush="#303F344D" BorderThickness="0,0,0,1" Background="#32110F1A">
@@ -180,7 +183,7 @@ internal sealed class WpfHomePresentation : IDisposable
  </Border>
  <ScrollViewer Name="WorkspaceScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="30,16,30,24">
   <Grid MaxWidth="1440" VerticalAlignment="Center"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-   <StackPanel Name="Introduction" Margin="0,0,0,24"><TextBlock Text="Ο ΧΩΡΟΣ ΕΡΓΑΣΙΑΣ ΣΟΥ" FontSize="12" FontWeight="SemiBold" Foreground="#B99DDB" Margin="0,0,0,8"/><TextBlock Text="Η σύνδεσή σου ξεκινά εδώ." FontSize="36" FontWeight="SemiBold"/><TextBlock Text="Μοιράσου το ID σου ή συνδέσου σε έναν άλλο υπολογιστή." Foreground="#C1B8D0" FontSize="16" Margin="0,7,0,0" TextWrapping="Wrap"/></StackPanel>
+   <StackPanel Name="Introduction" Margin="0,0,0,24"><TextBlock Text="Ο ΧΩΡΟΣ ΕΡΓΑΣΙΑΣ ΣΟΥ" FontSize="12" FontWeight="SemiBold" Foreground="#B99DDB" Margin="0,0,0,8"/><TextBlock Name="IntroTitle" Text="Η σύνδεσή σου ξεκινά εδώ." FontSize="36" FontWeight="SemiBold"/><TextBlock Text="Μοιράσου το ID σου ή συνδέσου σε έναν άλλο υπολογιστή." Foreground="#C1B8D0" FontSize="16" Margin="0,7,0,0" TextWrapping="Wrap"/></StackPanel>
    <Grid Name="Cards" Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width=".95*"/><ColumnDefinition Width="1.05*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Border Name="LocalCard"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid Margin="0,0,0,24"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="LocalIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Name="LocalTitle" Text="Ο υπολογιστής μου" FontSize="23" FontWeight="SemiBold"/><TextBlock Name="DeviceName" Foreground="#AB9BBE" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/></StackPanel></Grid>
