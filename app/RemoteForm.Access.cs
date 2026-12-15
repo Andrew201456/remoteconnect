@@ -470,14 +470,27 @@ internal sealed partial class RemoteForm
             serviceStatus.Name="WindowsServiceStatus";
             var serviceCheck=new ActionButton{Text="Έλεγχος υπηρεσίας",AutoSize=true};
             var serviceSetup=new ActionButton{Text="Εγκατάσταση / ενημέρωση υπηρεσίας",AutoSize=true};
+            // The optional service probe may outlive a quickly closed modal dialog.
+            // Do not capture the WinForms synchronization context across the pipe wait.
+            using var serviceLifetime=new CancellationTokenSource();
+            form.FormClosed+=(_,_)=>serviceLifetime.Cancel();
+            var serviceToken=serviceLifetime.Token;
             async Task RefreshServiceStatus(){
                 serviceCheck.Enabled=false;
+                string result;
+                try{result=await WindowsSessionServiceStatus.ReadAsync(serviceToken).ConfigureAwait(false);}
+                catch(OperationCanceledException)when(serviceToken.IsCancellationRequested){return;}
+                if(serviceToken.IsCancellationRequested)return;
                 try{
-                    string result=await WindowsSessionServiceStatus.ReadAsync();
-                    if(!form.IsDisposed)serviceStatus.Text=result;
-                }finally{if(!form.IsDisposed)serviceCheck.Enabled=true;}
+                    if(form.IsHandleCreated&&!form.IsDisposed)
+                        form.BeginInvoke((Action)(()=>{
+                            if(serviceToken.IsCancellationRequested||form.IsDisposed)return;
+                            serviceStatus.Text=result;
+                            serviceCheck.Enabled=true;
+                        }));
+                }catch(InvalidOperationException)when(serviceToken.IsCancellationRequested||form.IsDisposed||!form.IsHandleCreated){}
             }
-            serviceCheck.Click+=async (_,_)=>await RefreshServiceStatus();
+            serviceCheck.Click+=(_,_)=>_ = RefreshServiceStatus();
             serviceSetup.Click+=(_,_)=>{
                 form.Close();
                 // The settings dialog reserves busy until its finally block.
@@ -485,7 +498,7 @@ internal sealed partial class RemoteForm
             };
             SettingsWorkspace.Add(serviceCard,serviceStatus,serviceCheck,serviceSetup);
             SettingsWorkspace.Add(general,serviceCard);
-            form.Shown+=async (_,_)=>await RefreshServiceStatus();
+            form.Shown+=(_,_)=>_ = RefreshServiceStatus();
             var codecCard=SettingsWorkspace.Card("Κωδικοποιητής H.264","Προαιρετικό πρόσθετο για τη ροή εικόνας.",MenuSymbol.Display);
             SettingsWorkspace.Add(codecCard,codec);SettingsWorkspace.Add(display,codecCard);
             var relayCard=SettingsWorkspace.Card("Δίκτυο","Χρησιμοποίησε relay μόνο αν έχεις πρόβλημα με την απευθείας σύνδεση.",MenuSymbol.Balance);

@@ -18,9 +18,10 @@ internal static class WindowsSessionServiceStatus
             return new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart);
         }catch{return null;}
     }
-    internal static async Task<string> ReadAsync()
+    internal static async Task<string> ReadAsync(CancellationToken cancellationToken=default)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(900));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(900));
         try
         {
             using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.In,
