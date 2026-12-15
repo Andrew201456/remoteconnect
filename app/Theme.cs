@@ -216,8 +216,8 @@ internal sealed class ActionButton : Button
     internal bool StatusPill;
     internal bool GraphiteStyle;
     internal bool SettingsNavStyle;
-    internal static readonly Color SettingsNavBackground=Color.FromArgb(16,18,34),
-        SettingsNavHover=Color.FromArgb(30,34,51),SettingsNavBorder=Color.FromArgb(52,58,82);
+    internal static readonly Color SettingsNavBackground=Color.FromArgb(24,18,43),
+        SettingsNavHover=Color.FromArgb(48,31,76),SettingsNavBorder=Color.FromArgb(108,70,153);
     ButtonGlyph glyph;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal ButtonGlyph Glyph
@@ -395,12 +395,12 @@ internal sealed class ActionButton : Button
                     SessionDanger?Color.FromArgb(48,21,43):selected?Color.FromArgb(48,39,126):Color.FromArgb(20,25,46),35f)
                 : HomePrimary&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
-                    Blend(Color.FromArgb(175,56,236),Color.FromArgb(204,91,255),hover),
-                    Blend(Color.FromArgb(71,53,218),Color.FromArgb(97,80,245),hover),0f)
+                    Blend(Color.FromArgb(126,47,218),Color.FromArgb(159,72,235),hover),
+                    Blend(Color.FromArgb(190,54,190),Color.FromArgb(213,79,213),hover),0f)
                 : VioletAccent&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
-                    Blend(Color.FromArgb(147,75,231),Color.FromArgb(169,107,247),hover),
-                    Color.FromArgb(78,36,173),18f)
+                    Blend(Color.FromArgb(120,49,207),Color.FromArgb(155,76,237),hover),
+                    Color.FromArgb(169,49,182),18f)
                 : new SolidBrush(fillColor);
             g.FillPath(fill,shape);
             if(HomePrimary&&Enabled){
