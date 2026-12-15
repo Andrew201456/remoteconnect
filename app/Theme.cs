@@ -43,6 +43,60 @@ internal static class Theme
         menu.Renderer=new ToolStripProfessionalRenderer(new MenuPalette(graphite));
     }
 
+    // Keep the native ToolStrip interaction model (keyboard, checked state and dismissal).
+    internal static void StyleTray(ContextMenuStrip menu){
+        if(SystemInformation.HighContrast)return;
+        menu.BackColor=Color.FromArgb(25,20,45);
+        menu.ForeColor=Text;
+        menu.Font=new Font("Segoe UI",10);
+        menu.Padding=new Padding(8,7,8,7);
+        menu.ShowImageMargin=true;
+        menu.Renderer=new TrayGlassRenderer();
+        foreach(ToolStripItem item in menu.Items)
+            if(item is ToolStripMenuItem) item.Padding=new Padding(7,7,12,7);
+    }
+
+    sealed class TrayGlassRenderer : ToolStripProfessionalRenderer{
+        internal TrayGlassRenderer():base(new MenuPalette(false)){RoundedEdges=false;}
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){
+            var bounds=e.ToolStrip.ClientRectangle;
+            if(bounds.Width<2||bounds.Height<2)return;
+            using var brush=new LinearGradientBrush(bounds,Color.FromArgb(48,30,78),Color.FromArgb(19,17,37),65f);
+            e.Graphics.FillRectangle(brush,bounds);
+        }
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e){}
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
+            var r=e.ToolStrip.ClientRectangle;
+            if(r.Width<3||r.Height<3)return;
+            using var pen=new Pen(Color.FromArgb(148,85,200));
+            e.Graphics.DrawRectangle(pen,0,0,r.Width-1,r.Height-1);
+        }
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
+            if(!e.Item.Enabled||(!e.Item.Selected&&e.Item is not ToolStripMenuItem{Checked:true}))return;
+            var r=new Rectangle(2,1,e.Item.Width-4,e.Item.Height-2);
+            if(r.Width<2||r.Height<2)return;
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using var p=Round(r,8);
+            using var b=new LinearGradientBrush(r,Color.FromArgb(105,44,175),Color.FromArgb(72,34,119),0f);
+            using var edge=new Pen(Color.FromArgb(145,77,202));
+            e.Graphics.FillPath(b,p);e.Graphics.DrawPath(edge,p);
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
+            e.TextColor=e.Item.Enabled?Text:Muted;
+            base.OnRenderItemText(e);
+        }
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e){
+            var r=e.ImageRectangle;
+            if(r.Width<4||r.Height<4){base.OnRenderItemCheck(e);return;}
+            using var p=Round(r,4);
+            using var b=new SolidBrush(Color.FromArgb(131,60,220));
+            using var pen=new Pen(Color.White,2){StartCap=LineCap.Round,EndCap=LineCap.Round};
+            e.Graphics.FillPath(b,p);
+            e.Graphics.DrawLines(pen,[new Point(r.Left+r.Width/5,r.Top+r.Height/2),
+                new Point(r.Left+r.Width*2/5,r.Top+r.Height*3/4),new Point(r.Left+r.Width*4/5,r.Top+r.Height/4)]);
+        }
+    }
+
     sealed class MenuPalette(bool graphite) : ProfessionalColorTable
     {
         Color Background=>graphite?GraphitePanel:Card;
@@ -94,9 +148,9 @@ internal sealed class Surface : TableLayoutPanel
         var brush=new LinearGradientBrush(bounds,BackColor,GradientEnd,55f);
         if(GlassStyle){
             Color highlight=Color.FromArgb(
-                Math.Min(255,BackColor.R+19),Math.Min(255,BackColor.G+13),Math.Min(255,BackColor.B+25));
+                Math.Min(255,BackColor.R+27),Math.Min(255,BackColor.G+16),Math.Min(255,BackColor.B+32));
             brush.InterpolationColors=new ColorBlend{
-                Colors=[highlight,BackColor,GradientEnd],Positions=[0f,.31f,1f]};
+                Colors=[highlight,BackColor,GradientEnd],Positions=[0f,.20f,1f]};
         }
         return brush;
     }
@@ -150,14 +204,14 @@ internal sealed class Surface : TableLayoutPanel
             using var glowPath=Theme.Round(new Rectangle(2,2,Width-5,Height-5),Math.Max(5,CornerRadius-2));
             using var glow=new Pen(Color.FromArgb(32+(int)(NeonPulse*30),139,92,246),3);
             g.DrawPath(glow,glowPath);
-            using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(166,99,238),Color.FromArgb(86,123,214),35f);
+            using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(167,103,220),Color.FromArgb(91,70,145),35f);
             using var edge=new Pen(edgeBrush,1.1f);
             g.DrawPath(edge,shape);
         }else g.DrawPath(border,shape);
         if(GlassStyle&&themed&&Width>12&&Height>12){
             using var sheenPath=Theme.Round(new Rectangle(3,3,Width-7,Height-7),Math.Max(3,CornerRadius-2));
             using var sheenBrush=new LinearGradientBrush(ClientRectangle,
-                Color.FromArgb(85,231,207,255),Color.FromArgb(0,231,207,255),90f);
+                Color.FromArgb(108,231,207,255),Color.FromArgb(8,231,207,255),90f);
             using var sheen=new Pen(sheenBrush,1f);
             g.DrawPath(sheen,sheenPath);
         }
@@ -421,7 +475,7 @@ internal sealed class ActionButton : Button
                     Color.FromArgb(169,49,182),18f)
                 : new SolidBrush(fillColor);
             g.FillPath(fill,shape);
-            if(HomePrimary&&Enabled){
+            if((HomePrimary||VioletAccent)&&Enabled){
                 if(HomeLight>0){
                     var saved=g.Save();g.SetClip(shape);
                     using var sheen=new LinearGradientBrush(ClientRectangle,Color.Transparent,Color.Transparent,0f);
@@ -457,7 +511,7 @@ internal sealed class ActionButton : Button
                 SettingsNavStyle&&Quiet?Blend(background,SettingsNavBorder,hover):Blend(edge,accent,hover*.35f);
             if(SessionGlass&&Enabled)line=SessionDanger?Blend(Color.FromArgb(198,72,124),Color.FromArgb(255,154,190),hover):
                 selected?Color.FromArgb(224,144,255):Blend(Color.FromArgb(83,88,146),Color.FromArgb(175,144,255),hover);
-            if(SessionGlass&&Enabled&&selected){
+            if((SessionGlass||SettingsNavStyle)&&Enabled&&selected){
                 using var halo=new Pen(Color.FromArgb(100,180,69,255),3f);
                 g.DrawPath(halo,shape);
             }
@@ -485,7 +539,7 @@ internal sealed class ActionButton : Button
                 muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         }else if(glyph==ButtonGlyph.None&&LeadingSymbol!=MenuSymbol.None){
             int icon=LogicalToDeviceUnits(18),left=LogicalToDeviceUnits(12);
-            MenuSymbols.Draw(g,LeadingSymbol,new Rectangle(left,(Height-icon)/2,icon,icon),selected?accent:ink);
+            MenuSymbols.Draw(g,LeadingSymbol,new Rectangle(left,(Height-icon)/2,icon,icon),selected&&SettingsNavStyle?Theme.Text:selected?accent:ink);
             TextRenderer.DrawText(g,Text,Font,new Rectangle(left+icon+LogicalToDeviceUnits(8),0,
                 Math.Max(1,Width-left-icon-LogicalToDeviceUnits(12)),Height),ink,
                 TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);

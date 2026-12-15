@@ -46,9 +46,9 @@ internal sealed class HomeEmblem : Control
     {
         using var badge=Theme.Round(new Rectangle(1,1,37,37),9);
         using var fill=new LinearGradientBrush(new Rectangle(1,1,37,37),
-            Color.FromArgb(66,37,105),Color.FromArgb(36,28,57),45);
-        using var edge=new Pen(Color.FromArgb(112,66,163));
-        using var ink=new Pen(Color.FromArgb(191,122,255),2){StartCap=LineCap.Round,EndCap=LineCap.Round};
+            Color.FromArgb(130,61,195),Color.FromArgb(53,34,99),65);
+        using var edge=new Pen(Color.FromArgb(169,107,225));
+        using var ink=new Pen(Color.FromArgb(245,231,255),2){StartCap=LineCap.Round,EndCap=LineCap.Round};
         g.FillPath(fill,badge);
         g.DrawPath(edge,badge);
         using var screen=Theme.Round(new Rectangle(9,10,21,15),2);
@@ -75,6 +75,9 @@ internal sealed class HomeNavigation : Panel
         if(SystemInformation.HighContrast||Width<2||Height<2)return;
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
+        using var panel=Theme.Round(new Rectangle(1,1,Math.Max(1,Width-3),Math.Max(1,Height-3)),14);
+        using var glass=new LinearGradientBrush(ClientRectangle,Color.FromArgb(43,27,69),Color.FromArgb(21,18,40),90f);
+        g.FillPath(glass,panel);
         using var ribbon=new GraphicsPath();
         int bottom=ClientSize.Height;
         ribbon.AddBezier(-8,bottom-29,46,bottom-47,19,bottom-89,95,bottom-138);
@@ -82,10 +85,10 @@ internal sealed class HomeNavigation : Panel
         ribbon.AddLine(29,bottom+1,-8,bottom+1);
         ribbon.CloseFigure();
         using var violet=new LinearGradientBrush(ClientRectangle,
-            Color.FromArgb(22,24,37),Color.FromArgb(70,36,128),90f);
+            Color.FromArgb(37,23,70),Color.FromArgb(136,44,194),90f);
         g.FillPath(violet,ribbon);
-        using var divider=new Pen(Color.FromArgb(41,43,59));
-        g.DrawLine(divider,Width-1,0,Width-1,bottom);
+        using var divider=new Pen(Color.FromArgb(99,66,140));
+        g.DrawPath(divider,panel);
     }
 }
 

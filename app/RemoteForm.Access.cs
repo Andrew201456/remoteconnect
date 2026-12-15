@@ -33,6 +33,7 @@ internal sealed partial class RemoteForm
         });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add($"Έξοδος {Program.AppName}",null,(_,_)=>BeginInvoke((Action)RequestAppExit));
+        Theme.StyleTray(menu);
         var tray=new NotifyIcon{Icon=FlameMark.AppIcon,Text=Program.AppName,ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>RestoreApp();appTray=tray;appTrayMenu=menu;
         menu.Opening+=(_,_)=>RefreshTray();
@@ -346,12 +347,12 @@ internal sealed partial class RemoteForm
         try{
             var area=Screen.FromControl(this).WorkingArea;
             using var form=new Form{Text=$"{Program.AppName} — Ρυθμίσεις",
-                ClientSize=new Size(Math.Min(890,Math.Max(580,area.Width-80)),Math.Min(760,Math.Max(420,area.Height-90))),
+                ClientSize=new Size(Math.Min(1030,Math.Max(580,area.Width-80)),Math.Min(760,Math.Max(420,area.Height-90))),
                 MinimumSize=new Size(580,420),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.Sizable,
                 MaximizeBox=true,MinimizeBox=false,Font=Font,BackColor=Theme.Night,ForeColor=Theme.Text,Icon=FlameMark.AppIcon};
             form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
             var box=new SettingsWorkspace();
-            var startWithWindows=new CheckBox{Name="StartWithWindows",Text="Άνοιγμα μαζί με τα Windows στο tray",AutoSize=true};
+            var startWithWindows=new SettingsToggle{Name="StartWithWindows",Text="Άνοιγμα μαζί με τα Windows στο tray",AutoSize=true};
             var startupError=Theme.Caption(string.Empty,9);
             startupError.ForeColor=Theme.Error;
             startupError.MaximumSize=new Size(420,0);
@@ -378,7 +379,7 @@ internal sealed partial class RemoteForm
                 }
             };
             var pass=new TextBox{Width=420,Text=localPassword,UseSystemPasswordChar=true,MaxLength=256,PlaceholderText="Κωδικός (12+ χαρακτήρες)"};
-            var show=new CheckBox{Text="Εμφάνιση κωδικού",AutoSize=true};
+            var show=new SettingsToggle{Text="Εμφάνιση κωδικού",AutoSize=true};
             show.CheckedChanged+=(_,_)=>pass.UseSystemPasswordChar=!show.Checked;
             var any=new CheckBox{Text="Να επιτρέπεται οποιοδήποτε ID με τον σωστό κωδικό",AutoSize=true,Checked=allowedPeers.Count==0};
             var ids=new TextBox{Multiline=true,ScrollBars=ScrollBars.Vertical,Width=420,Height=110,MaxLength=1024,BackColor=Theme.Field,ForeColor=Color.White,
@@ -397,7 +398,7 @@ internal sealed partial class RemoteForm
             idField.Padding=new Padding(12,8,12,8);
             var codec=new ActionButton{Text=AvcAddon.IsInstalled?"Κωδικοποιητής H.264 εγκατεστημένος":"Εγκατάσταση κωδικοποιητή H.264",
                 AutoSize=true,Enabled=!AvcAddon.IsInstalled};
-            var audioAllowed=new CheckBox{Text="Να επιτρέπεται η μετάδοση ήχου συστήματος",AutoSize=true,Checked=allowSystemAudio};
+            var audioAllowed=new SettingsToggle{Text="Να επιτρέπεται η μετάδοση ήχου συστήματος",AutoSize=true,Checked=allowSystemAudio};
             audioAllowed.CheckedChanged+=(_,_)=>{
                 if(audioAllowed.Checked==allowSystemAudio)return;
                 try{
@@ -410,7 +411,7 @@ internal sealed partial class RemoteForm
                     MessageBox.Show(form,"Η ρύθμιση ήχου δεν αποθηκεύτηκε. "+ex.Message);
                 }
             };
-            var filesAllowed=new CheckBox{Text=ClipboardBridge.FileSettingLabel,
+            var filesAllowed=new SettingsToggle{Text=ClipboardBridge.FileSettingLabel,
                 AutoSize=true,Checked=allowClipboardFiles};
             var fileHint=new Label{Text=ClipboardBridge.FileSharingHint,
                 AutoSize=true,MaximumSize=new Size(420,0),ForeColor=Theme.Muted};
@@ -420,7 +421,7 @@ internal sealed partial class RemoteForm
                     fileHint.Text="Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.";
                 }
             };
-            var relay=new CheckBox{Name="RelayOnly",Text="Εξερχόμενες συνδέσεις μόνο μέσω Cloudflare relay",
+            var relay=new SettingsToggle{Name="RelayOnly",Text="Εξερχόμενες συνδέσεις μόνο μέσω Cloudflare relay",
                 AutoSize=true,Checked=preferRelay};
             relay.CheckedChanged+=(_,_)=>{
                 if(relay.Checked==preferRelay)return;
@@ -440,7 +441,7 @@ internal sealed partial class RemoteForm
                 "Διαχείριση του κωδικοποιητή εικόνας.",MenuSymbol.Display);
             var audio=box.AddPage("audio","Ήχος","Ήχος",
                 "Δικαιώματα μετάδοσης ήχου συστήματος.",MenuSymbol.Audio);
-            var filesPage=box.AddPage("files","Αρχεία","Αρχεία",
+            var filesPage=box.AddPage("files","Αρχεία","Μεταφορά αρχείων",
                 "Μεταφορά αρχείων μεταξύ υπολογιστών.",MenuSymbol.Folder);
             var advanced=box.AddPage("advanced","Για προχωρημένους","Για προχωρημένους",
                 "Επιλογές διαδρομής σύνδεσης.",MenuSymbol.Balance);
@@ -449,7 +450,7 @@ internal sealed partial class RemoteForm
             var passwordCard=SettingsWorkspace.Card("Κωδικός πρόσβασης","Ο κωδικός που θα ζητείται για σύνδεση.",MenuSymbol.Key);
             SettingsWorkspace.Add(passwordCard,field,show);SettingsWorkspace.Add(access,passwordCard);
             var peersCard=SettingsWorkspace.Card("Επιτρεπόμενα ID","Επίλεξε τους υπολογιστές που έχουν πρόσβαση.",MenuSymbol.Shield);
-            var restricted=new CheckBox{Text="Μόνο συγκεκριμένα ID",AutoSize=true,Checked=!any.Checked};
+            var restricted=new SettingsToggle{Text="Μόνο συγκεκριμένα ID",AutoSize=true,Checked=!any.Checked};
             restricted.CheckedChanged+=(_,_)=>any.Checked=!restricted.Checked;
             any.CheckedChanged+=(_,_)=>{if(restricted.Checked==any.Checked)restricted.Checked=!any.Checked;};
             var actions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,WrapContents=true,Margin=Padding.Empty};

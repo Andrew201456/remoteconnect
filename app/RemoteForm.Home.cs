@@ -244,7 +244,7 @@ internal sealed partial class RemoteForm
         update.Anchor=AnchorStyles.Left;
         update.Margin=new Padding(0,10,12,4);
         updates.Controls.Add(update,0,0);
-        var version=Theme.Caption("v"+Updater.Current.ToString(3),9);
+        var version=Theme.Caption("v"+Updater.Current.ToString(3),10);
         version.Anchor=AnchorStyles.Right;
         version.Margin=new Padding(0,10,0,4);
         updates.Controls.Add(version,1,0);
@@ -373,7 +373,7 @@ internal sealed partial class RemoteForm
     {
         var connect=new Surface(1){
             Name="ConnectionForm",RowCount=6,Padding=new Padding(17,13,17,13),
-            BackColor=Color.FromArgb(51,32,82),GradientEnd=Color.FromArgb(25,21,50),
+            BackColor=Color.FromArgb(43,31,68),GradientEnd=Color.FromArgb(23,21,43),
             BorderTint=Color.FromArgb(150,90,201),CornerRadius=22,NeonEdge=true
         };
         for(int i=0;i<connect.RowCount;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -400,14 +400,14 @@ internal sealed partial class RemoteForm
     {
         var local=new Surface(1){
             Name="DevicePanel",RowCount=6,Padding=new Padding(17,13,17,13),
-            BackColor=Color.FromArgb(47,32,76),GradientEnd=Color.FromArgb(24,20,48),
+            BackColor=Color.FromArgb(47,32,71),GradientEnd=Color.FromArgb(23,21,43),
             BorderTint=Color.FromArgb(135,83,191),CornerRadius=22,NeonEdge=true
         };
         for(int i=0;i<local.RowCount;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         local.Controls.Add(CreateCardHeading("DeviceHeading","Ο υπολογιστής μου",HomeSymbol.Laptop),0,0);
         local.Controls.Add(Theme.Caption("ID συσκευής",9,true),0,1);
         var idRow=new Surface(2){BackColor=Theme.Field,Margin=Padding.Empty,Padding=new Padding(12,9,9,9),
-            BorderTint=Color.FromArgb(151,99,220),NeonEdge=true};
+            BorderTint=Color.FromArgb(108,85,150),NeonEdge=false,CornerRadius=14};
         ownId.Font=new Font("Segoe UI Semibold",25);
         ownId.BackColor=Theme.Field;
         ownId.ForeColor=Theme.Text;
