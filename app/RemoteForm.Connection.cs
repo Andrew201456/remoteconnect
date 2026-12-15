@@ -308,7 +308,7 @@ internal sealed partial class RemoteForm
             s.HostComputer=RemoteSystemActions.SafeIdentityText(p.HostComputer);
             s.HostUser=RemoteSystemActions.SafeIdentityText(p.HostUser);
             s.HostWindowsSession=p.HostWindowsSession;
-            accepted = true; s.EnableRtcVideoReceive(); status.Text = "Αναμονή εικόνας…";
+            accepted = true; sessionConnectedAt=Environment.TickCount64; s.EnableRtcVideoReceive(); status.Text = "Αναμονή εικόνας…";
             lastReceivedAt=lastStatsAt=Environment.TickCount64;receivedFrames=lastImageBytes=0;
             if(reconnect==null){
                 RememberConnectedPeer(s.PeerId??hostId);
@@ -481,7 +481,7 @@ internal sealed partial class RemoteForm
             if(!IsReconnectingAfterUpdate)updateReconnect!.Begin();
         }else updateReconnect=null;
         remoteUpdatePending=0;remoteUpdatePercent=null;remoteInstalling=false;remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
-        sessionNotice=null;sessionNoticeUntil=0;
+        sessionNotice=null;sessionNoticeUntil=0;sessionConnectedAt=0;
         if(clipboardNoticeItem!=null)clipboardNoticeItem.Available=false;
         var s = session; session = null; accepted = false; listening=false;
         systemActionsMenu.Close();

@@ -16,8 +16,25 @@ internal sealed partial class RemoteForm
         return (int)Math.Round(-height*(1-eased));
     }
 
-    const int ToolbarHeight=46,ToolbarRowHeight=60,ToolbarMaxWidth=1480;
-    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(width>=LogicalToDeviceUnits(1000)?56:ToolbarHeight);
+    const int ToolbarHeight=46,ToolbarRowHeight=60,ToolbarMaxWidth=2000;
+    bool wideSessionToolbar;
+    long sessionConnectedAt;
+    readonly ActionButton toolbarFocus=SessionShortcut("SessionFocus","Εστίαση στον απομακρυσμένο χειρισμό",ButtonGlyph.Pointer),
+        toolbarFiles=SessionShortcut("SessionFilesShortcut","Ρυθμίσεις μεταφοράς αρχείων",ButtonGlyph.Folder),
+        toolbarAudio=SessionShortcut("SessionAudioShortcut","Ήχος απομακρυσμένου PC",ButtonGlyph.Audio),
+        toolbarDisplay=SessionShortcut("SessionDisplayShortcut","Εναλλαγή μεγέθους προβολής",ButtonGlyph.Display),
+        toolbarRestart=SessionShortcut("SessionRestartShortcut","Επανεκκίνηση",ButtonGlyph.Update),
+        toolbarSas=SessionShortcut("SessionSasShortcut","Ctrl+Alt+Del",ButtonGlyph.Keyboard),
+        toolbarShutdown=SessionShortcut("SessionShutdownShortcut","Τερματισμός",ButtonGlyph.Power),
+        toolbarMinimize=SessionShortcut("SessionMinimize","Ελαχιστοποίηση",ButtonGlyph.Minimize);
+
+    static ActionButton SessionShortcut(string name,string label,ButtonGlyph glyph)=>new(){
+        Name=name,Text=label,AccessibleName=label,Glyph=glyph,AutoSize=false,MinimumSize=Size.Empty,
+        SessionGlass=true,BackColor=Theme.Button,Margin=new Padding(3,0,0,0),Padding=Padding.Empty
+    };
+
+    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(width>=LogicalToDeviceUnits(1450)?66:
+        width>=LogicalToDeviceUnits(1000)?56:ToolbarHeight);
     int ResponsiveRailHeight(int width)=>ResponsiveToolbarHeight(width)+LogicalToDeviceUnits(14);
 
     int ToolbarWidth(int width)=>Math.Max(0,Math.Min(width-LogicalToDeviceUnits(24),LogicalToDeviceUnits(ToolbarMaxWidth)));
@@ -401,7 +418,38 @@ internal sealed partial class RemoteForm
         toolbarMonitors.Anchor=AnchorStyles.Right;
         toolbarMonitors.Margin=new Padding(4,0,0,0);
         sessionBar.Controls.Add(toolbarMonitors,2,0);
-        var actions=new[]{fullScreenButton,streamOptionsButton,systemActionsButton,remoteUpdateButton,remoteStop};
+        // Expanded controls are only shown when the same one-row rail has room.
+        // Narrow windows retain the existing menus and all existing actions.
+        FlowLayoutPanel Group(string name,params ActionButton[] buttons){
+            var group=new FlowLayoutPanel{Name=name,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                WrapContents=false,Anchor=AnchorStyles.Right,Margin=new Padding(8,0,0,0),Padding=Padding.Empty,
+                BackColor=Color.Transparent};
+            foreach(var button in buttons){
+                button.Size=new Size(LogicalToDeviceUnits(42),LogicalToDeviceUnits(42));
+                button.Anchor=AnchorStyles.None;group.Controls.Add(button);
+                monitorTips.SetToolTip(button,button.AccessibleName);
+            }
+            return group;
+        }
+        var shortcuts=Group("SessionShortcuts",toolbarFocus,toolbarFiles,toolbarAudio,toolbarDisplay);
+        var powers=Group("SessionPowerShortcuts",toolbarRestart,toolbarSas,toolbarShutdown);
+        foreach(var button in new[]{toolbarRestart,toolbarSas,toolbarShutdown}){
+            button.SessionIconLabel=true;
+            button.Size=new Size(LogicalToDeviceUnits(92),LogicalToDeviceUnits(50));
+            button.Font=new Font("Segoe UI Semibold",8);
+        }
+        toolbarSas.Enabled=false;
+        monitorTips.SetToolTip(toolbarSas,"Μη διαθέσιμο Ctrl+Alt+Del στην τρέχουσα έκδοση.");
+        toolbarFocus.Click+=(_,_)=>RestoreViewerFocus();
+        toolbarFiles.Click+=(_,_)=>OpenStreamSettings();
+        toolbarAudio.Click+=(_,_)=>{ApplyStreamOptions(streamOptions with {Audio=!streamOptions.Audio});RefreshToolbarShortcuts();RestoreViewerFocus();};
+        toolbarDisplay.Click+=(_,_)=>{if(CanControl){viewerMode=(viewerMode+1)%3;ConfigureViewport();RestoreViewerFocus();}};
+        toolbarRestart.Click+=async (_,_)=>await RequestPowerAsync("restartPC");
+        toolbarShutdown.Click+=async (_,_)=>await RequestPowerAsync("shutdownPC");
+        toolbarMinimize.Click+=(_,_)=>WindowState=FormWindowState.Minimized;
+        sessionBar.Controls.Add(shortcuts,3,0);
+        sessionBar.Controls.Add(powers,4,0);
+        var actions=new[]{fullScreenButton,streamOptionsButton,systemActionsButton,remoteUpdateButton,toolbarMinimize,remoteStop};
         for(int i=0;i<actions.Length;i++){
             var button=actions[i];
             button.AutoSize=false;
@@ -411,23 +459,37 @@ internal sealed partial class RemoteForm
             button.SessionGlass=true;button.SessionDanger=button==remoteStop;
             if(button!=remoteStop)button.BackColor=Color.FromArgb(33,38,53);
             if(button==streamOptionsButton)button.Margin=new Padding(11,0,0,0);
-            sessionBar.Controls.Add(button,i+3,0);
+            sessionBar.Controls.Add(button,i+5,0);
         }
         void FitMonitors(){
             int width=sessionBar.ClientSize.Width;
             brand.Visible=width>=LogicalToDeviceUnits(780);
             bool spacious=width>=LogicalToDeviceUnits(1000);
+            wideSessionToolbar=width>=LogicalToDeviceUnits(1450);
+            shortcuts.Visible=powers.Visible=toolbarMinimize.Visible=wideSessionToolbar;
+            systemActionsButton.Visible=!wideSessionToolbar;
+            // Keep the compact action order unchanged; wide controls sit in groups.
+            fullScreenButton.Glyph=ButtonGlyph.Fullscreen;
+            foreach(var button in new[]{toolbarFocus,toolbarFiles,toolbarAudio,toolbarDisplay})
+                button.Size=new Size(LogicalToDeviceUnits(42),LogicalToDeviceUnits(42));
+            foreach(var button in new[]{toolbarRestart,toolbarSas,toolbarShutdown})
+                button.Size=new Size(LogicalToDeviceUnits(92),LogicalToDeviceUnits(50));
             foreach(var button in actions)
                 button.Size=new Size(LogicalToDeviceUnits(
-                    button==remoteStop&&width>=LogicalToDeviceUnits(780)?(spacious?140:115):
+                    button==remoteStop&&width>=LogicalToDeviceUnits(780)&&!wideSessionToolbar?(spacious?140:115):
                     button==remoteUpdateButton&&button.ShowsUpdateProgress&&width>=LogicalToDeviceUnits(780)?(remoteInstalling?148:90):spacious?44:36),LogicalToDeviceUnits(spacious?42:34));
-            int actionWidth=actions.Sum(button=>button.Width+button.Margin.Horizontal);
+            int actionWidth=actions.Where(button=>wideSessionToolbar?button!=systemActionsButton:button!=toolbarMinimize)
+                .Sum(button=>button.Width+button.Margin.Horizontal);
             int extra=width>=LogicalToDeviceUnits(780)?LogicalToDeviceUnits(145):0;
+            if(wideSessionToolbar)extra+=shortcuts.GetPreferredSize(Size.Empty).Width+shortcuts.Margin.Horizontal+
+                powers.GetPreferredSize(Size.Empty).Width+powers.Margin.Horizontal+LogicalToDeviceUnits(90);
             int budget=width-sessionBar.Padding.Horizontal-actionWidth-extra-LogicalToDeviceUnits(150);
             toolbarMonitors.SetSlots(toolbarMonitors.FitSlots(budget));
             if(sessionBar.Width>2&&sessionBar.Height>2){
-                using var shape=Theme.Round(sessionBar.ClientRectangle,LogicalToDeviceUnits(15));
+                using var shape=Theme.Round(sessionBar.ClientRectangle,LogicalToDeviceUnits(wideSessionToolbar?24:18));
+                var previous=sessionBar.Region;
                 sessionBar.Region=new Region(shape);
+                previous?.Dispose();
             }
         }
         refitToolbarActions=FitMonitors;
@@ -455,6 +517,16 @@ internal sealed partial class RemoteForm
         FitWindowedToolbar(root);
         FitMonitors();
         return root;
+    }
+
+    void RefreshToolbarShortcuts(){
+        bool active=CanControl;
+        toolbarFocus.Enabled=toolbarFiles.Enabled=toolbarDisplay.Enabled=active;
+        toolbarAudio.Enabled=active&&session is {LiveAudio:true,LiveTuning:true};
+        toolbarAudio.BackColor=streamOptions.Audio?Theme.Selected:Theme.Button;
+        toolbarFocus.BackColor=active?Theme.Selected:Theme.Button;
+        toolbarRestart.Enabled=toolbarShutdown.Enabled=active&&session?.SystemActions==true;
+        toolbarMinimize.Enabled=active||IsReconnectingAfterUpdate;
     }
 
     static void CheckMenuSelection(ToolStripItemCollection items,int selected)

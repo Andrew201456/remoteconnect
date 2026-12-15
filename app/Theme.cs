@@ -146,7 +146,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize }
 
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
@@ -169,17 +169,42 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         base.OnPaintBackground(e);
         if(!SessionGlass||SystemInformation.HighContrast||Width<5||Height<5)return;
         var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var glow=new LinearGradientBrush(ClientRectangle,Color.FromArgb(142,69,235),Color.FromArgb(54,85,172),0f);
-        glow.InterpolationColors=new ColorBlend{
-            Colors=[Color.FromArgb(188,108,255),Color.FromArgb(100,127,245),Color.FromArgb(72,57,113),Color.FromArgb(185,65,123)],
-            Positions=[0f,.35f,.76f,1f]};
-        using var line=new Pen(glow,1.5f);
-        using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-3),LogicalToDeviceUnits(15));
-        g.DrawPath(line,shape);
-        for(int i=3;i<=5;i++){
-            using var pen=new Pen(Color.FromArgb(18,155,90,255));
-            g.DrawLine(pen,LogicalToDeviceUnits(18),i,Width/2,i);
+        int radius=LogicalToDeviceUnits(Width>=LogicalToDeviceUnits(1450)?24:18);
+        using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-3),radius);
+        using var fill=new LinearGradientBrush(ClientRectangle,Color.FromArgb(28,12,48),Color.FromArgb(9,14,30),0f);
+        fill.InterpolationColors=new ColorBlend{Colors=[Color.FromArgb(31,12,55),Color.FromArgb(11,14,31),
+            Color.FromArgb(10,22,44),Color.FromArgb(29,12,41)],Positions=[0f,.28f,.72f,1f]};
+        g.FillPath(fill,shape);
+        var saved=g.Save();g.SetClip(shape);
+        // Subtle violet and electric-blue ribbons along the lower edge.
+        using(var ribbon=new GraphicsPath()){
+            ribbon.AddBezier(0,Height-7,Width*.12f,Height-43,Width*.16f,Height+14,Width*.30f,Height-3);
+            ribbon.AddLine(Width*.30f,Height-3,Width*.30f,Height);
+            ribbon.AddLine(Width*.30f,Height,0,Height);ribbon.CloseFigure();
+            using var brush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(175,97,20,230),Color.FromArgb(0,80,40,220),0f);
+            g.FillPath(brush,ribbon);
         }
+        using(var ribbon=new GraphicsPath()){
+            ribbon.AddBezier(Width*.40f,Height,Width*.52f,Height-36,Width*.62f,Height+7,Width*.79f,Height-4);
+            ribbon.AddLine(Width*.79f,Height-4,Width*.79f,Height);
+            ribbon.AddLine(Width*.79f,Height,Width*.40f,Height);ribbon.CloseFigure();
+            using var brush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(80,57,30,235),Color.FromArgb(160,0,169,255),0f);
+            g.FillPath(brush,ribbon);
+        }
+        using var glow=new LinearGradientBrush(ClientRectangle,Color.FromArgb(190,51,255),Color.FromArgb(255,45,165),0f);
+        glow.InterpolationColors=new ColorBlend{Colors=[Color.FromArgb(205,61,255),Color.FromArgb(115,79,255),
+            Color.FromArgb(28,182,255),Color.FromArgb(90,107,255),Color.FromArgb(255,51,178)],Positions=[0f,.25f,.53f,.78f,1f]};
+        using(var halo=new Pen(Color.FromArgb(85,119,63,255),LogicalToDeviceUnits(5)))g.DrawPath(halo,shape);
+        using(var line=new Pen(glow,LogicalToDeviceUnits(2)))g.DrawPath(line,shape);
+        using(var divider=new Pen(Color.FromArgb(88,144,157,220))){
+            foreach(int column in new[]{0,1,2,3,4}){
+                if(GetControlFromPosition(column,0) is not {Visible:true} child||child.Width<1)continue;
+                int x=child.Right+LogicalToDeviceUnits(3);
+                if(x>Width-LogicalToDeviceUnits(14))continue;
+                g.DrawLine(divider,x,LogicalToDeviceUnits(12),x,Height-LogicalToDeviceUnits(12));
+            }
+        }
+        g.Restore(saved);
     }
 }
 
@@ -188,7 +213,7 @@ internal sealed class ActionButton : Button
     internal bool Quiet;
     internal bool VioletAccent;
     internal bool HomePrimary;
-    internal bool SessionGlass,SessionDanger;
+    internal bool SessionGlass,SessionDanger,SessionIconLabel;
     internal float PressAmount=>pressAmount;
     internal float ClickGlow=>clickGlow;
     float pressAmount,pressFrom,pressTo,clickGlow;
@@ -427,7 +452,11 @@ internal sealed class ActionButton : Button
             Color line=Focused&&ShowFocusCues||selected?accent:
                 SettingsNavStyle&&Quiet?Blend(background,SettingsNavBorder,hover):Blend(edge,accent,hover*.35f);
             if(SessionGlass&&Enabled)line=SessionDanger?Blend(Color.FromArgb(198,72,124),Color.FromArgb(255,154,190),hover):
-                selected?Color.FromArgb(186,134,255):Blend(Color.FromArgb(83,88,146),Color.FromArgb(175,144,255),hover);
+                selected?Color.FromArgb(224,144,255):Blend(Color.FromArgb(83,88,146),Color.FromArgb(175,144,255),hover);
+            if(SessionGlass&&Enabled&&selected){
+                using var halo=new Pen(Color.FromArgb(100,180,69,255),3f);
+                g.DrawPath(halo,shape);
+            }
             using var border=new Pen(line);
             g.DrawPath(border,shape);
         }
@@ -507,9 +536,33 @@ internal sealed class ActionButton : Button
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
             return;
         }
-        int x=(Width-16)/2,y=(Height-16)/2;
+        int x=(Width-16)/2,y=SessionIconLabel?LogicalToDeviceUnits(7):(Height-16)/2;
+        if(SessionIconLabel)
+            TextRenderer.DrawText(graphics,Text,Font,new Rectangle(2,y+20,Math.Max(1,Width-4),Math.Max(1,Height-y-22)),ink,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         using var stroke=new Pen(ink,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
-        if(glyph==ButtonGlyph.Check){
+        if(glyph==ButtonGlyph.Pointer){
+            graphics.DrawLines(stroke,[new(x+3,y+1),new(x+3,y+14),new(x+7,y+10),new(x+11,y+15),new(x+14,y+13),new(x+10,y+8),new(x+15,y+7),new(x+3,y+1)]);
+        }else if(glyph==ButtonGlyph.Folder){
+            graphics.DrawLines(stroke,[new(x+1,y+4),new(x+1,y+2),new(x+7,y+2),new(x+9,y+5),new(x+15,y+5)]);
+            graphics.DrawPolygon(stroke,[new(x+1,y+5),new(x+15,y+5),new(x+13,y+14),new(x+1,y+14)]);
+        }else if(glyph==ButtonGlyph.Audio){
+            graphics.DrawPolygon(stroke,[new(x+1,y+5),new(x+5,y+5),new(x+9,y+2),new(x+9,y+14),new(x+5,y+11),new(x+1,y+11)]);
+            graphics.DrawArc(stroke,x+8,y+4,7,8,-70,140);
+        }else if(glyph==ButtonGlyph.Display){
+            graphics.DrawRectangle(stroke,x+1,y+1,14,10);
+            graphics.DrawLine(stroke,x+8,y+11,x+8,y+15);
+            graphics.DrawLine(stroke,x+4,y+15,x+12,y+15);
+        }else if(glyph==ButtonGlyph.Keyboard){
+            graphics.DrawRectangle(stroke,x+1,y+3,14,10);
+            for(int row=0;row<2;row++)for(int col=0;col<4;col++)
+                graphics.DrawLine(stroke,x+3+col*3,y+6+row*3,x+4+col*3,y+6+row*3);
+        }else if(glyph==ButtonGlyph.Power){
+            graphics.DrawArc(stroke,x+1,y+2,14,13,-55,290);
+            graphics.DrawLine(stroke,x+8,y,x+8,y+7);
+        }else if(glyph==ButtonGlyph.Minimize){
+            graphics.DrawLine(stroke,x+2,y+8,x+14,y+8);
+        }else if(glyph==ButtonGlyph.Check){
             graphics.DrawLines(stroke,new Point[]{new(x+2,y+8),new(x+6,y+12),new(x+14,y+3)});
         }else if(glyph==ButtonGlyph.Fullscreen){
             graphics.DrawLines(stroke,[new(x+1,y+5),new(x+1,y+1),new(x+5,y+1)]);
