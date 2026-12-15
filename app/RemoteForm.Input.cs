@@ -23,34 +23,50 @@ internal sealed partial class RemoteForm
         if(CanControl)TraceInput(ref lastViewerInputBlocked,"viewer input blocked: "+reason);
     }
 
-    // Normal Windows desktop input belongs to the interactive application, not
-    // the session-status service. Prefer the receiver fast path when its thread
-    // has the active ordinary desktop; otherwise verify on the application's
-    // own interactive thread. Both paths enforce the current session/epoch
-    // and a fresh desktop probe. Protected or unknown desktops remain blocked.
+    long lastPointerObservation;
+
+    // Run ordinary desktop input on the interactive WinForms thread, not on
+    // the transport receiver. Keep authorization, session/epoch validation,
+    // and the fresh desktop probe at the point of execution.
     async Task<bool> DispatchDesktopInputAsync(Session active,Packet packet,Rectangle display,Func<bool> current)
     {
         if(active.Token.IsCancellationRequested||!current())return false;
-        lock(inputGate){
-            if(inputSession!=active||active.Token.IsCancellationRequested||!current())return false;
-            if(DesktopAvailabilityCheck.Read()==DesktopAvailability.Interactive)
-                return ApplyInput(packet,display);
-        }
         try{
             return await InvokeAsync(()=>{
                 lock(inputGate){
                     if(inputSession!=active||active.Token.IsCancellationRequested||!current())return false;
                     var availability=DesktopAvailabilityCheck.Read();
-                    if(availability==DesktopAvailability.Interactive)return ApplyInput(packet,display);
-                    long now=Environment.TickCount64;
-                    if(lastHostInputRejected==0||now-lastHostInputRejected>=2000){
-                        lastHostInputRejected=now;
-                        StreamTrace.Write($"host input rejected by interactive desktop probe={availability}");
+                    if(availability!=DesktopAvailability.Interactive){
+                        TraceInput(ref lastHostInputRejected,$"host input rejected by interactive desktop probe={availability}");
+                        return false;
                     }
-                    return false;
+                    bool observe=packet.Type=="move"&&packet.X is >=0 and <=10000&&packet.Y is >=0 and <=10000&&
+                        (lastPointerObservation==0||Environment.TickCount64-lastPointerObservation>=2000);
+                    Point before=observe?Cursor.Position:Point.Empty;
+                    bool applied=ApplyInput(packet,display);
+                    if(observe){
+                        lastPointerObservation=Environment.TickCount64;
+                        Point target=VirtualDesktop.ToDesktopPoint(new Point(packet.X,packet.Y),display);
+                        // SendInput success means enqueued, not necessarily delivered to
+                        // the desktop. Observe the cursor later without delaying input.
+                        _=ObservePointerAsync(active,before,target,applied);
+                    }
+                    return applied;
                 }
             },active.Token).ConfigureAwait(false);
         }catch(OperationCanceledException)when(active.Token.IsCancellationRequested){return false;}
+    }
+
+    async Task ObservePointerAsync(Session active,Point before,Point target,bool submitted)
+    {
+        try{
+            await Task.Delay(35,active.Token);
+            if(IsDisposed||session!=active||active.Token.IsCancellationRequested||
+                DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return;
+            Point after=Cursor.Position;
+            bool nearTarget=Math.Abs((long)after.X-target.X)<=2&&Math.Abs((long)after.Y-target.Y)<=2;
+            StreamTrace.Write($"host pointer observation submitted={submitted} changed={after!=before} near_target={nearTarget}");
+        }catch(OperationCanceledException){}
     }
 
     bool TryDesktopInputEpoch(out int epoch)
