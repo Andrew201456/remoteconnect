@@ -127,8 +127,8 @@ internal sealed partial class RemoteForm
                         if(control is Surface card)card.CornerRadius=ScaleHomeValue(item.Radius,scale);
                     }
                     ApplyHomeStatusSpacing();
-                    homeWorkspace.RowStyles[0].Height=scale>1?50:0;
-                    homeWorkspace.RowStyles[2].Height=scale>1?50:100;
+                    homeWorkspace.RowStyles[0].Height=50;
+                    homeWorkspace.RowStyles[2].Height=50;
                 }finally{
                     // Resume pending child layout after changing fonts and fixed
                     // sizes. This runs only once after the interactive resize.
@@ -229,7 +229,7 @@ internal sealed partial class RemoteForm
 
         updates.BackColor=Color.FromArgb(29,23,53);
         updates.HomeFooter=true;
-        updates.Margin=new Padding(18,0,18,12);
+        updates.Margin=new Padding(26,0,26,12);
         updates.Padding=new Padding(12,4,12,6);
         update.BackColor=Color.FromArgb(48,39,76);
         exitButton.BackColor=Color.FromArgb(68,30,50);
@@ -263,21 +263,21 @@ internal sealed partial class RemoteForm
     {
         var heading=new HomeHeroPanel{
             Name="HomeHero",Dock=DockStyle.Fill,AutoSize=true,ColumnCount=5,Margin=Padding.Empty,
-            Padding=new Padding(22,12,22,12),BackColor=HomeBackground
+            Padding=new Padding(26,16,26,14),BackColor=HomeBackground
         };
         homeHero=heading;
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var emblem=new HomeEmblem(HomeSymbol.Flame){Size=new Size(52,52),Anchor=AnchorStyles.Left,Margin=Padding.Empty};
+        var emblem=new HomeEmblem(HomeSymbol.Flame){Size=new Size(60,60),Anchor=AnchorStyles.Left,Margin=Padding.Empty};
         heading.Controls.Add(emblem,0,0);
         var brand=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=1,RowCount=2,Margin=new Padding(12,0,0,0),BackColor=Color.Transparent};
-        var wordmark=Theme.Caption(Program.AppName,24,true);
+        var wordmark=Theme.Caption(Program.AppName,28,true);
         wordmark.Name="AppWordmark";
         wordmark.AccessibleName=Program.AppName;
         wordmark.Margin=Padding.Empty;
-        var subtitle=Theme.Caption("Απομακρυσμένη υποστήριξη",9);
+        var subtitle=Theme.Caption("Απομακρυσμένη υποστήριξη",10);
         subtitle.Margin=Padding.Empty;
         brand.Controls.Add(wordmark,0,0);
         brand.Controls.Add(subtitle,0,1);
@@ -312,9 +312,9 @@ internal sealed partial class RemoteForm
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
         homeWorkspace=workspace;
-        workspace.RowStyles.Add(new RowStyle(SizeType.Percent,0));
+        workspace.RowStyles.Add(new RowStyle(SizeType.Percent,50));
         workspace.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        workspace.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        workspace.RowStyles.Add(new RowStyle(SizeType.Percent,50));
         var connection=CreateConnectionPanel();
         var device=CreateDevicePanel();
         homeConnectCard=connection;homeDeviceCard=device;
@@ -325,7 +325,7 @@ internal sealed partial class RemoteForm
         foreach(var field in connection.Controls.OfType<Surface>()){
             field.Margin=new Padding(0,0,0,9);
             field.Padding=new Padding(12,8,12,8);
-            field.BorderTint=Color.FromArgb(87,79,141);
+            field.BorderTint=Color.FromArgb(91,75,126);
         }
         workspace.Controls.Add(device,0,1);
         workspace.Controls.Add(connection,1,1);
@@ -406,9 +406,9 @@ internal sealed partial class RemoteForm
         for(int i=0;i<local.RowCount;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         local.Controls.Add(CreateCardHeading("DeviceHeading","Ο υπολογιστής μου",HomeSymbol.Laptop),0,0);
         local.Controls.Add(Theme.Caption("ID συσκευής",9,true),0,1);
-        var idRow=new Surface(2){BackColor=Theme.Field,Margin=Padding.Empty,Padding=new Padding(9,6,7,6),
+        var idRow=new Surface(2){BackColor=Theme.Field,Margin=Padding.Empty,Padding=new Padding(12,9,9,9),
             BorderTint=Color.FromArgb(151,99,220),NeonEdge=true};
-        ownId.Font=new Font("Segoe UI Semibold",20);
+        ownId.Font=new Font("Segoe UI Semibold",25);
         ownId.BackColor=Theme.Field;
         ownId.ForeColor=Theme.Text;
         ownId.BorderStyle=BorderStyle.None;
@@ -446,9 +446,9 @@ internal sealed partial class RemoteForm
         };
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        var emblem=new HomeEmblem(symbol){Size=new Size(32,32),Margin=new Padding(0,0,8,0)};
+        var emblem=new HomeEmblem(symbol){Size=new Size(38,38),Margin=new Padding(0,0,10,0)};
         heading.Controls.Add(emblem,0,0);
-        var title=Theme.Caption(text,13,true);
+        var title=Theme.Caption(text,14,true);
         title.Name=name;
         title.Dock=DockStyle.Fill;
         title.Margin=Padding.Empty;

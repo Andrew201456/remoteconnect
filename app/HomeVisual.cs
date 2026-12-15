@@ -249,12 +249,27 @@ internal class HomeBackgroundLayout : TableLayoutPanel
             g.TranslateTransform(-x,-y);
             g.SmoothingMode=SmoothingMode.AntiAlias;
             float w=root.Width,h=root.Height;
-            using var wave=new GraphicsPath();
-            wave.AddBezier(-w*.1f,h*.8f,w*.23f,h*.35f,w*.54f,h*1.35f,w*1.12f,h*.39f);
-            using var outer=new Pen(Color.FromArgb(13,157,72,255),Math.Max(5f,h*.055f));
-            using var middle=new Pen(Color.FromArgb(21,190,75,240),Math.Max(3f,h*.021f));
-            using var core=new Pen(Color.FromArgb(38,209,111,255),Math.Max(1f,h*.003f));
-            g.DrawPath(outer,wave);g.DrawPath(middle,wave);g.DrawPath(core,wave);
+            // Two tapered luminous ribbons, framing the dashboard rather than crossing its cards.
+            void Ribbon(PointF start,PointF a,PointF b,PointF end,PointF c,PointF d){
+                using var contour=new GraphicsPath();
+                contour.AddBezier(start,a,b,end);
+                contour.AddBezier(end,c,d,start);
+                contour.CloseFigure();
+                using var tint=new LinearGradientBrush(new RectangleF(0,0,w,h),
+                    Color.FromArgb(145,188,47,244),Color.FromArgb(8,98,45,190),35f);
+                g.FillPath(tint,contour);
+                using var edge=new GraphicsPath();
+                edge.AddBezier(start,a,b,end);
+                using var halo=new Pen(Color.FromArgb(24,184,55,255),Math.Max(5f,h*.025f));
+                using var rim=new Pen(Color.FromArgb(115,219,92,255),Math.Max(1f,h*.0018f));
+                g.DrawPath(halo,edge);g.DrawPath(rim,edge);
+            }
+            Ribbon(new PointF(w*.82f,-h*.08f),new PointF(w*.73f,h*.13f),
+                new PointF(w*.68f,h*.28f),new PointF(w*.48f,h*.32f),
+                new PointF(w*.67f,h*.17f),new PointF(w*.73f,-h*.07f));
+            Ribbon(new PointF(-w*.03f,h*.92f),new PointF(w*.09f,h*.72f),
+                new PointF(w*.21f,h*.79f),new PointF(w*.36f,h*.91f),
+                new PointF(w*.18f,h*.83f),new PointF(w*.05f,h*.98f));
         }finally{g.Restore(state);}
         return true;
     }
