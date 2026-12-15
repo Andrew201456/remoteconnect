@@ -27,11 +27,11 @@ internal sealed class WpfHomePresentation : IDisposable
         root.Background=(M.Brush)root.FindResource("HomeBackdrop");
         cards=Find<C.Grid>("Cards");local=Find<C.Border>("LocalCard");remote=Find<C.Border>("RemoteCard");
         foreach(var card in new[]{local,remote})card.SetResourceReference(W.FrameworkElement.StyleProperty,"HomeCard");
-        Find<C.ContentControl>("BrandIcon").Content=AppBrand.CreateLogo(42);
-        Find<C.ContentControl>("FooterLogo").Content=AppBrand.CreateLogo(16);
+        Find<C.ContentControl>("BrandIcon").Content=AppBrand.CreateLogo(48);
+        Find<C.ContentControl>("FooterLogo").Content=AppBrand.CreateLogo(22);
         Find<C.TextBlock>("DeviceName").Text=Environment.MachineName;
-        Find<C.ContentControl>("LocalIcon").Content=WpfDesign.Icon("display",22);
-        Find<C.ContentControl>("RemoteIcon").Content=WpfDesign.Icon("connect",22);
+        Find<C.ContentControl>("LocalIcon").Content=WpfDesign.Icon("display",28);
+        Find<C.ContentControl>("RemoteIcon").Content=WpfDesign.Icon("connect",28);
         foreach(var name in new[]{"LocalIcon","RemoteIcon"})((W.FrameworkElement)Find<C.ContentControl>(name).Content).Margin=new W.Thickness(0);
         BindText(own,Find<C.TextBox>("DeviceId"));BindText(peer,Find<C.TextBox>("PeerId"));
         var password=Find<C.PasswordBox>("PeerPassword");bool changing=false;
@@ -42,7 +42,7 @@ internal sealed class WpfHomePresentation : IDisposable
         id.PreviewKeyDown+=(_,e)=>{if(e.Key==W.Input.Key.Enter){e.Handled=true;password.Focus();}};
         password.PreviewKeyDown+=(_,e)=>{if(e.Key==W.Input.Key.Enter){e.Handled=true;connect.PerformClick();}};
         BindButton(copy,"Copy","copy","");BindButton(connect,"Connect","connect");
-        Find<C.Button>("Connect").SetResourceReference(C.Control.BackgroundProperty,"Accent");
+        Find<C.Button>("Connect").SetResourceReference(C.Control.BackgroundProperty,"HomeAccent");
         copyState=()=>Find<C.Button>("Copy").Content=WpfDesign.Label("",copy is ActionButton {Glyph:ButtonGlyph.Check}?"check":"copy");
         BindButton(settings,"Settings","settings");BindButton(update,"Update","refresh","Έλεγχος νέων εκδόσεων");BindButton(exit,"Exit","exit");
         BindButton(stop,"Stop","shield");BindButton(resume,"Resume","shield");BindButton(retry,"Retry","refresh");
@@ -82,31 +82,44 @@ internal sealed class WpfHomePresentation : IDisposable
     void ArrangeCards(){
         bool stack=StackCards(root.ActualWidth);
         C.Grid.SetColumn(remote,stack?0:1);C.Grid.SetRow(remote,0);C.Grid.SetRow(local,stack?1:0);
-        local.Margin=new W.Thickness(0,stack?16:0,stack?0:10,0);
-        remote.Margin=new W.Thickness(stack?0:10,0,0,0);
-        cards.ColumnDefinitions[0].Width=new W.GridLength(stack?1:.95,W.GridUnitType.Star);
-        cards.ColumnDefinitions[1].Width=stack?new W.GridLength(0):new W.GridLength(1.05,W.GridUnitType.Star);
+        local.Margin=new W.Thickness(0,stack?16:0,stack?0:12,0);
+        remote.Margin=new W.Thickness(stack?0:12,0,0,0);
+        cards.ColumnDefinitions[0].Width=new W.GridLength(1,W.GridUnitType.Star);
+        cards.ColumnDefinitions[1].Width=stack?new W.GridLength(0):new W.GridLength(1,W.GridUnitType.Star);
         Find<C.StackPanel>("Introduction").Visibility=stack||root.ActualHeight<590?W.Visibility.Collapsed:W.Visibility.Visible;
         Find<C.Border>("HeaderBadge").Visibility=root.ActualWidth<940?W.Visibility.Collapsed:W.Visibility.Visible;
-        Find<C.Grid>("HomeHeader").Margin=new W.Thickness(stack?20:30,18,stack?20:30,16);
-        Find<C.ScrollViewer>("WorkspaceScroll").Padding=new W.Thickness(stack?20:30,stack?8:16,stack?20:30,stack?16:24);
-        local.Padding=remote.Padding=new W.Thickness(stack?20:24);
+        Find<C.Grid>("HomeHeader").Margin=new W.Thickness(stack?20:42,stack?12:22,stack?20:42,stack?12:22);
+        Find<C.ScrollViewer>("WorkspaceScroll").Padding=new W.Thickness(stack?20:42,stack?8:24,stack?20:42,stack?16:32);
+        local.Padding=remote.Padding=new W.Thickness(stack?20:28);
         Find<C.Grid>("RemoteHeading").Margin=new W.Thickness(0,0,0,stack?16:20);
         Find<C.Button>("Connect").Margin=new W.Thickness(0,stack?16:20,0,0);
+        Find<C.Button>("Connect").Height=stack?47:54;
+        Find<C.TextBlock>("BrandSubtitle").Visibility=root.ActualWidth<1180?W.Visibility.Collapsed:W.Visibility.Visible;
+        Find<C.TextBlock>("BrandTitle").FontSize=stack?23:30;
+        foreach(var name in new[]{"LocalTitle","RemoteTitle"})Find<C.TextBlock>(name).FontSize=stack?18:23;
+        foreach(var name in new[]{"LocalIcon","RemoteIcon"}){
+            var badge=(C.Border)Find<C.ContentControl>(name).Parent;
+            badge.Width=badge.Height=stack?42:58;badge.Padding=new W.Thickness(stack?8:14);
+        }
+        Find<C.Border>("FooterBrand").Visibility=stack?W.Visibility.Collapsed:W.Visibility.Visible;
+        var footerStatus=Find<C.TextBlock>("UpdateStatus");
+        C.Grid.SetRow(footerStatus,stack?1:0);C.Grid.SetColumn(footerStatus,stack?0:1);
+        C.Grid.SetColumnSpan(footerStatus,stack?5:1);
+        footerStatus.Margin=new W.Thickness(stack?0:18,stack?7:0,12,0);
     }
     void InstallHomeResources()
     {
         root.Resources.MergedDictionaries.Add((W.ResourceDictionary)W.Markup.XamlReader.Parse(HomeResources));
         var button=new W.Style(typeof(C.Button),(W.Style)root.FindResource(typeof(C.Button)));
-        button.Setters.Add(new W.Setter(C.Control.BackgroundProperty,WpfDesign.Brush("#282133")));
-        button.Setters.Add(new W.Setter(C.Control.BorderBrushProperty,WpfDesign.Brush("#493C5C")));
-        button.Setters.Add(new W.Setter(C.Control.PaddingProperty,new W.Thickness(14,8,14,8)));
-        button.Setters.Add(new W.Setter(C.Control.FontSizeProperty,13d));
+        button.Setters.Add(new W.Setter(C.Control.BackgroundProperty,(M.Brush)root.FindResource("HomeButton")));
+        button.Setters.Add(new W.Setter(C.Control.BorderBrushProperty,WpfDesign.Brush("#706080")));
+        button.Setters.Add(new W.Setter(C.Control.PaddingProperty,new W.Thickness(16,9,16,9)));
+        button.Setters.Add(new W.Setter(C.Control.FontSizeProperty,14d));
         button.Setters.Add(new W.Setter(W.FrameworkElement.MinHeightProperty,36d));root.Resources[typeof(C.Button)]=button;
         foreach(var type in new[]{typeof(C.TextBox),typeof(C.PasswordBox)}){
             var field=new W.Style(type,(W.Style)root.FindResource(type));
-            field.Setters.Add(new W.Setter(C.Control.BackgroundProperty,WpfDesign.Brush("#151320")));
-            field.Setters.Add(new W.Setter(C.Control.BorderBrushProperty,WpfDesign.Brush("#4F425E")));
+            field.Setters.Add(new W.Setter(C.Control.BackgroundProperty,WpfDesign.Brush("#B4111024")));
+            field.Setters.Add(new W.Setter(C.Control.BorderBrushProperty,WpfDesign.Brush("#80708F")));
             field.Setters.Add(new W.Setter(C.Control.PaddingProperty,new W.Thickness(14,10,14,10)));
             field.Setters.Add(new W.Setter(W.FrameworkElement.HeightProperty,48d));
             root.Resources[type]=field;
@@ -134,60 +147,69 @@ internal sealed class WpfHomePresentation : IDisposable
     public void Dispose(){if(disposed)return;disposed=true;foreach(var action in release)action();release.Clear();updateState=copyState=null;if(!host.IsDisposed){host.Child=null;host.Dispose();}}
     const string HomeResources="""
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
- <LinearGradientBrush x:Key="HomeBackdrop" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#181321"/><GradientStop Offset=".5" Color="#10101A"/><GradientStop Offset="1" Color="#151323"/></LinearGradientBrush>
- <LinearGradientBrush x:Key="HomeGlass" StartPoint="0,0" EndPoint=".9,1"><GradientStop Color="#EE292136"/><GradientStop Offset="1" Color="#F21B1927"/></LinearGradientBrush>
- <Style x:Key="HomeCard" TargetType="Border"><Setter Property="CornerRadius" Value="20"/><Setter Property="Padding" Value="24"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#51405F"/><Setter Property="Background" Value="{StaticResource HomeGlass}"/></Style>
- <Style x:Key="IconBadge" TargetType="Border"><Setter Property="Width" Value="42"/><Setter Property="Height" Value="42"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="#403055"/><Setter Property="BorderBrush" Value="#6E4E8A"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="9"/></Style>
+ <LinearGradientBrush x:Key="HomeBackdrop" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#19132F"/><GradientStop Offset=".5" Color="#141027"/><GradientStop Offset="1" Color="#17132E"/></LinearGradientBrush>
+ <LinearGradientBrush x:Key="HomeGlass" StartPoint="0,0" EndPoint=".9,1"><GradientStop Color="#D5473068"/><GradientStop Offset="1" Color="#E924223B"/></LinearGradientBrush>
+ <LinearGradientBrush x:Key="HomeAccent" StartPoint="0,0" EndPoint="1,.7"><GradientStop Color="#B83BFA"/><GradientStop Offset=".5" Color="#851CEC"/><GradientStop Offset="1" Color="#C52AC7"/></LinearGradientBrush>
+ <LinearGradientBrush x:Key="HomeButton" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#493B5F"/><GradientStop Offset="1" Color="#272239"/></LinearGradientBrush>
+ <LinearGradientBrush x:Key="HomeIcon" StartPoint="0,0" EndPoint=".7,1"><GradientStop Color="#B33EF4"/><GradientStop Offset="1" Color="#4D2479"/></LinearGradientBrush>
+ <Style x:Key="HomeCard" TargetType="Border"><Setter Property="CornerRadius" Value="20"/><Setter Property="Padding" Value="24"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#88719F"/><Setter Property="Background" Value="{StaticResource HomeGlass}"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#080414" BlurRadius="24" ShadowDepth="8" Opacity=".3"/></Setter.Value></Setter></Style>
+ <Style x:Key="IconBadge" TargetType="Border"><Setter Property="Width" Value="58"/><Setter Property="Height" Value="58"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="{StaticResource HomeIcon}"/><Setter Property="BorderBrush" Value="#B471E2"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="14"/></Style>
 </ResourceDictionary>
 """;
     const string Layout="""
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Name="HomeWorkspace" KeyboardNavigation.TabNavigation="Cycle">
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <Grid Grid.RowSpan="3" ClipToBounds="True" IsHitTestVisible="False">
-  <Ellipse Width="900" Height="650" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-390,-250,0"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#365F3597"/><GradientStop Offset="1" Color="#005F3597"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
-  <Ellipse Width="700" Height="650" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-350,0,0,-410"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#204B396F"/><GradientStop Offset="1" Color="#004B396F"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+  <Ellipse Width="900" Height="650" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-390,-250,0"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#805F1D9E"/><GradientStop Offset="1" Color="#005F3597"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+  <Ellipse Width="700" Height="650" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-350,0,0,-410"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#704B137F"/><GradientStop Offset="1" Color="#004B396F"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
  </Grid>
+ <Viewbox Grid.RowSpan="3" Stretch="Fill" IsHitTestVisible="False" ClipToBounds="True" Opacity=".8">
+  <Canvas Width="1500" Height="840">
+   <Path Data="M 470,135 C 770,145 850,10 1130,-30 L 1320,-30 C 970,20 870,115 470,135 Z" Stroke="#9750C9" StrokeThickness="1"><Path.Fill><LinearGradientBrush StartPoint="0,1" EndPoint=".8,0"><GradientStop Color="#001B1031"/><GradientStop Offset=".6" Color="#473E1066"/><GradientStop Offset="1" Color="#B48E20BA"/></LinearGradientBrush></Path.Fill></Path>
+   <Path Data="M -40,755 C 90,660 150,720 400,680 C 215,735 115,712 -40,825 Z" Stroke="#9141BC" StrokeThickness="1"><Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#B6A12DE0"/><GradientStop Offset=".45" Color="#533F0F66"/><GradientStop Offset="1" Color="#001B1031"/></LinearGradientBrush></Path.Fill></Path>
+  </Canvas>
+ </Viewbox>
  <Border BorderBrush="#303F344D" BorderThickness="0,0,0,1" Background="#32110F1A">
   <Grid Name="HomeHeader" Margin="30,18,30,16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <ContentControl Name="BrandIcon" Margin="0,0,12,0" VerticalAlignment="Center"/>
-   <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="FlameDesk" FontSize="23" FontWeight="SemiBold"/><TextBlock Text="Απομακρυσμένη υποστήριξη" Foreground="#A79AB8" FontSize="11" Margin="0,2,0,0"/></StackPanel>
+   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Name="BrandTitle" Text="FlameDesk" FontSize="30" FontWeight="SemiBold"/><TextBlock Name="BrandSubtitle" Text="│   Απομακρυσμένη υποστήριξη" Foreground="#BFB4D1" FontSize="16" Margin="18,0,0,0" VerticalAlignment="Center"/></StackPanel>
    <Border Name="HeaderBadge" Grid.Column="2" BorderBrush="#3C64594F" BorderThickness="1" Background="#262E463D" CornerRadius="14" Padding="11,6" Margin="0,0,18,0" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><Ellipse Name="HeaderStatusDot" Width="6" Height="6" Margin="0,0,7,0"/><TextBlock Name="HeaderStatus" FontSize="11" Foreground="#C6DCD2"/></StackPanel></Border>
-   <Button Name="History" Grid.Column="3" Margin="0,0,8,0" VerticalAlignment="Center" Background="Transparent" BorderBrush="Transparent"/>
-   <Button Name="Settings" Grid.Column="4" VerticalAlignment="Center" Background="#292232"/>
+   <Button Name="History" Grid.Column="3" Margin="0,0,8,0" VerticalAlignment="Center" />
+   <Button Name="Settings" Grid.Column="4" VerticalAlignment="Center" Background="{DynamicResource HomeButton}"/>
   </Grid>
  </Border>
  <ScrollViewer Name="WorkspaceScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="30,16,30,24">
-  <Grid MaxWidth="1120" VerticalAlignment="Center"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-   <StackPanel Name="Introduction" Margin="0,0,0,24"><TextBlock Text="Ο ΧΩΡΟΣ ΕΡΓΑΣΙΑΣ ΣΟΥ" FontSize="10" FontWeight="SemiBold" Foreground="#B99DDB" Margin="0,0,0,8"/><TextBlock Text="Η σύνδεσή σου ξεκινά εδώ." FontSize="28" FontWeight="SemiBold"/><TextBlock Text="Μοιράσου το ID σου ή συνδέσου σε έναν άλλο υπολογιστή." Foreground="#AB9FB9" FontSize="13" Margin="0,7,0,0" TextWrapping="Wrap"/></StackPanel>
+  <Grid MaxWidth="1440" VerticalAlignment="Center"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <StackPanel Name="Introduction" Margin="0,0,0,24"><TextBlock Text="Ο ΧΩΡΟΣ ΕΡΓΑΣΙΑΣ ΣΟΥ" FontSize="12" FontWeight="SemiBold" Foreground="#B99DDB" Margin="0,0,0,8"/><TextBlock Text="Η σύνδεσή σου ξεκινά εδώ." FontSize="36" FontWeight="SemiBold"/><TextBlock Text="Μοιράσου το ID σου ή συνδέσου σε έναν άλλο υπολογιστή." Foreground="#C1B8D0" FontSize="16" Margin="0,7,0,0" TextWrapping="Wrap"/></StackPanel>
    <Grid Name="Cards" Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width=".95*"/><ColumnDefinition Width="1.05*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Border Name="LocalCard"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <Grid Margin="0,0,0,24"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="LocalIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Ο υπολογιστής μου" FontSize="18" FontWeight="SemiBold"/><TextBlock Name="DeviceName" Foreground="#AB9BBE" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/></StackPanel></Grid>
-     <StackPanel Grid.Row="1"><TextBlock Text="ΤΟ ID ΣΟΥ" FontSize="10" FontWeight="SemiBold" Foreground="#C1AED5" Margin="0,0,0,9"/>
-      <Border CornerRadius="13" BorderBrush="#69517F" BorderThickness="1" Background="#291E39"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Name="DeviceId" Height="66" MinHeight="0" FontFamily="Segoe UI Semibold" FontSize="29" Background="Transparent" BorderThickness="0" Padding="16,12" VerticalContentAlignment="Center" AutomationProperties.Name="Το ID μου"/><Button Name="Copy" Grid.Column="1" Margin="0,10,10,10" Padding="12,8" Background="#453354" BorderBrush="#71568B" ToolTip="Αντιγραφή του ID"/></Grid></Border>
-      <TextBlock Text="Δώσε αυτό το ID στο άτομο που θα σε υποστηρίξει." Foreground="#AB9FB9" FontSize="12" Margin="0,12,0,0" TextWrapping="Wrap"/>
+     <Grid Margin="0,0,0,24"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="LocalIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Name="LocalTitle" Text="Ο υπολογιστής μου" FontSize="23" FontWeight="SemiBold"/><TextBlock Name="DeviceName" Foreground="#AB9BBE" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/></StackPanel></Grid>
+     <StackPanel Grid.Row="1"><TextBlock Text="Το ID σου" FontSize="14" FontWeight="SemiBold" Foreground="#C1AED5" Margin="0,0,0,9"/>
+      <Border CornerRadius="13" BorderBrush="#A264C8" BorderThickness="1" Background="#55291A42"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Name="DeviceId" Height="78" MinHeight="0" FontFamily="Segoe UI Semibold" FontSize="36" Background="Transparent" BorderThickness="0" Padding="16,12" VerticalContentAlignment="Center" AutomationProperties.Name="Το ID μου"/><Button Name="Copy" Grid.Column="1" Margin="0,10,10,10" Padding="12,8" Background="{DynamicResource HomeIcon}" BorderBrush="#71568B" ToolTip="Αντιγραφή του ID"/></Grid></Border>
+      <TextBlock Text="Δώσε αυτό το ID στο άτομο που θα σε υποστηρίξει." Foreground="#C1B8D0" FontSize="14" Margin="0,12,0,0" TextWrapping="Wrap"/>
      </StackPanel>
-     <StackPanel Grid.Row="3" Margin="0,24,0,0"><Border CornerRadius="10" Background="#45222A29" BorderBrush="#3A496259" BorderThickness="1" Padding="12,10"><StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Ellipse Name="StatusDot" Width="6" Height="6" VerticalAlignment="Top" Margin="0,5,8,0"/><TextBlock Name="ConnectionStatus" Grid.Column="1" FontSize="12" Foreground="#C0C9C4" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Grid><ProgressBar Name="Connecting" Height="3" Margin="0,10,0,0" IsIndeterminate="True" Background="#352C42" Foreground="#BA89F2"/></StackPanel></Border>
+     <StackPanel Grid.Row="3" Margin="0,24,0,0"><Border CornerRadius="10" Background="#70305245" BorderBrush="#78609C79" BorderThickness="1" Padding="12,10"><StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Ellipse Name="StatusDot" Width="10" Height="10" VerticalAlignment="Top" Margin="0,5,8,0"/><TextBlock Name="ConnectionStatus" Grid.Column="1" FontSize="14" Foreground="#C0C9C4" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Grid><ProgressBar Name="Connecting" Height="3" Margin="0,10,0,0" IsIndeterminate="True" Background="#352C42" Foreground="#BA89F2"/></StackPanel></Border>
       <WrapPanel><Button Name="Stop" Margin="0,10,8,0" Background="#4E2630" BorderBrush="#925565"/><Button Name="Resume" Margin="0,10,8,0"/><Button Name="Retry" Margin="0,10,0,0"/></WrapPanel>
      </StackPanel>
     </Grid></Border>
     <Border Name="RemoteCard" Grid.Column="1"><StackPanel>
-     <Grid Name="RemoteHeading" Margin="0,0,0,20"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="RemoteIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Σύνδεση σε άλλο PC" FontSize="18" FontWeight="SemiBold"/><TextBlock Text="Συμπλήρωσε τα στοιχεία του άλλου υπολογιστή." FontSize="11" Foreground="#AB9BBE" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Grid>
+     <Grid Name="RemoteHeading" Margin="0,0,0,20"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="RemoteIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Name="RemoteTitle" Text="Σύνδεση σε άλλο PC" FontSize="23" FontWeight="SemiBold"/><TextBlock Text="Συμπλήρωσε τα στοιχεία του άλλου υπολογιστή." FontSize="11" Foreground="#AB9BBE" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Grid>
      <Label Target="{Binding ElementName=PeerId}" Content="ID υπολογιστή" Foreground="#C7BAD7" FontSize="12" Padding="0,0,0,7"/>
      <TextBox Name="PeerId" AutomationProperties.Name="ID υπολογιστή"/>
      <Label Target="{Binding ElementName=PeerPassword}" Content="Κωδικός πρόσβασης" Foreground="#C7BAD7" FontSize="12" Padding="0,15,0,7"/>
      <PasswordBox Name="PeerPassword" MaxLength="256" AutomationProperties.Name="Κωδικός πρόσβασης"/>
-     <Button Name="Connect" Height="47" FontSize="14" FontWeight="SemiBold" Margin="0,20,0,0"/>
+     <Button Name="Connect" Height="54" FontSize="18" HorizontalContentAlignment="Center" BorderBrush="#CA6FEA" FontWeight="SemiBold" Margin="0,20,0,0"/>
     </StackPanel></Border>
    </Grid>
   </Grid>
  </ScrollViewer>
- <Border Grid.Row="2" BorderBrush="#343F344D" BorderThickness="0,1,0,0" Background="#46100D19" Padding="24,10"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><ContentControl Name="FooterLogo" Margin="0,0,6,0"/><TextBlock Text="FlameDesk" FontSize="11" Foreground="#A89BB7" VerticalAlignment="Center"/></StackPanel>
-  <Button Name="Update" Grid.Column="1" HorizontalAlignment="Right" Background="Transparent" BorderBrush="Transparent" FontSize="11" Padding="10,6"/>
-  <Border Grid.Column="2" Background="#25202E" CornerRadius="7" Padding="8,4" VerticalAlignment="Center" Margin="10,0,12,0"><TextBlock Name="Version" Foreground="#B7A9C6" FontSize="10"/></Border>
-  <Button Name="Exit" Grid.Column="3" Background="Transparent" BorderBrush="Transparent" FontSize="11" Padding="8,6"/>
-  <TextBlock Name="UpdateStatus" Grid.Row="1" Grid.ColumnSpan="4" TextWrapping="Wrap" FontSize="12" Foreground="#D5B6F9" Margin="0,7,0,0" AutomationProperties.LiveSetting="Polite"/>
-  <ProgressBar Name="Download" Grid.Row="2" Grid.ColumnSpan="4" Height="3" Foreground="#B688ED" Background="#31263D" Margin="0,7,0,0"/>
+ <Border Grid.Row="2" BorderBrush="#68513B80" BorderThickness="0,1,0,0" Background="#70110D24" Padding="24,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Border Name="FooterBrand" BorderBrush="#71627F" BorderThickness="0,0,1,0" Padding="0,0,22,0"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><ContentControl Name="FooterLogo" Margin="0,0,8,0"/><TextBlock Text="FlameDesk" FontSize="15" VerticalAlignment="Center"/></StackPanel></Border>
+  <TextBlock Name="UpdateStatus" Grid.Column="1" TextWrapping="Wrap" FontSize="12" Foreground="#D5C6E9" Margin="18,0,12,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+  <Button Name="Update" Grid.Column="2" FontSize="12" Padding="12,8"/>
+  <Border Grid.Column="3" Background="#443A304F" BorderBrush="#655574" BorderThickness="1" CornerRadius="7" Padding="8,4" VerticalAlignment="Center" Margin="12,0,18,0"><TextBlock Name="Version" Foreground="#CDC3DD" FontSize="11"/></Border>
+  <Button Name="Exit" Grid.Column="4" Background="#4E192A" BorderBrush="#94475F" Foreground="#F1A2B6" FontSize="13" Padding="12,8"/>
+  <ProgressBar Name="Download" Grid.Row="2" Grid.ColumnSpan="5" Height="3" Foreground="#B688ED" Background="#31263D" Margin="0,7,0,0"/>
  </Grid></Border>
 </Grid>
 """;
