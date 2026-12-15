@@ -73,12 +73,12 @@ internal sealed partial class RemoteForm : Form
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly BufferedLayoutPanel sessionBar=new(){
-        Name="SessionToolbar",Dock=DockStyle.None,Anchor=AnchorStyles.None,ColumnCount=11,RowCount=1,Margin=Padding.Empty,
-        Padding=new Padding(12,5,12,5),BackColor=Color.FromArgb(12,15,32),SessionGlass=true
+        Name="SessionToolbar",Dock=DockStyle.None,Anchor=AnchorStyles.None,ColumnCount=16,RowCount=1,Margin=Padding.Empty,
+        Padding=new Padding(10,5,10,5),BackColor=Color.FromArgb(15,18,35),SessionGlass=true
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
     readonly ConnectionStatusLabel peerLabel=new(){
-        Name="SessionPeer",AutoSize=true,Dock=DockStyle.Fill,Margin=Padding.Empty,
+        Name="SessionPeer",AutoSize=false,Dock=DockStyle.Fill,Margin=Padding.Empty,
         Font=new Font("Segoe UI Semibold",9),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,
         ForeColor=Theme.Text,DotColor=Theme.Muted,UseMnemonic=false
     };

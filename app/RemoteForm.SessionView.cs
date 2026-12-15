@@ -33,11 +33,10 @@ internal sealed partial class RemoteForm
         SessionGlass=true,BackColor=Theme.Button,Margin=new Padding(3,0,0,0),Padding=Padding.Empty
     };
 
-    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(width>=LogicalToDeviceUnits(1450)?66:
-        width>=LogicalToDeviceUnits(1000)?56:ToolbarHeight);
+    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(width>=LogicalToDeviceUnits(960)?62:ToolbarHeight);
     int ResponsiveRailHeight(int width)=>ResponsiveToolbarHeight(width)+LogicalToDeviceUnits(14);
 
-    int ToolbarWidth(int width)=>Math.Max(0,Math.Min(width-LogicalToDeviceUnits(24),LogicalToDeviceUnits(ToolbarMaxWidth)));
+    int ToolbarWidth(int width)=>Math.Max(0,Math.Min(width-LogicalToDeviceUnits(16),LogicalToDeviceUnits(ToolbarMaxWidth)));
 
     void FitWindowedToolbar(TableLayoutPanel layout)
     {
@@ -391,23 +390,27 @@ internal sealed partial class RemoteForm
         };
         root.SizeChanged+=(_,_)=>FitWindowedToolbar(root);
 
-        sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        for(int i=2;i<sessionBar.ColumnCount;i++)sessionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        // Rebuild the rail as one row with deterministic action widths. Only
+        // the connection details stretch; every other cell is explicitly budgeted.
+        for(int i=0;i<sessionBar.ColumnCount;i++)
+            sessionBar.ColumnStyles.Add(new ColumnStyle(i==1?SizeType.Percent:SizeType.Absolute,i==1?100:0));
         sessionBar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         sessionBar.Font=new Font("Segoe UI",9);
-        var brand=new TableLayoutPanel{Name="SessionBrand",AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-            ColumnCount=2,RowCount=1,Anchor=AnchorStyles.Left,Margin=new Padding(0,0,12,0)};
-        brand.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        brand.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        brand.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(30,30),Margin=new Padding(0,0,7,0)},0,0);
+        var brand=new TableLayoutPanel{Name="SessionBrand",Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,
+            Margin=new Padding(0,0,9,0),BackColor=Color.Transparent};
+        brand.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,34));
+        brand.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        brand.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        brand.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(30,30),Anchor=AnchorStyles.None,Margin=Padding.Empty},0,0);
         var wordmark=Theme.Caption(Program.AppName,12,true);
-        wordmark.ForeColor=Theme.Text;wordmark.Anchor=AnchorStyles.Left;wordmark.Margin=Padding.Empty;
+        wordmark.AutoSize=false;wordmark.Dock=DockStyle.Fill;wordmark.TextAlign=ContentAlignment.MiddleLeft;
+        wordmark.ForeColor=Theme.Text;wordmark.Margin=Padding.Empty;
         brand.Controls.Add(wordmark,1,0);
         sessionBar.Controls.Add(brand,0,0);
 
         var details=new TableLayoutPanel{
-            Name="SessionDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(2,1,8,1)
+            Name="SessionDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(4,2,9,2),
+            BackColor=Color.Transparent
         };
         details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         details.RowStyles.Add(new RowStyle(SizeType.Percent,50));
@@ -415,28 +418,25 @@ internal sealed partial class RemoteForm
         details.Controls.Add(peerLabel,0,0);
         details.Controls.Add(remoteStats,0,1);
         sessionBar.Controls.Add(details,1,0);
-        toolbarMonitors.Anchor=AnchorStyles.Right;
-        toolbarMonitors.Margin=new Padding(4,0,0,0);
+        toolbarMonitors.Anchor=AnchorStyles.None;
+        toolbarMonitors.Margin=Padding.Empty;
+        toolbarMonitors.BackColor=Color.Transparent;
         sessionBar.Controls.Add(toolbarMonitors,2,0);
-        // Expanded controls are only shown when the same one-row rail has room.
-        // Narrow windows retain the existing menus and all existing actions.
-        FlowLayoutPanel Group(string name,params ActionButton[] buttons){
-            var group=new FlowLayoutPanel{Name=name,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-                WrapContents=false,Anchor=AnchorStyles.Right,Margin=new Padding(8,0,0,0),Padding=Padding.Empty,
-                BackColor=Color.Transparent};
-            foreach(var button in buttons){
-                button.Size=new Size(LogicalToDeviceUnits(42),LogicalToDeviceUnits(42));
-                button.Anchor=AnchorStyles.None;group.Controls.Add(button);
-                monitorTips.SetToolTip(button,button.AccessibleName);
-            }
-            return group;
-        }
-        var shortcuts=Group("SessionShortcuts",toolbarFocus,toolbarFiles,toolbarAudio,toolbarDisplay);
-        var powers=Group("SessionPowerShortcuts",toolbarRestart,toolbarSas,toolbarShutdown);
-        foreach(var button in new[]{toolbarRestart,toolbarSas,toolbarShutdown}){
-            button.SessionIconLabel=true;
-            button.Size=new Size(LogicalToDeviceUnits(92),LogicalToDeviceUnits(50));
-            button.Font=new Font("Segoe UI Semibold",8);
+
+        // Actions are real keyboard-accessible buttons, not a painted overlay.
+        // Leave the existing menus available when the rail is narrow.
+        var actions=new[]{toolbarFocus,toolbarFiles,toolbarAudio,toolbarDisplay,
+            toolbarRestart,toolbarSas,toolbarShutdown,systemActionsButton,
+            remoteUpdateButton,streamOptionsButton,fullScreenButton,toolbarMinimize,remoteStop};
+        for(int i=0;i<actions.Length;i++){
+            var button=actions[i];
+            button.AutoSize=false;button.MinimumSize=Size.Empty;
+            button.Margin=new Padding(2,0,2,0);button.Anchor=AnchorStyles.None;
+            button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
+            button.BackColor=Theme.Button;
+            if(button==remoteStop)button.BackColor=Color.FromArgb(61,30,40);
+            sessionBar.Controls.Add(button,i+3,0);
+            monitorTips.SetToolTip(button,button.AccessibleName);
         }
         toolbarSas.Enabled=false;
         monitorTips.SetToolTip(toolbarSas,"Μη διαθέσιμο Ctrl+Alt+Del στην τρέχουσα έκδοση.");
@@ -447,50 +447,50 @@ internal sealed partial class RemoteForm
         toolbarRestart.Click+=async (_,_)=>await RequestPowerAsync("restartPC");
         toolbarShutdown.Click+=async (_,_)=>await RequestPowerAsync("shutdownPC");
         toolbarMinimize.Click+=(_,_)=>WindowState=FormWindowState.Minimized;
-        sessionBar.Controls.Add(shortcuts,3,0);
-        sessionBar.Controls.Add(powers,4,0);
-        var actions=new[]{fullScreenButton,streamOptionsButton,systemActionsButton,remoteUpdateButton,toolbarMinimize,remoteStop};
-        for(int i=0;i<actions.Length;i++){
-            var button=actions[i];
-            button.AutoSize=false;
-            button.Margin=new Padding(5,0,0,0);
-            button.Anchor=AnchorStyles.Right;
-            button.Padding=Padding.Empty;
-            button.SessionGlass=true;button.SessionDanger=button==remoteStop;
-            if(button!=remoteStop)button.BackColor=Color.FromArgb(33,38,53);
-            if(button==streamOptionsButton)button.Margin=new Padding(11,0,0,0);
-            sessionBar.Controls.Add(button,i+5,0);
-        }
+
         void FitMonitors(){
+            int D(int value)=>LogicalToDeviceUnits(value);
             int width=sessionBar.ClientSize.Width;
-            brand.Visible=width>=LogicalToDeviceUnits(780);
-            bool spacious=width>=LogicalToDeviceUnits(1000);
-            wideSessionToolbar=width>=LogicalToDeviceUnits(1450);
-            shortcuts.Visible=powers.Visible=toolbarMinimize.Visible=wideSessionToolbar;
-            systemActionsButton.Visible=!wideSessionToolbar;
-            // Keep the compact action order unchanged; wide controls sit in groups.
-            fullScreenButton.Glyph=ButtonGlyph.Fullscreen;
-            foreach(var button in new[]{toolbarFocus,toolbarFiles,toolbarAudio,toolbarDisplay})
-                button.Size=new Size(LogicalToDeviceUnits(42),LogicalToDeviceUnits(42));
-            foreach(var button in new[]{toolbarRestart,toolbarSas,toolbarShutdown})
-                button.Size=new Size(LogicalToDeviceUnits(92),LogicalToDeviceUnits(50));
-            foreach(var button in actions)
-                button.Size=new Size(LogicalToDeviceUnits(
-                    button==remoteStop&&width>=LogicalToDeviceUnits(780)&&!wideSessionToolbar?(spacious?140:115):
-                    button==remoteUpdateButton&&button.ShowsUpdateProgress&&width>=LogicalToDeviceUnits(780)?(remoteInstalling?148:90):spacious?44:36),LogicalToDeviceUnits(spacious?42:34));
-            int actionWidth=actions.Where(button=>wideSessionToolbar?button!=systemActionsButton:button!=toolbarMinimize)
-                .Sum(button=>button.Width+button.Margin.Horizontal);
-            int extra=width>=LogicalToDeviceUnits(780)?LogicalToDeviceUnits(145):0;
-            if(wideSessionToolbar)extra+=shortcuts.GetPreferredSize(Size.Empty).Width+shortcuts.Margin.Horizontal+
-                powers.GetPreferredSize(Size.Empty).Width+powers.Margin.Horizontal+LogicalToDeviceUnits(90);
-            int budget=width-sessionBar.Padding.Horizontal-actionWidth-extra-LogicalToDeviceUnits(150);
-            toolbarMonitors.SetSlots(toolbarMonitors.FitSlots(budget));
-            if(sessionBar.Width>2&&sessionBar.Height>2){
-                using var shape=Theme.Round(sessionBar.ClientRectangle,LogicalToDeviceUnits(wideSessionToolbar?24:18));
-                var previous=sessionBar.Region;
-                sessionBar.Region=new Region(shape);
-                previous?.Dispose();
-            }
+            if(width<1)return;
+            sessionBar.SuspendLayout();
+            try{
+                sessionBar.Padding=new Padding(D(10),D(5),D(10),D(5));
+                wideSessionToolbar=width>=D(960);
+                bool labeledPower=width>=D(1120);
+                bool showBrand=width>=D(780);
+                brand.Visible=showBrand;
+                sessionBar.ColumnStyles[0].Width=showBrand?D(140):0;
+                brand.ColumnStyles[0].Width=D(34);
+                // Compact mode retains at least two monitor slots; the overflow
+                // remains reachable even with a large multi-monitor host.
+                int slots=width>=D(1600)?4:width>=D(1120)?3:2;
+                toolbarMonitors.SetSlots(slots);
+                sessionBar.ColumnStyles[2].Width=D(36*slots+8);
+                foreach(var button in actions){
+                    bool expanded=button==toolbarFocus||button==toolbarFiles||button==toolbarAudio||
+                        button==toolbarDisplay||button==toolbarRestart||button==toolbarSas||
+                        button==toolbarShutdown||button==toolbarMinimize;
+                    bool visible=expanded?wideSessionToolbar:button!=systemActionsButton||!wideSessionToolbar;
+                    bool power=button==toolbarRestart||button==toolbarSas||button==toolbarShutdown;
+                    button.Visible=visible;
+                    button.SessionIconLabel=power&&labeledPower;
+                    int buttonWidth=wideSessionToolbar?38:36;
+                    if(power&&labeledPower)buttonWidth=80;
+                    if(button==remoteStop&&!wideSessionToolbar&&showBrand)buttonWidth=110;
+                    if(button==remoteUpdateButton&&button.ShowsUpdateProgress&&width>=D(780))
+                        buttonWidth=remoteInstalling?132:80;
+                    button.Size=new Size(D(buttonWidth),D(wideSessionToolbar?(power&&labeledPower?46:40):34));
+                    int column=sessionBar.GetColumn(button);
+                    int gap=wideSessionToolbar&&(button==toolbarFocus||button==toolbarRestart||button==remoteUpdateButton||button==streamOptionsButton)?6:0;
+                    button.Margin=new Padding(D(2+gap),0,D(2),0);
+                    sessionBar.ColumnStyles[column].Width=visible?button.Width+button.Margin.Horizontal:0;
+                }
+                if(sessionBar.Width>2&&sessionBar.Height>2){
+                    using var shape=Theme.Round(sessionBar.ClientRectangle,D(wideSessionToolbar?21:15));
+                    sessionBar.Region=new Region(shape);
+                }
+            }finally{sessionBar.ResumeLayout(true);}
+            sessionBar.Invalidate();
         }
         refitToolbarActions=FitMonitors;
         sessionBar.SizeChanged+=(_,_)=>FitMonitors();

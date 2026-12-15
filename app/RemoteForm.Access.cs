@@ -161,6 +161,7 @@ internal sealed partial class RemoteForm
             CanControl?Color.FromArgb(237,185,104):Theme.Muted);
         streamOptionsButton.Enabled=CanControl;
         systemActionsButton.Enabled=CanControl;
+        RefreshToolbarShortcuts();
         remoteStop.Enabled=CanControl||IsReconnectingAfterUpdate;
         RefreshRemoteUpdateButton();
         resume.Visible=paused&&Configured&&session==null&&!busy;

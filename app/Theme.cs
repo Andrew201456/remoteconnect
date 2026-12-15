@@ -168,43 +168,29 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         }
         base.OnPaintBackground(e);
         if(!SessionGlass||SystemInformation.HighContrast||Width<5||Height<5)return;
-        var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-        int radius=LogicalToDeviceUnits(Width>=LogicalToDeviceUnits(1450)?24:18);
+        var g=e.Graphics;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+        // A single continuous dark surface avoids opaque rectangles behind
+        // WinForms child controls. Only the rim carries the bright gradient.
+        int radius=LogicalToDeviceUnits(Width>=LogicalToDeviceUnits(960)?21:15);
         using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-3),radius);
-        using var fill=new LinearGradientBrush(ClientRectangle,Color.FromArgb(28,12,48),Color.FromArgb(9,14,30),0f);
-        fill.InterpolationColors=new ColorBlend{Colors=[Color.FromArgb(31,12,55),Color.FromArgb(11,14,31),
-            Color.FromArgb(10,22,44),Color.FromArgb(29,12,41)],Positions=[0f,.28f,.72f,1f]};
-        g.FillPath(fill,shape);
-        var saved=g.Save();g.SetClip(shape);
-        // Subtle violet and electric-blue ribbons along the lower edge.
-        using(var ribbon=new GraphicsPath()){
-            ribbon.AddBezier(0,Height-7,Width*.12f,Height-43,Width*.16f,Height+14,Width*.30f,Height-3);
-            ribbon.AddLine(Width*.30f,Height-3,Width*.30f,Height);
-            ribbon.AddLine(Width*.30f,Height,0,Height);ribbon.CloseFigure();
-            using var brush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(175,97,20,230),Color.FromArgb(0,80,40,220),0f);
-            g.FillPath(brush,ribbon);
-        }
-        using(var ribbon=new GraphicsPath()){
-            ribbon.AddBezier(Width*.40f,Height,Width*.52f,Height-36,Width*.62f,Height+7,Width*.79f,Height-4);
-            ribbon.AddLine(Width*.79f,Height-4,Width*.79f,Height);
-            ribbon.AddLine(Width*.79f,Height,Width*.40f,Height);ribbon.CloseFigure();
-            using var brush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(80,57,30,235),Color.FromArgb(160,0,169,255),0f);
-            g.FillPath(brush,ribbon);
-        }
-        using var glow=new LinearGradientBrush(ClientRectangle,Color.FromArgb(190,51,255),Color.FromArgb(255,45,165),0f);
-        glow.InterpolationColors=new ColorBlend{Colors=[Color.FromArgb(205,61,255),Color.FromArgb(115,79,255),
-            Color.FromArgb(28,182,255),Color.FromArgb(90,107,255),Color.FromArgb(255,51,178)],Positions=[0f,.25f,.53f,.78f,1f]};
-        using(var halo=new Pen(Color.FromArgb(85,119,63,255),LogicalToDeviceUnits(5)))g.DrawPath(halo,shape);
-        using(var line=new Pen(glow,LogicalToDeviceUnits(2)))g.DrawPath(line,shape);
-        using(var divider=new Pen(Color.FromArgb(88,144,157,220))){
-            foreach(int column in new[]{0,1,2,3,4}){
-                if(GetControlFromPosition(column,0) is not {Visible:true} child||child.Width<1)continue;
-                int x=child.Right+LogicalToDeviceUnits(3);
-                if(x>Width-LogicalToDeviceUnits(14))continue;
+        using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(193,59,255),Color.FromArgb(255,66,167),0f);
+        edgeBrush.InterpolationColors=new ColorBlend{
+            Colors=[Color.FromArgb(193,59,255),Color.FromArgb(111,82,255),Color.FromArgb(32,183,255),
+                Color.FromArgb(101,94,255),Color.FromArgb(255,66,167)],
+            Positions=[0f,.26f,.53f,.78f,1f]};
+        using(var halo=new Pen(Color.FromArgb(54,118,66,235),LogicalToDeviceUnits(5)))g.DrawPath(halo,shape);
+        using(var rim=new Pen(edgeBrush,Math.Max(1f,LogicalToDeviceUnits(2))))g.DrawPath(rim,shape);
+        using var divider=new Pen(Color.FromArgb(73,80,113));
+        int[] columns=GetColumnWidths();
+        int x=Padding.Left;
+        for(int i=0;i<columns.Length;i++){
+            x+=columns[i];
+            if(columns[i]==0||i is not (0 or 1 or 2 or 6 or 9 or 10))continue;
+            if(x<Width-Padding.Right-3)
                 g.DrawLine(divider,x,LogicalToDeviceUnits(12),x,Height-LogicalToDeviceUnits(12));
-            }
         }
-        g.Restore(saved);
     }
 }
 
@@ -400,13 +386,13 @@ internal sealed class ActionButton : Button
 
         int inset=1+(int)Math.Round(pressAmount);
         using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),
-            StatusPill?Height/2:HomePrimary||SessionGlass?13:10);
+            StatusPill?Height/2:HomePrimary?13:SessionGlass?10:10);
         if(!Quiet||hover>0){
             using Brush fill=SessionGlass&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
-                    SessionDanger?Blend(Color.FromArgb(99,28,63),Color.FromArgb(145,43,79),hover):
-                        Blend(selected?Color.FromArgb(83,48,159):Color.FromArgb(40,47,83),Color.FromArgb(89,76,151),hover),
-                    SessionDanger?Color.FromArgb(62,23,45):selected?Color.FromArgb(48,35,111):Color.FromArgb(23,28,53),35f)
+                    SessionDanger?Blend(Color.FromArgb(113,28,62),Color.FromArgb(158,43,83),hover):
+                        Blend(selected?Color.FromArgb(129,48,203):Color.FromArgb(36,43,69),Color.FromArgb(87,71,145),hover),
+                    SessionDanger?Color.FromArgb(48,21,43):selected?Color.FromArgb(48,39,126):Color.FromArgb(20,25,46),35f)
                 : HomePrimary&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
                     Blend(Color.FromArgb(175,56,236),Color.FromArgb(204,91,255),hover),

@@ -1696,7 +1696,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             viewport.Height>form.ClientSize.Height*0.85,
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         var details=(TableLayoutPanel)sessionPeer.Parent!;
-        var toolbarControls=new Control[]{details,toolbarMonitors,fullscreenButton,settingsButton,systemButton,remoteUpdate,disconnectButton};
+        var toolbarControls=new Control[]{details,toolbarMonitors,systemButton,remoteUpdate,settingsButton,fullscreenButton,disconnectButton};
         var visibleMonitors=toolbarMonitors.Controls.OfType<ActionButton>().Where(b=>b.Visible).ToArray();
         Check(visibleMonitors.Select(b=>b.Text).SequenceEqual(["1","2"])&&
             visibleMonitors.All(b=>b.TabStop&&b.Glyph==ButtonGlyph.Monitor&&toolbarMonitors.ClientRectangle.Contains(b.Bounds))&&
@@ -1736,6 +1736,21 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
                 toolbarMonitors.Controls.OfType<ActionButton>().Any(b=>b.Visible&&b.Name=="MonitorOverflow")&&
                 sessionToolbar.ClientRectangle.Contains(disconnectButton.Bounds),
                 "overflow keeps the selected monitor and the remaining screen menu reachable");
+        }
+        if(width==wideWidth){
+            // Exercise the default connected window, not just the compact home window.
+            form.ClientSize=new Size(1180,760);
+            sessionRoot.PerformLayout();sessionToolbar.PerformLayout();Application.DoEvents();
+            var expandedNames=new[]{"SessionFocus","SessionFilesShortcut","SessionAudioShortcut","SessionDisplayShortcut",
+                "SessionRestartShortcut","SessionSasShortcut","SessionShutdownShortcut","SessionMinimize"};
+            var expanded=expandedNames.Select(name=>controls.OfType<ActionButton>().Single(b=>b.Name==name)).ToArray();
+            Check(expanded.All(b=>b.Visible&&b.Width>0&&sessionToolbar.ClientRectangle.Contains(b.Bounds))&&
+                !systemButton.Visible&&sessionToolbar.ClientRectangle.Contains(disconnectButton.Bounds),
+                "default connected window exposes the rebuilt toolbar shortcuts without clipping");
+            var laidOut=sessionToolbar.Controls.Cast<Control>().Where(c=>c.Visible&&c.Width>0).OrderBy(c=>c.Left).ToArray();
+            Check(laidOut.Zip(laidOut.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
+                "expanded toolbar cells never overlap");
+            form.ClientSize=new Size(width,homeHeight);
         }
         setMonitors.Invoke(form,[Array.Empty<MonitorInfo>()]);
         sessionRoot.Hide();
