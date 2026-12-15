@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>FlameDesk.Service</AssemblyName>
     <Product>FlameDesk Session Service</Product>
+    <ApplicationIcon>../app/FlameSupport.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

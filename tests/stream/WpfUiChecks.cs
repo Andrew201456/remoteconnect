@@ -27,6 +27,8 @@ internal static class WpfUiChecks
         int clicks=0;join.Click+=(_,_)=>clicks++;
         using(var view=new WpfHomePresentation(owner,native,own,peer,password,copy,join,settings,history,update,exit,stop,resume,retry,status,progress,connecting,_=>{})){
             owner.Show();F.Application.DoEvents();
+            Check(view.Find<C.ContentControl>("BrandIcon").Content is C.Image logo&&ReferenceEquals(logo.Source,AppBrand.Logo),"home uses the executable's canonical logo");
+            Check(view.Find<C.ContentControl>("FooterLogo").Content is C.Image footerLogo&&ReferenceEquals(footerLogo.Source,AppBrand.Logo),"footer shares the same logo");
             Check(view.Find<C.TextBox>("DeviceId").IsReadOnly,"local ID is selectable and read-only");
             view.Find<C.TextBox>("PeerId").Text="987 654 321";
             Check(peer.Text=="987 654 321","peer edit reaches existing connection state");
@@ -46,7 +48,14 @@ internal static class WpfUiChecks
             foreach(var size in new[]{new System.Drawing.Size(650,478),new System.Drawing.Size(1000,600),new System.Drawing.Size(1500,840)}){
                 owner.ClientSize=size;F.Application.DoEvents();view.View.UpdateLayout();
                 var remote=view.Find<C.Border>("RemoteCard");
-                Check(C.Grid.GetRow(remote)==(WpfHomePresentation.StackCards(view.View.ActualWidth)?1:0),"compact cards stack and wide cards share a row");
+                bool compact=WpfHomePresentation.StackCards(view.View.ActualWidth);
+                Check(C.Grid.GetRow(remote)==0&&C.Grid.GetRow(view.Find<C.Border>("LocalCard"))==(compact?1:0),"compact layout puts the connection form first and wide cards share a row");
+                if(compact){
+                    var connect=view.Find<C.Button>("Connect");var scroll=view.Find<C.ScrollViewer>("WorkspaceScroll");
+                    var point=connect.TranslatePoint(new W.Point(0,connect.ActualHeight),scroll);
+                    Check(point.Y<=scroll.ActualHeight+1,"compact connection action is visible without scrolling past the device card");
+                }
+                Check(view.Find<C.TextBox>("PeerId").ActualHeight>=44&&view.Find<C.PasswordBox>("PeerPassword").ActualHeight>=44,"fields preserve usable target sizes");
                 Check(view.Find<C.Button>("Exit").ActualWidth>0&&view.Find<C.Button>("Settings").ActualWidth>0,"header and footer remain available");
                 Capture(view.View,"home-"+size.Width+"x"+size.Height);
             }
@@ -90,6 +99,7 @@ internal static class WpfUiChecks
         using var presentation=new WpfSettingsPresentation(workspace,form);presentation.Attach();form.Show();F.Application.DoEvents();
         var host=form.Controls.OfType<System.Windows.Forms.Integration.ElementHost>().Single();
         var root=(W.FrameworkElement)host.Child;
+        Check(Descendants<C.Image>(root).Any(image=>ReferenceEquals(image.Source,AppBrand.Logo)),"settings use the canonical application logo");
         var password=Descendants<C.PasswordBox>(root).Single();Check(password.Password==secret.Text,"settings password is populated");
         password.Password="updated-password";Check(secret.Text==password.Password,"settings edits reach storage source");
         var toggle=Descendants<C.Primitives.ToggleButton>(root).Single();toggle.IsChecked=true;
@@ -126,6 +136,7 @@ internal static class WpfUiChecks
         var files=new F.ToolStripMenuItem("Μεταφορά αρχείων"){Checked=true};source.Items.Add(files);
         using var tray=new WpfTrayPresentation(owner,source,()=>{});tray.Show();F.Application.DoEvents();
         var menu=tray.View!;Check(menu.Items.Count==4,"tray retains separators and omits unavailable actions");
+        Check(((C.MenuItem)menu.Items[0]).Icon is C.Image logo&&ReferenceEquals(logo.Source,AppBrand.Logo),"tray popup shares the executable logo");
         Check(!((C.MenuItem)menu.Items[0]).IsEnabled&&((C.MenuItem)menu.Items[3]).IsChecked,"tray preserves disabled and checked state");
         ((C.MenuItem)menu.Items[1]).RaiseEvent(new W.RoutedEventArgs(C.MenuItem.ClickEvent));
         Check(clicks==1&&!menu.IsOpen,"tray command executes once and dismisses popup");

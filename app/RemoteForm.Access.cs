@@ -67,7 +67,7 @@ internal sealed partial class RemoteForm
         if(trayDisconnectItem!=null)trayDisconnectItem.Available=IsReconnectingAfterUpdate||(session!=null&&!listening);
         if(trayPauseItem!=null)trayPauseItem.Available=Configured&&!paused;
         if(trayResumeItem!=null)trayResumeItem.Available=Configured&&paused;
-        var icon=incoming?SystemIcons.Shield:FlameMark.AppIcon;
+        var icon=FlameMark.AppIcon;
         if(!ReferenceEquals(appTray.Icon,icon))appTray.Icon=icon;
         string tip=$"{Program.AppName} — {state}";
         if(appTray.Text!=tip)appTray.Text=tip;
@@ -609,7 +609,7 @@ internal sealed partial class RemoteForm
         var notice = new AccessNoticeForm {
             Text = $"{Program.AppName} • Εισερχόμενη σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
             ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
-            Icon=SystemIcons.Shield,
+            Icon=FlameMark.AppIcon,
             BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,161),
             Font = new Font("Segoe UI",10,FontStyle.Bold)
         };

@@ -713,7 +713,7 @@ internal sealed class FlameMark : Control
 {
     internal static readonly Icon AppIcon=LoadIcon();
     static Icon LoadIcon(){
-        using var stream=typeof(FlameMark).Assembly.GetManifestResourceStream("FlameSupport.Icon");
+        using var stream=typeof(FlameMark).Assembly.GetManifestResourceStream(AppBrand.IconResource);
         if(stream==null)return SystemIcons.Application;
         using var original=new Icon(stream,64,64);
         return (Icon)original.Clone();

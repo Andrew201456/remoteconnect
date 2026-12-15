@@ -18,28 +18,12 @@ internal sealed class HomeEmblem : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g=e.Graphics;
+        if(symbol==HomeSymbol.Flame){g.DrawIcon(FlameMark.AppIcon,ClientRectangle);return;}
         var state=g.Save();
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.ScaleTransform(Width/40f,Height/40f);
-        if(symbol==HomeSymbol.Flame)DrawFlame(g);
-        else DrawComputer(g);
+        DrawComputer(g);
         g.Restore(state);
-    }
-
-    internal static void DrawFlame(Graphics g)
-    {
-        using var shape=new GraphicsPath();
-        shape.AddBezier(16,37,5,34,4,23,11,15);
-        shape.AddBezier(11,15,12,22,18,14,21,2);
-        shape.AddBezier(21,2,27,11,28,15,27,21);
-        shape.AddBezier(27,21,31,20,32,17,32,15);
-        shape.AddBezier(32,15,39,26,34,36,25,38);
-        shape.AddBezier(25,38,28,32,24,28,23,25);
-        shape.AddBezier(23,25,17,30,16,34,16,37);
-        shape.CloseFigure();
-        using var fill=new LinearGradientBrush(new Point(18,3),new Point(7,38),
-            Color.FromArgb(120,72,244),Color.FromArgb(238,71,178));
-        g.FillPath(fill,shape);
     }
 
     void DrawComputer(Graphics g)

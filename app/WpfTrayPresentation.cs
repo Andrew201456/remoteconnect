@@ -23,7 +23,7 @@ internal sealed class WpfTrayPresentation(F.Form owner,F.ContextMenuStrip source
             string icon=title.Contains("Έξοδος",StringComparison.Ordinal)?"exit":
                 title.Contains("αρχεί",StringComparison.Ordinal)?"files":entry.Enabled?"shield":"info";
             var item=new C.MenuItem{Header=title,IsEnabled=entry.Enabled,
-                IsChecked=entry is F.ToolStripMenuItem {Checked:true},Icon=WpfDesign.Icon(icon,17)};
+                IsChecked=entry is F.ToolStripMenuItem {Checked:true},Icon=!entry.Enabled&&entry==source.Items[0]?AppBrand.CreateLogo(20):WpfDesign.Icon(icon,17)};
             if(icon=="exit")item.Foreground=WpfDesign.Brush("#F4A9BC");
             item.Click+=(_,_)=>{Close();if(!disposed&&!entry.IsDisposed&&entry.Enabled&&entry.Available)entry.PerformClick();};
             popup.Items.Add(item);

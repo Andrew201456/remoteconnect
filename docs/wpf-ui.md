@@ -42,3 +42,18 @@ Linux can cross-compile this code but cannot execute WindowsDesktop tests.
 Physical mixed-DPI displays, taskbar positioning, Narrator and interactive
 keyboard traversal still require a Windows desktop review; CI screenshots do
 not establish that those hardware-specific interactions have been verified.
+
+## Home visual system and brand
+
+The home uses its own compact presentation styles on top of the shared control
+contracts. At narrow widths the connection card precedes the device card so the
+primary action remains in the first viewport. At wider widths the two cards
+share a row and height. The introductory text and header availability badge
+collapse when space is limited. Availability comes from the existing connection
+state; the device name comes from the local machine.
+
+`AppBrand` is the canonical WPF logo provider. It copies and freezes the existing
+embedded executable ICO used by `FlameMark.AppIcon`; no independently drawn flame
+is maintained. Home, footer, settings, tray popup, native brand controls, title
+bars, installers and the service executable share that asset. The tray keeps the
+brand during incoming sessions; status remains visible in the menu and tooltip.

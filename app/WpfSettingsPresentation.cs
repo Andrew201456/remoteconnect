@@ -39,7 +39,9 @@ internal sealed class WpfSettingsPresentation : IDisposable
         root.SizeChanged+=(_,_)=>{root.ColumnDefinitions[0].Width=new W.GridLength(root.ActualWidth<760?184:218);page.Margin=T(root.ActualWidth<760?16:28);};
         root.ColumnDefinitions.Add(new C.ColumnDefinition());
         var side=new C.Border{Background=B("#211831"),Padding=T(16),Child=new C.ScrollViewer{Content=nav,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=C.ScrollBarVisibility.Disabled}};
-        nav.Children.Add(Text("FlameDesk",27,true));
+        var brand=new C.StackPanel{Orientation=C.Orientation.Horizontal,Margin=new W.Thickness(0,0,0,3)};
+        var logo=AppBrand.CreateLogo(30);logo.Margin=new W.Thickness(0,0,9,0);brand.Children.Add(logo);
+        brand.Children.Add(Text(Program.AppName,23,true));nav.Children.Add(brand);
         var caption=Text("ΡΥΘΜΙΣΕΙΣ",12);caption.Margin=new W.Thickness(0,5,0,24);nav.Children.Add(caption);
         root.Children.Add(side);
         page.Margin=T(28);scroll.Content=page;C.Grid.SetColumn(scroll,1);root.Children.Add(scroll);
