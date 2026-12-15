@@ -1746,8 +1746,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             homeRoot.Hide();
             sessionRoot.Show();
             sessionRoot.PerformLayout();sessionToolbar.PerformLayout();Application.DoEvents();
-            var expandedNames=new[]{"SessionFocus","SessionFilesShortcut","SessionAudioShortcut","SessionDisplayShortcut",
-                "SessionRestartShortcut","SessionSasShortcut","SessionShutdownShortcut","SessionMinimize"};
+            var expandedNames=new[]{"SessionAudioShortcut","SessionRestartShortcut","SessionShutdownShortcut"};
+            Check(!controls.Any(c=>c.Name is "SessionFocus" or "SessionFilesShortcut" or "SessionDisplayShortcut" or "SessionSasShortcut" or "SessionMinimize"),
+                "visual reference does not introduce redundant or unsupported toolbar actions");
             var expanded=expandedNames.Select(name=>controls.OfType<ActionButton>().Single(b=>b.Name==name)).ToArray();
             Check(expanded.All(b=>b.Visible&&b.Width>0&&sessionToolbar.ClientRectangle.Contains(b.Bounds))&&
                 !systemButton.Visible&&sessionToolbar.ClientRectangle.Contains(disconnectButton.Bounds),

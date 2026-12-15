@@ -187,7 +187,7 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         int x=Padding.Left;
         for(int i=0;i<columns.Length;i++){
             x+=columns[i];
-            if(columns[i]==0||i is not (0 or 1 or 2 or 6 or 9 or 10))continue;
+            if(columns[i]==0||i is not (0 or 2 or 5 or 6 or 7))continue;
             if(x<Width-Padding.Right-3)
                 g.DrawLine(divider,x,LogicalToDeviceUnits(12),x,Height-LogicalToDeviceUnits(12));
         }
@@ -522,10 +522,12 @@ internal sealed class ActionButton : Button
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
             return;
         }
-        int x=(Width-16)/2,y=SessionIconLabel?LogicalToDeviceUnits(7):(Height-16)/2;
-        if(SessionIconLabel)
-            TextRenderer.DrawText(graphics,Text,Font,new Rectangle(2,y+20,Math.Max(1,Width-4),Math.Max(1,Height-y-22)),ink,
-                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        int x=SessionIconLabel?LogicalToDeviceUnits(10):(Width-16)/2,y=(Height-16)/2;
+        if(SessionIconLabel){
+            int left=x+LogicalToDeviceUnits(23);
+            TextRenderer.DrawText(graphics,Text,Font,new Rectangle(left,0,Math.Max(1,Width-left-LogicalToDeviceUnits(5)),Height),ink,
+                TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        }
         using var stroke=new Pen(ink,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
         if(glyph==ButtonGlyph.Pointer){
             graphics.DrawLines(stroke,[new(x+3,y+1),new(x+3,y+14),new(x+7,y+10),new(x+11,y+15),new(x+14,y+13),new(x+10,y+8),new(x+15,y+7),new(x+3,y+1)]);
