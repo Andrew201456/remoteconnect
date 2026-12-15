@@ -152,6 +152,6 @@ internal sealed class WpfSettingsPresentation : IDisposable
     public void Dispose(){
         if(disposed)return;disposed=true;owner.Shown-=OnShown;source.EnabledChanged-=OnSourceEnabled;
         foreach(var release in unsubscribe)release();unsubscribe.Clear();refresh.Clear();
-        host.Child=null;host.Dispose();
+        if(!host.IsDisposed){host.Child=null;host.Dispose();}
     }
 }

@@ -94,7 +94,7 @@ internal sealed class WpfHomePresentation : IDisposable
         source.TextChanged+=Update;source.EnabledChanged+=Update;source.VisibleChanged+=Update;
         release.Add(()=>{source.TextChanged-=Update;source.EnabledChanged-=Update;source.VisibleChanged-=Update;});sync();
     }
-    public void Dispose(){if(disposed)return;disposed=true;foreach(var action in release)action();release.Clear();updateState=copyState=null;host.Child=null;host.Dispose();}
+    public void Dispose(){if(disposed)return;disposed=true;foreach(var action in release)action();release.Clear();updateState=copyState=null;if(!host.IsDisposed){host.Child=null;host.Dispose();}}
     const string Layout="""
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Name="HomeWorkspace" KeyboardNavigation.TabNavigation="Cycle">
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
