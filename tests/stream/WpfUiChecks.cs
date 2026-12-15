@@ -139,11 +139,12 @@ internal static class WpfUiChecks
         view.UpdateLayout();
         var bitmap=new M.Imaging.RenderTargetBitmap(Math.Max(1,(int)Math.Ceiling(view.ActualWidth)),Math.Max(1,(int)Math.Ceiling(view.ActualHeight)),96,96,M.PixelFormats.Pbgra32);
         bitmap.Render(view);var encoder=new M.Imaging.PngBitmapEncoder();encoder.Frames.Add(M.Imaging.BitmapFrame.Create(bitmap));
-        Directory.CreateDirectory("ui-previews");using var output=File.Create(Path.Combine("ui-previews",name+".png"));encoder.Save(output);
-        // Log a bounded preview as well as an artifact so remote reviews can
-        // inspect real WPF rendering without a signed artifact download.
+        // WPF encoders are single-use: encode once and reuse the exact bytes
+        // for the artifact and remote visual inspection.
         using var buffer=new MemoryStream();encoder.Save(buffer);
-        var encoded=Convert.ToBase64String(buffer.ToArray());
+        var bytes=buffer.ToArray();Directory.CreateDirectory("ui-previews");
+        File.WriteAllBytes(Path.Combine("ui-previews",name+".png"),bytes);
+        var encoded=Convert.ToBase64String(bytes);
         for(int i=0;i<encoded.Length;i+=1000)Console.WriteLine("WPF_PREVIEW "+name+" "+encoded.Substring(i,Math.Min(1000,encoded.Length-i)));
     }
 }
