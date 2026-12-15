@@ -55,6 +55,15 @@ internal static class WpfUiChecks
                     var point=connect.TranslatePoint(new W.Point(0,connect.ActualHeight),scroll);
                     Check(point.Y<=scroll.ActualHeight+1,"compact connection action is visible without scrolling past the device card");
                 }
+                var copyButton=view.Find<C.Button>("Copy");
+                Check(Math.Abs(copyButton.ActualWidth-copyButton.ActualHeight)<1,"copy target stays square at every window size");
+                var copyContent=(C.Grid)copyButton.Content;
+                Check(copyContent.Children.Count==1&&((W.FrameworkElement)copyContent.Children[0]).Margin==new W.Thickness(0),"icon-only action has no empty label or trailing gap");
+                foreach(var name in new[]{"LocalIcon","RemoteIcon"}){
+                    var holder=view.Find<C.ContentControl>(name);var badge=(C.Border)holder.Parent;
+                    var glyph=(W.FrameworkElement)holder.Content;
+                    Check(glyph.ActualWidth<=badge.ActualWidth-badge.Padding.Left-badge.Padding.Right-badge.BorderThickness.Left-badge.BorderThickness.Right+1,"glyph fits inside its compact badge");
+                }
                 Check(view.Find<C.TextBox>("PeerId").ActualHeight>=44&&view.Find<C.PasswordBox>("PeerPassword").ActualHeight>=44,"fields preserve usable target sizes");
                 Check(view.Find<C.Button>("Exit").ActualWidth>0&&view.Find<C.Button>("Settings").ActualWidth>0,"header and footer remain available");
                 Capture(view.View,"home-"+size.Width+"x"+size.Height);

@@ -35,13 +35,13 @@ internal sealed class WpfSettingsPresentation : IDisposable
         InstallDarkResources(root);
         root.Background=(M.Brush)root.FindResource("Backdrop");
         root.SetValue(W.Input.KeyboardNavigation.TabNavigationProperty,W.Input.KeyboardNavigationMode.Cycle);
-        root.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new W.GridLength(218)});
-        root.SizeChanged+=(_,_)=>{root.ColumnDefinitions[0].Width=new W.GridLength(root.ActualWidth<760?184:218);page.Margin=T(root.ActualWidth<760?16:28);};
+        root.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new W.GridLength(228)});
+        root.SizeChanged+=(_,_)=>{root.ColumnDefinitions[0].Width=new W.GridLength(root.ActualWidth<760?196:228);page.Margin=T(root.ActualWidth<760?16:28);};
         root.ColumnDefinitions.Add(new C.ColumnDefinition());
-        var side=new C.Border{Background=B("#211831"),Padding=T(16),Child=new C.ScrollViewer{Content=nav,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=C.ScrollBarVisibility.Disabled}};
+        var side=new C.Border{Background=B("#701B152B"),BorderBrush=B("#50443860"),BorderThickness=new W.Thickness(0,0,1,0),Padding=new W.Thickness(16,22,16,16),Child=new C.ScrollViewer{Content=nav,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=C.ScrollBarVisibility.Disabled}};
         var brand=new C.StackPanel{Orientation=C.Orientation.Horizontal,Margin=new W.Thickness(0,0,0,3)};
         var logo=AppBrand.CreateLogo(30);logo.Margin=new W.Thickness(0,0,9,0);brand.Children.Add(logo);
-        brand.Children.Add(Text(Program.AppName,23,true));nav.Children.Add(brand);
+        brand.Children.Add(Text(Program.AppName,20,true));nav.Children.Add(brand);
         var caption=Text("ΡΥΘΜΙΣΕΙΣ",12);caption.Margin=new W.Thickness(0,5,0,24);nav.Children.Add(caption);
         root.Children.Add(side);
         page.Margin=T(28);scroll.Content=page;C.Grid.SetColumn(scroll,1);root.Children.Add(scroll);
@@ -49,7 +49,7 @@ internal sealed class WpfSettingsPresentation : IDisposable
             string key=button.Name["SettingsNav_".Length..];
             var link=Button(button.Text,()=>Select(key));link.Content=WpfDesign.Label(button.Text,key);
             W.Automation.AutomationProperties.SetName(link,button.Text);link.HorizontalContentAlignment=W.HorizontalAlignment.Left;
-            link.Margin=new W.Thickness(0,0,0,7);nav.Children.Add(link);links.Add(button,link);
+            link.MinHeight=48;link.Padding=new W.Thickness(12,10,12,10);link.Margin=new W.Thickness(0,0,0,8);nav.Children.Add(link);links.Add(button,link);
         }
         // Keep the original controls mounted for native event handlers and
         // effective Enabled/Visible state; the opaque WPF host covers them.
@@ -69,8 +69,8 @@ internal sealed class WpfSettingsPresentation : IDisposable
         active=key;source.SelectPage(key);
         foreach(var pair in links){
             bool selected=pair.Key.Name=="SettingsNav_"+key;
-            pair.Value.Background=selected?(M.Brush)root.FindResource("Accent"):M.Brushes.Transparent;
-            pair.Value.BorderBrush=selected?B("#BA87E5"):M.Brushes.Transparent;
+            pair.Value.Background=selected?(M.Brush)root.FindResource("Glass"):M.Brushes.Transparent;
+            pair.Value.BorderBrush=selected?B("#A078C2"):M.Brushes.Transparent;
             W.Automation.AutomationProperties.SetItemStatus(pair.Value,selected?"Επιλεγμένο":"");
         }
         foreach(var release in unsubscribe)release();unsubscribe.Clear();refresh.Clear();page.Children.Clear();
@@ -80,7 +80,7 @@ internal sealed class WpfSettingsPresentation : IDisposable
         scroll.ScrollToTop();WpfDesign.Reveal(page);
     }
     static C.Button Button(string title,Action click){
-        var button=new C.Button{Content=title,HorizontalContentAlignment=W.HorizontalAlignment.Center};
+        var button=new C.Button{Content=title,HorizontalContentAlignment=W.HorizontalAlignment.Center,MinHeight=44,Padding=new W.Thickness(16,10,16,10)};
         button.Click+=(_,_)=>click();return button;
     }
     void Watch(F.Control original,W.FrameworkElement target,Action update){
@@ -94,12 +94,12 @@ internal sealed class WpfSettingsPresentation : IDisposable
         refresh.Add(Apply);Apply();
     }
     static void InstallDarkResources(C.Grid root)=>WpfDesign.Install(root);
-    static void Add(C.Panel parent,W.FrameworkElement child){child.Margin=new W.Thickness(0,0,0,9);parent.Children.Add(child);}
+    static void Add(C.Panel parent,W.FrameworkElement child){child.Margin=new W.Thickness(0,0,0,12);parent.Children.Add(child);}
     void Render(F.Control c,C.Panel parent){
         if(c is F.TextBox input){
             if(passwordInputs.Contains(input)){
-                var password=new C.PasswordBox{Password=input.Text,MaxLength=input.MaxLength,Background=B("#171326"),Foreground=B("#F5EFFF"),BorderBrush=B("#77529A"),Padding=T(10),FontSize=16};
-                var plain=new C.TextBox{Text=input.Text,MaxLength=input.MaxLength,Background=B("#171326"),Foreground=B("#F5EFFF"),BorderBrush=B("#77529A"),Padding=T(10),FontSize=16};
+                var password=new C.PasswordBox{Password=input.Text,MaxLength=input.MaxLength,Background=B("#A0141123"),Foreground=B("#F5EFFF"),BorderBrush=B("#746083"),Padding=T(10),FontSize=16};
+                var plain=new C.TextBox{Text=input.Text,MaxLength=input.MaxLength,Background=B("#A0141123"),Foreground=B("#F5EFFF"),BorderBrush=B("#746083"),Padding=T(10),FontSize=16};
                 var holder=new C.Grid();holder.Children.Add(password);holder.Children.Add(plain);
                 bool syncing=false;
                 password.PasswordChanged+=(_,_)=>{if(!syncing)input.Text=password.Password;};
@@ -117,13 +117,13 @@ internal sealed class WpfSettingsPresentation : IDisposable
             }
             var field=new C.TextBox{Text=input.Text,IsReadOnly=input.ReadOnly,MaxLength=input.MaxLength,AcceptsReturn=input.Multiline,TextWrapping=W.TextWrapping.Wrap,
                 VerticalScrollBarVisibility=input.Multiline?C.ScrollBarVisibility.Auto:C.ScrollBarVisibility.Disabled,
-                MinHeight=input.Multiline?100:40,Padding=T(10),Background=B("#171326"),Foreground=B("#F5EFFF"),BorderBrush=B("#77529A"),FontSize=15};
+                MinHeight=input.Multiline?100:40,Padding=T(10),Background=B("#A0141123"),Foreground=B("#F5EFFF"),BorderBrush=B("#746083"),FontSize=15};
             W.Automation.AutomationProperties.SetName(field,input.AccessibleName??input.PlaceholderText);
             field.TextChanged+=(_,_)=>{if(input.Text!=field.Text)input.Text=field.Text;};
             Watch(input,field,()=>{if(field.Text!=input.Text)field.Text=input.Text;field.IsEnabled=input.Enabled;});Add(parent,field);return;
         }
         if(c is F.CheckBox check){
-            var row=new C.Grid();row.ColumnDefinitions.Add(new C.ColumnDefinition());row.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new W.GridLength(54)});
+            var row=new C.Grid{MinHeight=36};row.ColumnDefinitions.Add(new C.ColumnDefinition());row.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new W.GridLength(54)});
             var label=Text(check.Text);label.VerticalAlignment=W.VerticalAlignment.Center;label.Margin=new W.Thickness(0,0,12,0);row.Children.Add(label);
             var toggle=new C.Primitives.ToggleButton{VerticalAlignment=W.VerticalAlignment.Center};
             W.Automation.AutomationProperties.SetName(toggle,check.Text);
@@ -135,6 +135,7 @@ internal sealed class WpfSettingsPresentation : IDisposable
         }
         if(c is F.Button button){
             var action=Button(button.Text,()=>{button.PerformClick();if(!disposed&&!owner.IsDisposed)foreach(var sync in refresh.ToArray())sync();});
+            if(button.Text.StartsWith("Αποθήκευση",StringComparison.Ordinal)){action.Background=(M.Brush)root.FindResource("Accent");action.BorderBrush=B("#A57BC5");}
             if(button.Text.StartsWith("Απενεργοποίηση",StringComparison.Ordinal)){action.Background=B("#51263D");action.BorderBrush=B("#98516D");}
             Watch(button,action,()=>{action.Content=button.Text;action.IsEnabled=button.Enabled;action.Visibility=button.Visible?W.Visibility.Visible:W.Visibility.Collapsed;});
             Add(parent,action);return;
@@ -146,7 +147,7 @@ internal sealed class WpfSettingsPresentation : IDisposable
         }
         if(c is Surface surface&&surface.Name=="SettingsCard"){
             var content=new C.StackPanel();
-            var card=new C.Border{Child=content};card.SetResourceReference(W.FrameworkElement.StyleProperty,"Card");
+            var card=new C.Border{Child=content,Padding=T(root.ActualWidth<760?20:26)};card.SetResourceReference(W.FrameworkElement.StyleProperty,"Card");
             foreach(F.Control child in surface.Controls)Render(child,content);Add(parent,card);return;
         }
         foreach(F.Control child in c.Controls)Render(child,parent);
