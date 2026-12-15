@@ -4,13 +4,13 @@ using System.Drawing.Drawing2D;
 internal sealed class SettingsWorkspace : TableLayoutPanel
 {
     readonly Dictionary<string,(TableLayoutPanel Page,ActionButton Button)> pages=[];
-    readonly Panel body=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.FromArgb(19,15,39),Padding=new Padding(16,16,20,18),Margin=Padding.Empty};
-    readonly FlowLayoutPanel navigation=new(){Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
-        FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(8,12,8,0),Margin=Padding.Empty,BackColor=ActionButton.SettingsNavBackground};
+    readonly SettingsPageHost body=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.FromArgb(19,15,39),Padding=new Padding(16,16,20,18),Margin=Padding.Empty};
+    readonly FlowLayoutPanel navigation=new(){Name="SettingsSidebar",Dock=DockStyle.Fill,AutoScroll=true,
+        FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10,12,10,12),Margin=Padding.Empty,BackColor=ActionButton.SettingsNavBackground};
     string? selected;
     internal event Action<string>? PageChanged;
     internal SettingsWorkspace(){
-        Name="SettingsWorkspace";Dock=DockStyle.Fill;Margin=Padding.Empty;
+        Name="SettingsWorkspace";Dock=DockStyle.Fill;Margin=Padding.Empty;DoubleBuffered=true;
         BackColor=Color.FromArgb(19,15,39);ColumnCount=2;RowCount=2;
         ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,244));ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         RowStyles.Add(new RowStyle(SizeType.Absolute,68));RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -20,12 +20,11 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
         header.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(40,40),Anchor=AnchorStyles.Left,Margin=Padding.Empty},0,0);
         var title=Theme.Caption(Program.AppName+"  —  Ρυθμίσεις",19,true);title.Anchor=AnchorStyles.Left;title.Margin=Padding.Empty;
         header.Controls.Add(title,1,0);Controls.Add(header,0,0);SetColumnSpan(header,2);
-        var sidebar=new HomeNavigation{Dock=DockStyle.Fill,Margin=new Padding(10,4,0,10),BackColor=ActionButton.SettingsNavBackground};
-        sidebar.Controls.Add(navigation);Controls.Add(sidebar,0,1);Controls.Add(body,1,1);
+        Controls.Add(navigation,0,1);Controls.Add(body,1,1);
         body.SizeChanged+=(_,_)=>FitPage();
     }
     internal TableLayoutPanel AddPage(string key,string label,string title,string subtitle,MenuSymbol symbol){
-        var page=new TableLayoutPanel{Name="SettingsPage_"+key,Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+        var page=new SettingsPaintLayout{Name="SettingsPage_"+key,Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
             ColumnCount=1,RowCount=0,Margin=Padding.Empty,BackColor=body.BackColor};
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         Add(page,Heading(title,subtitle,symbol,large:true));
@@ -35,21 +34,33 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
         button.FlatAppearance.MouseOverBackColor=ActionButton.SettingsNavHover;
         button.FlatAppearance.MouseDownBackColor=ActionButton.SettingsNavBackground;
         button.Click+=(_,_)=>SelectPage(key);navigation.Controls.Add(button);
+        page.Visible=false;body.Controls.Add(page);
         pages.Add(key,(page,button));return page;
     }
     internal void SelectPage(string key){
         if(!pages.TryGetValue(key,out var entry))return;
         if(selected!=key){
             body.SuspendLayout();
+            body.Visible=false;
             try{
-                if(selected!=null&&pages.TryGetValue(selected,out var old))body.Controls.Remove(old.Page);
-                selected=key;body.Controls.Add(entry.Page);
+                foreach(var value in pages.Values)value.Page.Visible=false;
+                body.AutoScrollPosition=Point.Empty;
+                selected=key;
+                PageChanged?.Invoke(key);
                 foreach(var (id,value) in pages){
                     value.Button.Quiet=id!=key;value.Button.BackColor=id==key?Theme.Selected:ActionButton.SettingsNavBackground;
                     value.Button.VioletAccent=id==key;value.Button.Invalidate();
                 }
-                PageChanged?.Invoke(key);body.AutoScrollPosition=Point.Empty;FitPage();
-            }finally{body.ResumeLayout(true);}
+                entry.Page.BringToFront();
+                entry.Page.Visible=true;
+                FitPage();
+            }finally{
+                body.ResumeLayout(true);
+                body.Visible=true;
+                body.PerformLayout();
+                body.Invalidate(true);
+                body.Update();
+            }
         }
     }
     void FitPage(){
@@ -65,13 +76,13 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
         Add(card,Heading(title,subtitle,symbol,large:false));return card;
     }
     static Control Heading(string title,string subtitle,MenuSymbol symbol,bool large){
-        var row=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+        var row=new SettingsPaintLayout{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
             ColumnCount=2,RowCount=1,BackColor=Color.Transparent,Margin=new Padding(0,0,0,large?18:12)};
         int iconSize=large?52:39;
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,iconSize+12));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         row.Controls.Add(new SettingsEmblem(symbol){Size=new Size(iconSize,iconSize),Margin=Padding.Empty,Anchor=AnchorStyles.Top|AnchorStyles.Left},0,0);
-        var text=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+        var text=new SettingsPaintLayout{Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
             ColumnCount=1,RowCount=2,BackColor=Color.Transparent,Margin=Padding.Empty};
         text.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         text.Controls.Add(Theme.Caption(title,large?20:14,true),0,0);
@@ -109,10 +120,16 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
     }
     sealed class SettingsEmblem(MenuSymbol symbol):Control
     {
+        protected override void OnPaintBackground(PaintEventArgs e){
+            if(!Surface.PaintParentInterior(e.Graphics,this)){
+                using var background=new SolidBrush(Parent?.BackColor.A==255?Parent.BackColor:Theme.Night);
+                e.Graphics.FillRectangle(background,ClientRectangle);
+            }
+        }
         protected override void OnPaint(PaintEventArgs e){
-            if(Width<3||Height<3)return;
-            var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;if(!Surface.PaintParentInterior(g,this))g.Clear(Parent?.BackColor??Theme.Night);
-            using var path=Theme.Round(new Rectangle(1,1,Width-2,Height-2),11);
+            if(Width<6||Height<6)return;
+            var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+            using var path=Theme.Round(new Rectangle(2,2,Width-4,Height-4),11);
             using var brush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(124,54,190),Color.FromArgb(64,31,111),45f);
             using var pen=new Pen(Color.FromArgb(167,103,220));
             g.FillPath(brush,path);g.DrawPath(pen,path);
@@ -149,7 +166,7 @@ internal sealed class SettingsToggle : CheckBox{
     protected override void OnPaint(PaintEventArgs e){
         if(SystemInformation.HighContrast){base.OnPaint(e);return;}
         var g=e.Graphics;
-        if(!Surface.PaintParentInterior(g,this))base.OnPaintBackground(e);
+        // Background already painted by OnPaintBackground.
         g.SmoothingMode=SmoothingMode.AntiAlias;
         int w=LogicalToDeviceUnits(40),h=LogicalToDeviceUnits(22);
         if(Width<w+2||Height<h)return;
@@ -167,5 +184,31 @@ internal sealed class SettingsToggle : CheckBox{
             Enabled?ForeColor:Theme.Muted,TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
         if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,ClientRectangle);
     }
+    protected override void OnPaintBackground(PaintEventArgs e){
+        if(!Surface.PaintParentInterior(e.Graphics,this))base.OnPaintBackground(e);
+    }
     protected override void OnCheckedChanged(EventArgs e){base.OnCheckedChanged(e);Invalidate();}
+}
+
+internal sealed class SettingsPageHost : Panel{
+    internal SettingsPageHost(){
+        DoubleBuffered=true;
+        SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
+    }
+    protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);WindowChrome.ApplyDarkControl(this);}
+}
+
+// Paint in local coordinates; never clear a parent's shared drawing target.
+internal sealed class SettingsPaintLayout : TableLayoutPanel{
+    internal SettingsPaintLayout(){
+        DoubleBuffered=true;
+        SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
+    }
+    protected override void OnPaintBackground(PaintEventArgs e){
+        if(Surface.PaintParentInterior(e.Graphics,this))return;
+        Color color=BackColor;
+        for(Control? p=Parent;color.A!=255&&p!=null;p=p.Parent)color=p.BackColor;
+        using var brush=new SolidBrush(color.A==255?color:Theme.Night);
+        e.Graphics.FillRectangle(brush,ClientRectangle);
+    }
 }

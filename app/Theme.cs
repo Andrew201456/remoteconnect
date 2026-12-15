@@ -220,7 +220,10 @@ internal sealed class Surface : TableLayoutPanel
         if(Width<2||Height<2)return;
         var g=e.Graphics;
         if(!PaintParentInterior(g,this)&&!HomeBackgroundLayout.PaintBackdrop(g,this))
-            g.Clear(Parent is {BackColor.A:255} parent?parent.BackColor:Theme.Night);
+        {
+            using var background=new SolidBrush(Parent is {BackColor.A:255} parent?parent.BackColor:Theme.Night);
+            g.FillRectangle(background,ClientRectangle);
+        }
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         using var shape=Theme.Round(new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2)),BackColor==Theme.Field?9:CornerRadius);
@@ -250,7 +253,9 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
     protected override void OnPaintBackground(PaintEventArgs e){
         if(HomeFooter&&Width>4&&Height>4&&!SystemInformation.HighContrast){
             var surface=e.Graphics;
-            if(!HomeBackgroundLayout.PaintBackdrop(surface,this))surface.Clear(BackColor);
+            if(!HomeBackgroundLayout.PaintBackdrop(surface,this)){
+                using var background=new SolidBrush(BackColor);surface.FillRectangle(background,ClientRectangle);
+            }
             surface.SmoothingMode=SmoothingMode.AntiAlias;
             surface.PixelOffsetMode=PixelOffsetMode.HighQuality;
             using var outline=Theme.Round(new Rectangle(1,1,Width-2,Height-2),LogicalToDeviceUnits(14));
@@ -457,7 +462,10 @@ internal sealed class ActionButton : Button
         if(SettingsNavStyle)background=SettingsNavBackground;
         if(SettingsNavStyle||(!Surface.PaintParentInterior(g,this)&&
             !(Parent is HomeBackgroundLayout&&HomeBackgroundLayout.PaintBackdrop(g,this))))
-            g.Clear(background);
+        {
+            using var backgroundBrush=new SolidBrush(background);
+            g.FillRectangle(backgroundBrush,ClientRectangle);
+        }
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         float hover=Enabled?hoverAmount:0;

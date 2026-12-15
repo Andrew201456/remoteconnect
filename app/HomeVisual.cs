@@ -119,7 +119,7 @@ internal sealed class ConnectionLoadingBar : Control
     {
         if(Width<3||Height<3)return;
         var g=e.Graphics;
-        g.Clear(Parent?.BackColor??Theme.Night);
+        using(var background=new SolidBrush(Parent?.BackColor??Theme.Night))g.FillRectangle(background,ClientRectangle);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using var shape=Theme.Round(new Rectangle(0,0,Width-1,Height-1),Height/2);
         using var track=new SolidBrush(SystemInformation.HighContrast?SystemColors.ControlDark:Color.FromArgb(43,47,66));
@@ -260,7 +260,7 @@ internal class HomeBackgroundLayout : TableLayoutPanel
                 contour.AddBezier(end,c,d,start);
                 contour.CloseFigure();
                 using var tint=new LinearGradientBrush(new RectangleF(0,0,w,h),
-                    Color.FromArgb(110,188,47,244),Color.FromArgb(0,98,45,190),35f);
+                    Color.FromArgb(150,193,52,244),Color.FromArgb(0,98,45,190),55f);
                 g.FillPath(tint,contour);
                 using var edge=new GraphicsPath();
                 edge.AddBezier(start,a,b,end);

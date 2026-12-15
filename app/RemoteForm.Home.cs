@@ -324,7 +324,7 @@ internal sealed partial class RemoteForm
         device.Margin=new Padding(0,0,7,0);
         foreach(var field in connection.Controls.OfType<Surface>()){
             field.Margin=new Padding(0,0,0,9);
-            field.Padding=new Padding(12,8,12,8);
+            field.Padding=new Padding(14,10,14,10);
             field.BorderTint=Color.FromArgb(91,75,126);
         }
         workspace.Controls.Add(device,0,1);
@@ -373,7 +373,7 @@ internal sealed partial class RemoteForm
     {
         var connect=new Surface(1){
             Name="ConnectionForm",RowCount=6,Padding=new Padding(17,13,17,13),
-            BackColor=Color.FromArgb(43,31,68),GradientEnd=Color.FromArgb(23,21,43),
+            BackColor=Color.FromArgb(37,27,64),GradientEnd=Color.FromArgb(20,19,39),
             BorderTint=Color.FromArgb(150,90,201),CornerRadius=22,NeonEdge=true
         };
         for(int i=0;i<connect.RowCount;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -385,7 +385,7 @@ internal sealed partial class RemoteForm
         join.BackColor=Theme.Accent;
         join.VioletAccent=true;
         join.HomePrimary=true;
-        join.Font=new Font("Segoe UI Semibold",14);
+        join.Font=new Font("Segoe UI Semibold",15);
         join.Dock=DockStyle.None;
         join.Anchor=AnchorStyles.Left|AnchorStyles.Right;
         join.Margin=new Padding(0,4,0,0);
@@ -400,7 +400,7 @@ internal sealed partial class RemoteForm
     {
         var local=new Surface(1){
             Name="DevicePanel",RowCount=6,Padding=new Padding(17,13,17,13),
-            BackColor=Color.FromArgb(47,32,71),GradientEnd=Color.FromArgb(23,21,43),
+            BackColor=Color.FromArgb(42,28,66),GradientEnd=Color.FromArgb(20,19,39),
             BorderTint=Color.FromArgb(135,83,191),CornerRadius=22,NeonEdge=true
         };
         for(int i=0;i<local.RowCount;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));

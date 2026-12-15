@@ -1297,6 +1297,20 @@ using(var settingsWorkspace=new SettingsWorkspace()){
     Check(startupPreference.Parent==generalCard&&startupPreference.Checked,"settings navigation moves the same preference control");
     settingsWorkspace.SelectPage("access");
     Check(startupPreference.Parent==accessCard&&startupPreference.Checked,"settings overview preserves preference state");
+    Check(accessPage.Parent!=null&&ReferenceEquals(accessPage.Parent,generalPage.Parent),
+        "settings pages stay mounted in the same permanent host");
+    using(var settingsPreview=new Form{ClientSize=new Size(1000,720)}){
+        settingsPreview.Controls.Add(settingsWorkspace);settingsPreview.Show();Application.DoEvents();
+        for(int pass=0;pass<8;pass++){
+            settingsWorkspace.SelectPage("general");Application.DoEvents();
+            Check(generalPage.Visible&&!accessPage.Visible&&startupPreference.Parent==generalCard,
+                "general navigation shows exactly its page and preserves the preference");
+            settingsWorkspace.SelectPage("access");Application.DoEvents();
+            Check(accessPage.Visible&&!generalPage.Visible&&startupPreference.Parent==accessCard,
+                "access navigation shows exactly its page and preserves the preference");
+        }
+        settingsPreview.Controls.Remove(settingsWorkspace);settingsPreview.Close();
+    }
     var nav=Children(settingsWorkspace).OfType<ActionButton>().Single(b=>b.Name=="SettingsNav_general");
     Check(nav.SettingsNavStyle&&nav.Parent!.BackColor.A==255&&nav.Quiet,
         "inactive settings navigation has an opaque dark surface");
