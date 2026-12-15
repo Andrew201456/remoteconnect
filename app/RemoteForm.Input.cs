@@ -85,6 +85,7 @@ internal sealed partial class RemoteForm
     void QueueKeyboard(string type,int key,bool flushClipboard)
     {
         TraceViewerInputEvent();
+        if(type=="keyDown")SynchronizeKeyboardLayout();
         var active=session;
         if(active==null||!TryDesktopInputEpoch(out int desktopEpoch))return;
         int epoch=requestedMonitorEpoch;
@@ -172,6 +173,8 @@ internal sealed partial class RemoteForm
     bool ApplyInput(Packet p,Rectangle? display=null)
     {
         if (p.Type == "release") { ReleaseInput(); return true; }
+        if(p.Type=="keyboardLayoutRequest")
+            return inputSession?.KeyboardLayoutSync==true&&KeyboardLayouts.RequestForeground(p.KeyboardLayout);
         if (p.Type is "keyDown" or "keyUp")
         {
             if (p.Key is < 1 or > 254) return false;

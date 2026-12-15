@@ -205,6 +205,7 @@ internal sealed partial class RemoteForm : Form
             // Recover a missed post, including the first frame after unlock.
             if(latestDesktop is { } slot&&(slot.Desktop.Epoch!=shownDesktopStateEpoch||desktopPaused.Visible))
                 PresentLatestDesktop();
+            SynchronizeKeyboardLayout();
             UpdateStreamStats();
         };
         clipboardTimer.Tick += async (_,_) => { if(clipboardBridge is { } bridge) await bridge.FlushAsync(); };

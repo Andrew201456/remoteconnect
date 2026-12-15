@@ -29,7 +29,11 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     bool RtcVideoLane=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
-    bool ClipboardPaste=false);
+    bool ClipboardPaste=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    bool KeyboardLayoutSync=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    uint KeyboardLayout=0);
 
 internal sealed class Identity : IDisposable
 {
@@ -95,7 +99,7 @@ internal sealed partial class Session : IDisposable
     public bool Authenticated;
     public bool BinaryFrames;
     public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync, VideoH264, Avc444, UseFfmpeg;
-    public bool LiveTuning,LiveAudio,WindowsEncoder,FfmpegEncoder,DesktopStatus,SystemActions,RemoteUpdates;
+    public bool LiveTuning,LiveAudio,WindowsEncoder,FfmpegEncoder,DesktopStatus,SystemActions,RemoteUpdates,KeyboardLayoutSync;
     public int HardwareEncoders;
     int disposed, closing;
     public Session(string room, bool host)

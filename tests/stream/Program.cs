@@ -186,6 +186,15 @@ using(var completed=new ManualResetEventSlim()){
     Check(latest.Wait(TimeSpan.FromSeconds(5))&&latest.Result&&completed.Wait(TimeSpan.FromSeconds(5))&&clipboardResults.SequenceEqual(new[]{"first","latest"}),
         "viewer clipboard keeps only the newest queued update");
 }
+Check(KeyboardLayouts.Pick(0x04080408,[0x04090409u,0x04080408u])==0x04080408u&&
+    KeyboardLayouts.Pick(0x00010408,[0x04090409u,0x04080408u])==0x04080408u&&
+    KeyboardLayouts.Pick(0x00010408,[0x04080408u,0xf0010408u])==0&&
+    KeyboardLayouts.Pick(0x04080408,[0x04090409u])==0&&!KeyboardLayouts.Valid(0),
+    "keyboard sync selects an installed exact or unambiguous language without installing layouts");
+var layoutPacket=System.Text.Json.JsonSerializer.Deserialize<Packet>(System.Text.Json.JsonSerializer.Serialize(
+    new Packet("keyboardLayoutState",KeyboardLayout:0x04080408u,DesktopEpoch:2)))!;
+Check(layoutPacket.KeyboardLayout==0x04080408u&&layoutPacket.DesktopEpoch==2&&!layoutPacket.KeyboardLayoutSync,
+    "keyboard layout control carries a layout identifier and desktop epoch");
 Check(RemoteForm.PointerButton(MouseButtons.XButton1)==4&&RemoteForm.PointerButton(MouseButtons.XButton2)==5,"side mouse button mapping");
 Check(RemoteForm.MouseButtonEvent(4,false)==(0x0080u,1)&&RemoteForm.MouseButtonEvent(4,true)==(0x0100u,1),"back button press and release");
 Check(RemoteForm.MouseButtonEvent(5,false)==(0x0080u,2)&&RemoteForm.MouseButtonEvent(5,true)==(0x0100u,2),"forward button press and release");

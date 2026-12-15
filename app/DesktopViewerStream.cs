@@ -64,6 +64,10 @@ internal static class DesktopViewerStream
                         missingVideo=0;retriedVideo=retriedDefaults=false;rejectedGeneration=-1;
                         lastArrival=0;
                         slot.SetDesktop(state);
+                    }else if(packet.Type=="keyboardLayoutState"&&s.KeyboardLayoutSync){
+                        if(KeyboardLayouts.Valid(packet.KeyboardLayout)&&slot.Desktop.Available&&
+                            packet.DesktopEpoch==slot.Desktop.Epoch)
+                            slot.KeyboardLayoutState=new KeyboardLayoutSnapshot(packet.KeyboardLayout,packet.DesktopEpoch);
                     }else if(packet.Type=="inputAck"&&packet.InputStamp>0){
                         slot.RecordInputEcho(packet.InputStamp,Stopwatch.GetTimestamp());
                     }else if(packet.Type=="clipboardImageAck"&&s.ClipboardImages&&packet.ClipboardImageResult is { } receipt){

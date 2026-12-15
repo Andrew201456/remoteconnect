@@ -13,6 +13,7 @@ internal sealed class LatestDesktopFrame : IDisposable
     internal Action? FrameAvailable;
     CursorSnapshot? cursor;
     internal volatile LiveVideoConfig? VideoConfig;
+    internal volatile KeyboardLayoutSnapshot? KeyboardLayoutState;
     internal volatile LiveHostStats? HostStats;
     internal volatile LiveViewerStats? ViewerStats;
     internal long HostStatsAt,IdleAt;
@@ -42,6 +43,7 @@ internal sealed class LatestDesktopFrame : IDisposable
             frame?.Image.Dispose();
             frame = null;
             Volatile.Write(ref cursor, null);
+            KeyboardLayoutState=null;
         }
         FrameAvailable?.Invoke();
     }

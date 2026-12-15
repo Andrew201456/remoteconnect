@@ -106,6 +106,15 @@ internal static class DesktopHostStream
                     string? error=await RemoteSystemActions.ExecuteAsync(packet.Type,token).ConfigureAwait(false);
                     await s.SendAsync(new Packet("systemActionResult",SystemActionError:error)).ConfigureAwait(false);
                 }
+                else if(packet.Type=="keyboardLayoutRequest"){
+                    var current=Volatile.Read(ref selection);
+                    if(s.KeyboardLayoutSync&&s.Authenticated&&KeyboardLayouts.Valid(packet.KeyboardLayout)){
+                        bool CurrentLayoutRequest()=>!token.IsCancellationRequested&&
+                            desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus);
+                        if(CurrentLayoutRequest())
+                            await input(packet,displays[current.Index],CurrentLayoutRequest).ConfigureAwait(false);
+                    }
+                }
                 else if(packet.Type=="quality") Interlocked.Exchange(ref mode,Math.Clamp(packet.Quality,0,3));
                 else if(packet.Type=="monitorSelect" && s.MultiMonitor){
                     var current=Volatile.Read(ref selection);
@@ -232,6 +241,8 @@ internal static class DesktopHostStream
             int sentEpoch=-1;
             int lastCursor=-1,lastCursorEpoch=-1;
             long lastCursorPoll=0,nextDesktopProbe=0;
+            uint lastKeyboardLayout=0;
+            long lastLayoutPoll=0,lastLayoutReport=0;
             LiveHostStats? latestStats=null;
             Task? statsOutgoing=null;
             async Task ObserveDesktop(DesktopAvailability availability,long now){
@@ -244,6 +255,7 @@ internal static class DesktopHostStream
                 sentEpoch=-1;
                 lastVideo=lastIdle=0;
                 lastCursor=lastCursorEpoch=-1;
+                lastKeyboardLayout=0;lastLayoutReport=0;
                 if(desktopState.Available){
                     var currentDisplay=Volatile.Read(ref selection);
                     await input(new Packet("release"),displays[currentDisplay.Index],
@@ -308,6 +320,15 @@ internal static class DesktopHostStream
                     if(kind!=lastCursor||cursorSelection.Epoch!=lastCursorEpoch){
                         lastCursor=kind;lastCursorEpoch=cursorSelection.Epoch;
                         cursorOutgoing=s.SendAsync(new Packet("cursor",CursorKind:kind,MonitorEpoch:cursorSelection.Epoch));
+                    }
+                }
+                if(s.KeyboardLayoutSync&&cursorOutgoing==null&&now-lastLayoutPoll>=200){
+                    lastLayoutPoll=now;
+                    uint layout=probeDesktop()==DesktopAvailability.Interactive?KeyboardLayouts.ReadForeground():0;
+                    if(KeyboardLayouts.Valid(layout)&&(layout!=lastKeyboardLayout||now-lastLayoutReport>=1000)){
+                        lastKeyboardLayout=layout;lastLayoutReport=now;
+                        cursorOutgoing=s.SendAsync(new Packet("keyboardLayoutState",KeyboardLayout:layout,
+                            DesktopEpoch:desktopGate.State.Epoch));
                     }
                 }
                 if(s.LiveTuning&&lastVideo!=0&&outgoing==null&&cursorOutgoing==null&&flow.Pending==0&&
