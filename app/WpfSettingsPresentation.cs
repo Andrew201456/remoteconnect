@@ -24,12 +24,13 @@ internal sealed class WpfSettingsPresentation : IDisposable
     static W.Thickness T(double v)=>new(v);
     static C.TextBlock Text(string text,double size=14,bool strong=false)=>new(){
         Text=text,FontSize=size,FontWeight=strong?W.FontWeights.SemiBold:W.FontWeights.Normal,
-        Foreground=B(strong?"#F5F0FF":"#C2B9D7"),TextWrapping=W.TextWrapping.Wrap
+        Foreground=B(strong?"#FAF6FF":"#D7CEE8"),TextWrapping=W.TextWrapping.Wrap
     };
     internal WpfSettingsPresentation(SettingsWorkspace source,F.Form owner){this.source=source;this.owner=owner;}
     internal void Attach(){
         if(F.SystemInformation.HighContrast)return;
-        root.Background=B("#151124");
+        root.Background=new M.RadialGradientBrush((M.Color)M.ColorConverter.ConvertFromString("#34204E"),(M.Color)M.ColorConverter.ConvertFromString("#100E20")){Center=new W.Point(.18,.05),GradientOrigin=new W.Point(.18,.05),RadiusX=.9,RadiusY=.8};
+        InstallDarkResources(root);
         root.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new W.GridLength(238)});
         root.ColumnDefinitions.Add(new C.ColumnDefinition());
         var side=new C.Border{Background=B("#211831"),Padding=T(16),Child=nav};
@@ -39,7 +40,7 @@ internal sealed class WpfSettingsPresentation : IDisposable
         page.Margin=T(28);scroll.Content=page;C.Grid.SetColumn(scroll,1);root.Children.Add(scroll);
         foreach(var button in Descendants(source).OfType<ActionButton>().Where(x=>x.Name.StartsWith("SettingsNav_",StringComparison.Ordinal))){
             string key=button.Name["SettingsNav_".Length..];
-            var link=Button(button.Text,()=>Select(key));link.HorizontalContentAlignment=W.HorizontalAlignment.Left;
+            var link=Button((key switch {"access"=>"◇","general"=>"⚙","display"=>"▣","audio"=>"♫","files"=>"▱","advanced"=>"☷",_=>"ⓘ"})+"   "+button.Text,()=>Select(key));link.HorizontalContentAlignment=W.HorizontalAlignment.Left;
             link.Margin=new W.Thickness(0,0,0,7);nav.Children.Add(link);links.Add(button,link);
         }
         // Keep the original controls mounted for native event handlers and
@@ -55,7 +56,7 @@ internal sealed class WpfSettingsPresentation : IDisposable
     void Select(string key){
         if(disposed||!source.Enabled)return;
         active=key;source.SelectPage(key);
-        foreach(var pair in links)pair.Value.Background=B(pair.Key.Name=="SettingsNav_"+key?"#7037B2":"#2A203D");
+        foreach(var pair in links)pair.Value.Background=B(pair.Key.Name=="SettingsNav_"+key?"#7037B2":"#211831");
         foreach(var release in unsubscribe)release();unsubscribe.Clear();refresh.Clear();page.Children.Clear();
         var current=Descendants(source).FirstOrDefault(c=>c.Name=="SettingsPage_"+key);
         if(current==null)return;
@@ -86,6 +87,44 @@ internal sealed class WpfSettingsPresentation : IDisposable
         original.TextChanged+=Sync;original.EnabledChanged+=Sync;original.VisibleChanged+=Sync;
         unsubscribe.Add(()=>{original.TextChanged-=Sync;original.EnabledChanged-=Sync;original.VisibleChanged-=Sync;});
         refresh.Add(update);update();
+    }
+    static void InstallDarkResources(C.Grid root){
+        const string xaml="""
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="10"/>
+    <Setter Property="Background" Value="#171326"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Border Background="{TemplateBinding Background}" CornerRadius="5">
+            <Track x:Name="PART_Track" IsDirectionReversed="True">
+              <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
+              <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#76539C" CornerRadius="5" Margin="2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+              <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
+            </Track>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="TextBox">
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="9" Padding="{TemplateBinding Padding}">
+        <ScrollViewer x:Name="PART_ContentHost"/>
+      </Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="PasswordBox">
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="PasswordBox">
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="9" Padding="{TemplateBinding Padding}">
+        <ScrollViewer x:Name="PART_ContentHost"/>
+      </Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+</ResourceDictionary>
+""";
+        root.Resources.MergedDictionaries.Add((W.ResourceDictionary)W.Markup.XamlReader.Parse(xaml));
     }
     static void Add(C.Panel parent,W.FrameworkElement child){child.Margin=new W.Thickness(0,0,0,9);parent.Children.Add(child);}
     void Render(F.Control c,C.Panel parent){
@@ -131,6 +170,7 @@ internal sealed class WpfSettingsPresentation : IDisposable
         }
         if(c is F.Button button){
             var action=Button(button.Text,()=>{button.PerformClick();if(!disposed&&!owner.IsDisposed)foreach(var sync in refresh.ToArray())sync();});
+            if(button.Text.StartsWith("Απενεργοποίηση",StringComparison.Ordinal)){action.Background=B("#51263D");action.BorderBrush=B("#98516D");}
             Watch(button,action,()=>{action.Content=button.Text;action.IsEnabled=button.Enabled;action.Visibility=button.Visible?W.Visibility.Visible:W.Visibility.Collapsed;});
             Add(parent,action);return;
         }

@@ -71,9 +71,7 @@ internal static class Theme
     static Bitmap TrayIcon(string text,bool files){
         var image=new Bitmap(24,24);
         using var g=Graphics.FromImage(image);g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var tile=Round(new Rectangle(1,1,22,22),6);
-        using var fill=new LinearGradientBrush(new Rectangle(0,0,24,24),Color.FromArgb(94,57,145),Color.FromArgb(46,34,81),45f);
-        g.FillPath(fill,tile);
+        
         using var ink=new Pen(Color.FromArgb(235,220,255),1.6f){StartCap=LineCap.Round,EndCap=LineCap.Round};
         if(files){g.DrawRectangle(ink,6,9,12,9);g.DrawLines(ink,[new Point(6,9),new Point(6,6),new Point(11,6),new Point(13,9)]);}
         else if(text.StartsWith("Έξοδος")){g.DrawArc(ink,6,6,12,12,-55,290);g.DrawLine(ink,12,4,12,11);}
@@ -101,14 +99,13 @@ internal static class Theme
             e.Graphics.DrawPath(pen,outline);
         }
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
-            if(!e.Item.Enabled||(!e.Item.Selected&&e.Item is not ToolStripMenuItem{Checked:true}))return;
-            var r=new Rectangle(2,1,e.Item.Width-4,e.Item.Height-2);
+            if(!e.Item.Enabled||!e.Item.Selected)return;
+            var r=new Rectangle(5,2,e.Item.Width-10,e.Item.Height-4);
             if(r.Width<2||r.Height<2)return;
             e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
             using var p=Round(r,8);
             using var b=new LinearGradientBrush(r,Color.FromArgb(105,44,175),Color.FromArgb(72,34,119),0f);
-            using var edge=new Pen(Color.FromArgb(145,77,202));
-            e.Graphics.FillPath(b,p);e.Graphics.DrawPath(edge,p);
+            e.Graphics.FillPath(b,p);
         }
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
             e.TextColor=e.Item.Enabled?Text:Color.FromArgb(192,180,215);
@@ -117,8 +114,8 @@ internal static class Theme
         protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e){
             var r=e.ImageRectangle;
             if(r.Width<4||r.Height<4){base.OnRenderItemCheck(e);return;}
-            using var p=Round(r,4);
-            using var b=new SolidBrush(Color.FromArgb(131,60,220));
+            using var p=Round(r,7);
+            using var b=new SolidBrush(Color.FromArgb(87,48,135));
             using var pen=new Pen(Color.White,2){StartCap=LineCap.Round,EndCap=LineCap.Round};
             e.Graphics.FillPath(b,p);
             e.Graphics.DrawLines(pen,[new Point(r.Left+r.Width/5,r.Top+r.Height/2),

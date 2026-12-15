@@ -373,8 +373,8 @@ internal sealed partial class RemoteForm
     {
         var connect=new Surface(1){
             Name="ConnectionForm",RowCount=6,Padding=new Padding(17,13,17,13),
-            BackColor=Color.FromArgb(37,27,64),GradientEnd=Color.FromArgb(20,19,39),
-            BorderTint=Color.FromArgb(150,90,201),CornerRadius=22,NeonEdge=true
+            BackColor=Color.FromArgb(58,35,91),GradientEnd=Color.FromArgb(22,18,42),
+            BorderTint=Color.FromArgb(172,112,222),CornerRadius=26,NeonEdge=true
         };
         for(int i=0;i<connect.RowCount;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.Controls.Add(CreateCardHeading("ConnectionHeading","Σύνδεση σε άλλο PC",HomeSymbol.Connect),0,0);
@@ -400,8 +400,8 @@ internal sealed partial class RemoteForm
     {
         var local=new Surface(1){
             Name="DevicePanel",RowCount=6,Padding=new Padding(17,13,17,13),
-            BackColor=Color.FromArgb(42,28,66),GradientEnd=Color.FromArgb(20,19,39),
-            BorderTint=Color.FromArgb(135,83,191),CornerRadius=22,NeonEdge=true
+            BackColor=Color.FromArgb(49,33,83),GradientEnd=Color.FromArgb(19,20,43),
+            BorderTint=Color.FromArgb(158,105,211),CornerRadius=26,NeonEdge=true
         };
         for(int i=0;i<local.RowCount;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         local.Controls.Add(CreateCardHeading("DeviceHeading","Ο υπολογιστής μου",HomeSymbol.Laptop),0,0);
