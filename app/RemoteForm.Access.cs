@@ -574,6 +574,8 @@ internal sealed partial class RemoteForm
                     form.Close();
                 }catch(Exception ex){MessageBox.Show(form,ex.Message);}
             };
+            using var presentation=new WpfSettingsPresentation(box,form);
+            presentation.Attach();
             form.ShowDialog(this);
         }finally{busy=false;UpdateButtons();}
         if(accepted&&session is {Host:true})return;
