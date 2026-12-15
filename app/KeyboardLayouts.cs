@@ -94,6 +94,9 @@ internal sealed partial class RemoteForm
         if(pendingKeyboardLayout!=0){
             if(remote.Layout!=pendingKeyboardLayout&&now<pendingKeyboardLayoutUntil)return;
             pendingKeyboardLayout=0;
+            // Reconcile even when the host rejected the request and its
+            // reported layout never changed from the earlier snapshot.
+            lastRemoteKeyboardLayout=0;
         }
         if(remote.Layout!=lastRemoteKeyboardLayout){
             KeyboardLayouts.TrySetLocal(remote.Layout);
