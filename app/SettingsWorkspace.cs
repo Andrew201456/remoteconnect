@@ -4,23 +4,23 @@ using System.Drawing.Drawing2D;
 internal sealed class SettingsWorkspace : TableLayoutPanel
 {
     readonly Dictionary<string,(TableLayoutPanel Page,ActionButton Button)> pages=[];
-    readonly Panel body=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.FromArgb(13,16,29),Padding=new Padding(22,18,22,18),Margin=Padding.Empty};
+    readonly Panel body=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.FromArgb(19,15,39),Padding=new Padding(22,18,22,18),Margin=Padding.Empty};
     readonly FlowLayoutPanel navigation=new(){Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
         FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10,16,10,0),Margin=Padding.Empty,BackColor=ActionButton.SettingsNavBackground};
     string? selected;
     internal event Action<string>? PageChanged;
     internal SettingsWorkspace(){
         Name="SettingsWorkspace";Dock=DockStyle.Fill;Margin=Padding.Empty;
-        BackColor=Color.FromArgb(13,16,29);ColumnCount=2;RowCount=2;
+        BackColor=Color.FromArgb(19,15,39);ColumnCount=2;RowCount=2;
         ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         RowStyles.Add(new RowStyle(SizeType.Absolute,55));RowStyles.Add(new RowStyle(SizeType.Percent,100));
         var header=new BufferedLayoutPanel{Dock=DockStyle.Fill,Margin=Padding.Empty,Padding=new Padding(16,6,16,6),
-            BackColor=Color.FromArgb(21,24,44),ColumnCount=2,RowCount=1};
+            BackColor=Color.FromArgb(29,23,53),ColumnCount=2,RowCount=1};
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         header.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(34,34),Anchor=AnchorStyles.Left,Margin=Padding.Empty},0,0);
         var title=Theme.Caption(Program.AppName+"  —  Ρυθμίσεις",15,true);title.Anchor=AnchorStyles.Left;title.Margin=Padding.Empty;
         header.Controls.Add(title,1,0);Controls.Add(header,0,0);SetColumnSpan(header,2);
-        var sidebar=new HomeNavigation{Dock=DockStyle.Fill,Margin=Padding.Empty,BackColor=Color.FromArgb(16,18,34)};
+        var sidebar=new HomeNavigation{Dock=DockStyle.Fill,Margin=Padding.Empty,BackColor=Color.FromArgb(24,18,43)};
         sidebar.Controls.Add(navigation);Controls.Add(sidebar,0,1);Controls.Add(body,1,1);
         body.SizeChanged+=(_,_)=>FitPage();
     }
@@ -59,9 +59,9 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
         }
     }
     internal static Surface Card(string title,string subtitle,MenuSymbol symbol){
-        var card=new Surface(1){Name="SettingsCard",BackColor=Color.FromArgb(22,27,45),
-            GradientEnd=Color.FromArgb(17,21,36),BorderTint=Color.FromArgb(53,58,87),
-            Padding=new Padding(16,13,16,13),Margin=new Padding(0,0,0,12),CornerRadius=14,RowCount=0};
+        var card=new Surface(1){Name="SettingsCard",BackColor=Color.FromArgb(48,31,76),
+            GradientEnd=Color.FromArgb(25,21,49),BorderTint=Color.FromArgb(119,77,166),
+            Padding=new Padding(16,13,16,13),Margin=new Padding(0,0,0,12),CornerRadius=17,RowCount=0};
         Add(card,Heading(title,subtitle,symbol,large:false));return card;
     }
     static Control Heading(string title,string subtitle,MenuSymbol symbol,bool large){
@@ -112,8 +112,8 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
             if(Width<3||Height<3)return;
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Parent?.BackColor??Theme.Night);
             using var path=Theme.Round(new Rectangle(1,1,Width-2,Height-2),11);
-            using var brush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(71,43,127),Color.FromArgb(35,29,70),45f);
-            using var pen=new Pen(Color.FromArgb(108,78,162));
+            using var brush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(124,54,190),Color.FromArgb(64,31,111),45f);
+            using var pen=new Pen(Color.FromArgb(167,103,220));
             g.FillPath(brush,path);g.DrawPath(pen,path);
             int size=(int)(Math.Min(Width,Height)*.53);
             MenuSymbols.Draw(g,symbol,new Rectangle((Width-size)/2,(Height-size)/2,size,size),Color.FromArgb(224,211,255));
