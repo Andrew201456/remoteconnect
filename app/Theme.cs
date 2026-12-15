@@ -162,7 +162,7 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
             surface.SmoothingMode=SmoothingMode.AntiAlias;
             surface.PixelOffsetMode=PixelOffsetMode.HighQuality;
             using var outline=Theme.Round(new Rectangle(1,1,Width-2,Height-2),LogicalToDeviceUnits(14));
-            using var fill=new SolidBrush(BackColor);surface.FillPath(fill,outline);
+            using var footerFill=new SolidBrush(BackColor);surface.FillPath(footerFill,outline);
             using var edge=new Pen(Color.FromArgb(67,66,108));surface.DrawPath(edge,outline);
             return;
         }
