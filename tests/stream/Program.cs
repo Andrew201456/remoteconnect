@@ -1601,7 +1601,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var toolbarMonitors=controls.OfType<MonitorPicker>().Single(c=>c.Name=="SessionMonitors");
     var sessionPeer=controls.OfType<Label>().Single(label=>label.Name=="SessionPeer");
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
-    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
+    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός"}),"system actions are on the top toolbar");
     Check(sessionToolbar is BufferedLayoutPanel {SessionGlass:true}&&
         remoteUpdate.SessionGlass&&remoteUpdate.SessionBareIcon&&
         sessionToolbar.BackColor==Theme.SessionRail&&((ActionButton)disconnectButton).SessionDanger,
@@ -1610,7 +1610,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         !controls.Any(control=>control.Name=="SessionAppResources"||control.Name=="SessionControlBadge"),
         "session has one compact toolbar row with no resource monitor strip");
     Check(((ActionButton)settingsButton).Glyph==ButtonGlyph.Sliders&&
-        ((ActionButton)systemButton).Glyph==ButtonGlyph.More&&
+        ((ActionButton)systemButton).Glyph==ButtonGlyph.PowerMenu&&
         ((ActionButton)disconnectButton).Glyph==ButtonGlyph.Disconnect,
         "compact toolbar uses explicit vector action icons");
     Check(fullscreenButton.AccessibleName=="Πλήρης οθόνη"&&fullscreenButton.TabStop,
@@ -1797,18 +1797,18 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             homeRoot.Hide();
             sessionRoot.Show();
             sessionRoot.PerformLayout();sessionToolbar.PerformLayout();Application.DoEvents();
-            var expandedNames=new[]{"SessionAudioShortcut","SessionRestartShortcut","SessionShutdownShortcut"};
-            Check(!controls.Any(c=>c.Name is "SessionFocus" or "SessionFilesShortcut" or "SessionDisplayShortcut" or "SessionSasShortcut" or "SessionMinimize"),
+            var expandedNames=new[]{"SessionAudioShortcut"};
+            Check(!controls.Any(c=>c.Name is "SessionFocus" or "SessionFilesShortcut" or "SessionDisplayShortcut" or "SessionSasShortcut" or "SessionMinimize" or "SessionRestartShortcut" or "SessionShutdownShortcut"),
                 "visual reference does not introduce redundant or unsupported toolbar actions");
             var expanded=expandedNames.Select(name=>controls.OfType<ActionButton>().Single(b=>b.Name==name)).ToArray();
             Check(expanded.All(b=>b.Visible&&b.Width>0&&sessionToolbar.ClientRectangle.Contains(b.Bounds))&&
-                !systemButton.Visible&&sessionToolbar.ClientRectangle.Contains(disconnectButton.Bounds),
+                systemButton.Visible&&sessionToolbar.ClientRectangle.Contains(systemButton.Bounds)&&
+                sessionToolbar.ClientRectangle.Contains(disconnectButton.Bounds),
                 $"default connected window exposes the rebuilt toolbar shortcuts without clipping (rail={sessionToolbar.ClientSize}, system={systemButton.Visible}, shortcuts={string.Join(", ",expanded.Select(b=>$"{b.Name}:{b.Visible}:{b.Bounds}"))})");
             Check(disconnectButton.Width>=sessionToolbar.LogicalToDeviceUnits(110)&&
-                expanded.Where(b=>b.Name!="SessionAudioShortcut").All(b=>b.SessionIconLabel&&
-                    TextRenderer.MeasureText(b.Text,b.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width
-                        <=b.Width-b.LogicalToDeviceUnits(38)),
-                "wide toolbar keeps full power and disconnect labels as in the reference");
+                systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text)
+                    .SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός"}),
+                "wide toolbar keeps one power dropdown and the full disconnect label");
             var laidOut=sessionToolbar.Controls.Cast<Control>().Where(c=>c.Visible&&c.Width>0).OrderBy(c=>c.Left).ToArray();
             Check(laidOut.Zip(laidOut.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
                 "expanded toolbar cells never overlap");

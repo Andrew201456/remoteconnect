@@ -34,11 +34,10 @@ internal sealed partial class RemoteForm
     }
     void AddSystemActions(ToolStripItemCollection items){
         var restart=new ToolStripMenuItem("Επανεκκίνηση");
-        var sas=new ToolStripMenuItem("Ctrl + Alt + Del"){Enabled=false,ToolTipText="Απαιτείται εγκατεστημένη υπηρεσία Windows με υποστήριξη Secure Attention Sequence."};
         var shutdown=new ToolStripMenuItem("Τερματισμός");
         restart.Click+=async (_,_)=>await RequestPowerAsync("restartPC");
         shutdown.Click+=async (_,_)=>await RequestPowerAsync("shutdownPC");
-        items.AddRange([restart,sas,shutdown]);
+        items.AddRange([restart,shutdown]);
         if(restart.Owner is ToolStripDropDown dropdown)dropdown.Opening+=(_,_)=>{
             restart.Enabled=shutdown.Enabled=session?.SystemActions==true&&TryDesktopInputEpoch(out _);
         };

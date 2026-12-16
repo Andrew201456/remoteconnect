@@ -245,7 +245,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize, Restart, Download, AudioMuted }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize, Restart, Download, AudioMuted, PowerMenu }
 
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
@@ -652,9 +652,12 @@ internal sealed class ActionButton : Button
             graphics.DrawRectangle(stroke,x+1,y+3,14,10);
             for(int row=0;row<2;row++)for(int col=0;col<4;col++)
                 graphics.DrawLine(stroke,x+3+col*3,y+6+row*3,x+4+col*3,y+6+row*3);
-        }else if(glyph==ButtonGlyph.Power){
+        }else if(glyph is ButtonGlyph.Power or ButtonGlyph.PowerMenu){
+            if(glyph==ButtonGlyph.PowerMenu)x-=LogicalToDeviceUnits(4);
             graphics.DrawArc(stroke,x+1,y+2,14,13,-55,290);
             graphics.DrawLine(stroke,x+8,y,x+8,y+7);
+            if(glyph==ButtonGlyph.PowerMenu)
+                graphics.DrawLines(stroke,[new(x+19,y+6),new(x+22,y+9),new(x+25,y+6)]);
         }else if(glyph==ButtonGlyph.Minimize){
             graphics.DrawLine(stroke,x+2,y+8,x+14,y+8);
         }else if(glyph==ButtonGlyph.Check){
