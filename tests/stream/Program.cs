@@ -2039,6 +2039,8 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var nextNotice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
     formType.GetMethod("End",ports)!.Invoke(noticeOwner,["Offline",false]);
+    var retryTimer=(System.Windows.Forms.Timer)formType.GetField("listenerRetry",ports)!.GetValue(noticeOwner)!;
+    Check(!retryTimer.Enabled,"preview host teardown does not schedule a listener after UI shutdown");
     Check(nextNotice.IsDisposed&&formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)==null&&
         next.Token.IsCancellationRequested,"a session ending elsewhere removes its taskbar window");
 }

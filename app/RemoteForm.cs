@@ -41,6 +41,7 @@ internal sealed partial class RemoteForm : Form
     readonly DesktopWaitView desktopPaused=new(){Name="DesktopWaitView",Dock=DockStyle.Fill,Visible=false};
     int presentedDesktopEpoch=-1,shownDesktopStateEpoch;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
+    readonly System.Windows.Forms.Timer listenerRetry = new() { Interval = 250 };
     readonly System.Windows.Forms.Timer listener = new() { Interval = 1600 };
     readonly System.Windows.Forms.Timer clipboardTimer = new() { Interval = 80 };
     ClipboardBridge? clipboardBridge;
@@ -196,6 +197,11 @@ internal sealed partial class RemoteForm : Form
         };
         stop.Click += (_,_) => { if(session?.Host==true)paused=true; End("Η πρόσβαση διακόπηκε."); };
         resume.Click += (_,_) => { paused = false; UpdateButtons(); _ = ListenAsync(); };
+        listenerRetry.Tick+=(_,_)=>{
+            if(!disconnecting.IsCompleted&&!closing&&!paused&&!busy&&session==null)return;
+            listenerRetry.Stop();
+            if(!closing&&!Disposing&&!IsDisposed&&servicesStarted)_=ListenAsync();
+        };
         listener.Tick += async (_,_) =>{
             lock(inputGate){if(inputSession==null)ReleaseInput();}
             long now=Environment.TickCount64;
@@ -330,7 +336,7 @@ internal sealed partial class RemoteForm : Form
     protected override void Dispose(bool disposing)
     {
         // WinForms still uses the menu handle after Closed returns on an item click.
-        if(disposing){CloseWpfHistory();wpfHome?.Dispose();wpfTray?.Dispose();windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();updateResultTimer.Dispose();fullscreenBarTimer.Dispose();}
+        if(disposing){listenerRetry.Dispose();CloseWpfHistory();wpfHome?.Dispose();wpfTray?.Dispose();windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();updateResultTimer.Dispose();fullscreenBarTimer.Dispose();}
         base.Dispose(disposing);
     }
 }

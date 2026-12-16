@@ -521,13 +521,10 @@ internal sealed partial class RemoteForm
         var im = screen.Image; screen.Image = null; im?.Dispose();
         status.Text=keepViewer?UpdateReconnectMessage:message;
         RefreshSessionStatus();
-        if(s is {Host:true}&&!paused&&!closing&&!busy)_=ReconnectListenerAsync();
-    }
-
-    async Task ReconnectListenerAsync()
-    {
-        await disconnecting;
-        await Task.Delay(250);
-        if(!closing&&!paused&&!busy&&session==null)await ListenAsync();
+        // A delayed async continuation could post to a torn-down WinForms context.
+        // Keep the short retry on the owning form and never arm it in preview mode.
+        listenerRetry.Stop();
+        if(s is {Host:true}&&servicesStarted&&!paused&&!closing&&!busy&&!Disposing&&!IsDisposed)
+            listenerRetry.Start();
     }
 }
