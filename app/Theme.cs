@@ -238,7 +238,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize, Restart }
 
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
@@ -262,29 +262,7 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         }
         base.OnPaintBackground(e);
         if(!SessionGlass||SystemInformation.HighContrast||Width<5||Height<5)return;
-        var g=e.Graphics;
-        g.SmoothingMode=SmoothingMode.AntiAlias;
-        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-        // A single continuous dark surface avoids opaque rectangles behind
-        // WinForms child controls. Only the rim carries the bright gradient.
-        int radius=LogicalToDeviceUnits(Width>=LogicalToDeviceUnits(960)?21:15);
-        using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-3),radius);
-        using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(193,59,255),Color.FromArgb(255,66,167),0f);
-        edgeBrush.InterpolationColors=new ColorBlend{
-            Colors=[Color.FromArgb(193,59,255),Color.FromArgb(111,82,255),Color.FromArgb(32,183,255),
-                Color.FromArgb(101,94,255),Color.FromArgb(255,66,167)],
-            Positions=[0f,.26f,.53f,.78f,1f]};
-        using(var halo=new Pen(Color.FromArgb(54,118,66,235),LogicalToDeviceUnits(5)))g.DrawPath(halo,shape);
-        using(var rim=new Pen(edgeBrush,Math.Max(1f,LogicalToDeviceUnits(2))))g.DrawPath(rim,shape);
-        using var divider=new Pen(Color.FromArgb(73,80,113));
-        int[] columns=GetColumnWidths();
-        int x=Padding.Left;
-        for(int i=0;i<columns.Length;i++){
-            x+=columns[i];
-            if(columns[i]==0||i is not (0 or 2 or 5 or 6 or 7))continue;
-            if(x<Width-Padding.Right-3)
-                g.DrawLine(divider,x,LogicalToDeviceUnits(12),x,Height-LogicalToDeviceUnits(12));
-        }
+        SessionToolbarStyle.DrawFrame(this,e.Graphics);
     }
 }
 
@@ -483,14 +461,11 @@ internal sealed class ActionButton : Button
 
         int inset=1+(int)Math.Round(pressAmount);
         using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),
-            StatusPill?Height/2:HomePrimary?13:SessionGlass?10:10);
-        if(!Quiet||hover>0){
-            using Brush fill=SessionGlass&&Enabled
-                ? new LinearGradientBrush(ClientRectangle,
-                    SessionDanger?Blend(Color.FromArgb(113,28,62),Color.FromArgb(158,43,83),hover):
-                        Blend(selected?Color.FromArgb(129,48,203):Color.FromArgb(36,43,69),Color.FromArgb(87,71,145),hover),
-                    SessionDanger?Color.FromArgb(48,21,43):selected?Color.FromArgb(48,39,126):Color.FromArgb(20,25,46),35f)
-                : HomePrimary&&Enabled
+            StatusPill?Height/2:HomePrimary?13:SessionGlass?LogicalToDeviceUnits(10):10);
+        if(SessionGlass){
+            SessionToolbarStyle.DrawFace(g,this,shape,selected,hover,Focused&&ShowFocusCues);
+        }else if(!Quiet||hover>0){
+            using Brush fill=HomePrimary&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
                     Blend(Color.FromArgb(126,47,218),Color.FromArgb(159,72,235),hover),
                     Blend(Color.FromArgb(190,54,190),Color.FromArgb(213,79,213),hover),0f)
@@ -531,12 +506,10 @@ internal sealed class ActionButton : Button
             }
             g.Restore(saved);
         }
-        if(Focused&&ShowFocusCues||!Quiet&&!primary||SettingsNavStyle&&Enabled&&hover>0){
+        if(!SessionGlass&&(Focused&&ShowFocusCues||!Quiet&&!primary||SettingsNavStyle&&Enabled&&hover>0)){
             Color line=Focused&&ShowFocusCues||selected?accent:
                 SettingsNavStyle&&Quiet?Blend(background,SettingsNavBorder,hover):Blend(edge,accent,hover*.35f);
-            if(SessionGlass&&Enabled)line=SessionDanger?Blend(Color.FromArgb(198,72,124),Color.FromArgb(255,154,190),hover):
-                selected?Color.FromArgb(224,144,255):Blend(Color.FromArgb(83,88,146),Color.FromArgb(175,144,255),hover);
-            if((SessionGlass||SettingsNavStyle)&&Enabled&&selected){
+            if(SettingsNavStyle&&Enabled&&selected){
                 using var halo=new Pen(Color.FromArgb(100,180,69,255),3f);
                 g.DrawPath(halo,shape);
             }
@@ -544,8 +517,9 @@ internal sealed class ActionButton : Button
             g.DrawPath(border,shape);
         }
         Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):StatusPill?ForeColor:muted;
+        if(SessionGlass&&!Enabled)ink=Color.FromArgb(153,144,167);
         if(ShowsUpdateProgress){
-            int pad=LogicalToDeviceUnits(5),height=LogicalToDeviceUnits(5);
+            int pad=LogicalToDeviceUnits(SessionGlass?8:5),height=LogicalToDeviceUnits(SessionGlass?3:5);
             var track=new Rectangle(pad,Height-height-LogicalToDeviceUnits(6),Math.Max(1,Width-pad*2),height);
             string progressText=Name=="RemoteAppUpdate"?(UpdatePercent is int pct?
                 (Text.StartsWith("Εγκατάσταση",StringComparison.Ordinal)&&Width>=LogicalToDeviceUnits(125)?Text:$"{pct}%"):"…"):Text;
@@ -572,6 +546,7 @@ internal sealed class ActionButton : Button
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         else if(glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)DrawNavigation(g,ink);
+        else if(SessionGlass&&glyph!=ButtonGlyph.Monitor)SessionToolbarStyle.DrawIcon(g,this,ink,selected);
         else DrawGlyph(g,ink);
     }
 
@@ -607,8 +582,8 @@ internal sealed class ActionButton : Button
             int width=LogicalToDeviceUnits(23),height=LogicalToDeviceUnits(17);
             var display=new Rectangle((Width-width)/2,(Height-height-LogicalToDeviceUnits(4))/2,width,height);
             using var outline=Theme.Round(display,LogicalToDeviceUnits(2));
-            using var strokeMonitor=new Pen(BackColor==(GraphiteStyle?Theme.GraphiteSelected:Theme.Selected)?
-                (GraphiteStyle?Theme.GraphiteAccent:Theme.Accent):ink,1.3f){
+            using var strokeMonitor=new Pen(!SessionGlass&&BackColor==(GraphiteStyle?Theme.GraphiteSelected:Theme.Selected)?
+                (GraphiteStyle?Theme.GraphiteAccent:Theme.Accent):ink,SessionGlass?1.4f*DeviceDpi/96f:1.3f){
                 StartCap=LineCap.Round,EndCap=LineCap.Round
             };
             graphics.DrawPath(strokeMonitor,outline);
@@ -619,12 +594,7 @@ internal sealed class ActionButton : Button
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
             return;
         }
-        int x=SessionIconLabel?LogicalToDeviceUnits(10):(Width-16)/2,y=(Height-16)/2;
-        if(SessionIconLabel){
-            int left=x+LogicalToDeviceUnits(23);
-            TextRenderer.DrawText(graphics,Text,Font,new Rectangle(left,0,Math.Max(1,Width-left-LogicalToDeviceUnits(5)),Height),ink,
-                TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
-        }
+        int x=(Width-16)/2,y=(Height-16)/2;
         using var stroke=new Pen(ink,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
         if(glyph==ButtonGlyph.Pointer){
             graphics.DrawLines(stroke,[new(x+3,y+1),new(x+3,y+14),new(x+7,y+10),new(x+11,y+15),new(x+14,y+13),new(x+10,y+8),new(x+15,y+7),new(x+3,y+1)]);
@@ -689,14 +659,19 @@ internal sealed class ActionButton : Button
 internal sealed class ConnectionStatusLabel : Label
 {
     internal Color DotColor;
-    internal bool WrapText;
+    internal bool WrapText,SessionIndicator;
     internal ConnectionStatusLabel()=>Padding=new Padding(17,0,0,0);
 
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         using var dot=new SolidBrush(DotColor.IsEmpty||SystemInformation.HighContrast?ForeColor:DotColor);
-        e.Graphics.FillEllipse(dot,1,Math.Max(2,(Font.Height-6)/2),6,6);
+        if(SessionIndicator){
+            int d=LogicalToDeviceUnits(7),pad=LogicalToDeviceUnits(3),y=(Height-d)/2;
+            using var halo=new SolidBrush(Color.FromArgb(35,dot.Color));
+            e.Graphics.FillEllipse(halo,0,y-pad,d+pad*2,d+pad*2);
+            e.Graphics.FillEllipse(dot,pad,y,d,d);
+        }else e.Graphics.FillEllipse(dot,1,Math.Max(2,(Font.Height-6)/2),6,6);
         if(!WrapText){
             base.OnPaint(e);
             return;

@@ -20,7 +20,7 @@ internal sealed partial class RemoteForm
     bool wideSessionToolbar;
     long sessionConnectedAt;
     readonly ActionButton toolbarAudio=SessionShortcut("SessionAudioShortcut","Ήχος απομακρυσμένου PC",ButtonGlyph.Audio),
-        toolbarRestart=SessionShortcut("SessionRestartShortcut","Επανεκκίνηση",ButtonGlyph.Update),
+        toolbarRestart=SessionShortcut("SessionRestartShortcut","Επανεκκίνηση",ButtonGlyph.Restart),
         toolbarShutdown=SessionShortcut("SessionShutdownShortcut","Τερματισμός",ButtonGlyph.Power);
 
     static ActionButton SessionShortcut(string name,string label,ButtonGlyph glyph)=>new(){
@@ -386,8 +386,12 @@ internal sealed partial class RemoteForm
         };
         root.SizeChanged+=(_,_)=>FitWindowedToolbar(root);
 
-        // Rebuild the rail as one row with deterministic action widths. Only
-        // the connection details stretch; every other cell is explicitly budgeted.
+        // Only the connection details stretch. Budget the remaining cells explicitly.
+        sessionBar.BackColor=SessionToolbarStyle.Surface;
+        peerLabel.SessionIndicator=true;
+        peerLabel.Font=new Font("Segoe UI Semibold",10);
+        peerLabel.ForeColor=Color.FromArgb(250,247,255);
+        remoteStats.ForeColor=Color.FromArgb(192,182,211);
         for(int i=0;i<sessionBar.ColumnCount;i++)
             sessionBar.ColumnStyles.Add(new ColumnStyle(i==1?SizeType.Percent:SizeType.Absolute,i==1?100:0));
         sessionBar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -400,12 +404,12 @@ internal sealed partial class RemoteForm
         brand.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(30,30),Anchor=AnchorStyles.None,Margin=Padding.Empty},0,0);
         var wordmark=Theme.Caption(Program.AppName,12,true);
         wordmark.AutoSize=false;wordmark.Dock=DockStyle.Fill;wordmark.TextAlign=ContentAlignment.MiddleLeft;
-        wordmark.ForeColor=Theme.Text;wordmark.Margin=Padding.Empty;
+        wordmark.ForeColor=peerLabel.ForeColor;wordmark.Margin=Padding.Empty;
         brand.Controls.Add(wordmark,1,0);
         sessionBar.Controls.Add(brand,0,0);
 
         var details=new TableLayoutPanel{
-            Name="SessionDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(4,2,9,2),
+            Name="SessionDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(10,0,6,0),
             BackColor=Color.Transparent
         };
         details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -429,7 +433,10 @@ internal sealed partial class RemoteForm
             button.Margin=new Padding(2,0,2,0);button.Anchor=AnchorStyles.None;
             button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
             button.BackColor=Theme.Button;
-            if(button==remoteStop)button.BackColor=Color.FromArgb(61,30,40);
+            if(button==remoteStop){
+                button.BackColor=Color.FromArgb(78,25,42);
+                button.ForeColor=Color.FromArgb(255,176,194);
+            }
             sessionBar.Controls.Add(button,i+3,0);
             monitorTips.SetToolTip(button,button.AccessibleName);
         }
@@ -445,36 +452,50 @@ internal sealed partial class RemoteForm
             try{
                 sessionBar.Padding=new Padding(D(10),D(5),D(10),D(5));
                 wideSessionToolbar=width>=D(960);
-                bool labeledPower=width>=D(1080);
+                bool progress=remoteUpdateButton.ShowsUpdateProgress;
+                details.Margin=new Padding(D(10),wideSessionToolbar?D(3):0,D(6),wideSessionToolbar?D(3):0);
                 bool showBrand=width>=D(780);
                 brand.Visible=showBrand;
-                sessionBar.ColumnStyles[0].Width=showBrand?D(140):0;
+                sessionBar.ColumnStyles[0].Width=showBrand?D(136):0;
                 brand.ColumnStyles[0].Width=D(34);
                 // Compact mode retains at least two monitor slots; the overflow
                 // remains reachable even with a large multi-monitor host.
                 int slots=width>=D(1600)?4:width>=D(740)?3:2;
                 toolbarMonitors.SetSlots(slots);
                 int shown=Math.Min(slots,remoteMonitors.Length);
-                sessionBar.ColumnStyles[2].Width=shown==0?0:D(36*shown+8);
+                int displays=shown==0?0:36*shown+8;
+                sessionBar.ColumnStyles[2].Width=D(displays);
+                // Keep the labels stable during updates. Reserve an 84px progress
+                // control, the details margins and enough status text for the timer.
+                int icon=wideSessionToolbar?38:36;
+                int gap=wideSessionToolbar?10:4;
+                int count=wideSessionToolbar?7:5;
+                int fixedWidth=20+(showBrand?136:0)+displays+33+
+                    count*(icon+4)+(wideSessionToolbar?3:2)*gap+(84-icon);
+                int spare=width-D(fixedWidth+(wideSessionToolbar?224:160));
+                bool labeledPower=wideSessionToolbar&&spare>=D(2*(126-icon));
+                if(labeledPower)spare-=D(2*(126-icon));
+                bool labeledExit=showBrand&&spare>=D(118-icon);
+                if(labeledExit)spare-=D(118-icon);
+                int progressWidth=remoteInstalling&&spare>=D(144-84)?144:84;
                 foreach(var button in actions){
                     bool expanded=button==toolbarAudio||button==toolbarRestart||button==toolbarShutdown;
                     bool visible=expanded?wideSessionToolbar:button!=systemActionsButton||!wideSessionToolbar;
                     bool power=button==toolbarRestart||button==toolbarShutdown;
                     button.Visible=visible;
-                    button.SessionIconLabel=power&&labeledPower;
-                    int buttonWidth=wideSessionToolbar?42:36;
-                    if(power&&labeledPower)buttonWidth=124;
-                    if(button==remoteStop&&!wideSessionToolbar&&showBrand)buttonWidth=110;
-                    if(button==remoteUpdateButton&&button.ShowsUpdateProgress&&width>=D(780))
-                        buttonWidth=remoteInstalling?132:80;
-                    button.Size=new Size(D(buttonWidth),D(wideSessionToolbar?40:34));
+                    button.SessionIconLabel=(power&&labeledPower)||(button==remoteStop&&labeledExit);
+                    int buttonWidth=icon;
+                    if(power&&labeledPower)buttonWidth=126;
+                    if(button==remoteStop&&labeledExit)buttonWidth=118;
+                    if(button==remoteUpdateButton&&progress)buttonWidth=progressWidth;
+                    button.Size=new Size(D(buttonWidth),D(wideSessionToolbar?36:34));
                     int column=sessionBar.GetColumn(button);
-                    int gap=wideSessionToolbar&&(button==toolbarAudio||button==toolbarRestart||button==remoteUpdateButton||button==streamOptionsButton)?5:0;
-                    button.Margin=new Padding(D(2+gap),0,D(2),0);
+                    bool groupStart=button==toolbarRestart||button==remoteUpdateButton||button==remoteStop;
+                    button.Margin=new Padding(D(groupStart?2+gap:2),0,D(2),0);
                     sessionBar.ColumnStyles[column].Width=visible?button.Width+button.Margin.Horizontal:0;
                 }
                 if(sessionBar.Width>2&&sessionBar.Height>2){
-                    using var shape=Theme.Round(sessionBar.ClientRectangle,D(wideSessionToolbar?21:15));
+                    using var shape=Theme.Round(sessionBar.ClientRectangle,D(SessionToolbarStyle.Radius));
                     sessionBar.Region=new Region(shape);
                 }
             }finally{sessionBar.ResumeLayout(true);}
@@ -510,7 +531,7 @@ internal sealed partial class RemoteForm
     void RefreshToolbarShortcuts(){
         bool active=CanControl;
         toolbarAudio.Enabled=active&&session is {LiveAudio:true,LiveTuning:true};
-        toolbarAudio.BackColor=streamOptions.Audio?Theme.Selected:Theme.Button;
+        toolbarAudio.BackColor=toolbarAudio.Enabled&&streamOptions.Audio?Theme.Selected:Theme.Button;
         toolbarRestart.Enabled=toolbarShutdown.Enabled=active&&session?.SystemActions==true;
     }
 
