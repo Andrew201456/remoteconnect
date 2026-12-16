@@ -13,7 +13,9 @@ internal sealed class WpfHomePresentation : IDisposable
     readonly C.Grid root;
     readonly C.Grid cards;
     readonly C.Border local,remote;
-    bool disposed,pulseActive;
+    bool disposed,pulseActive,updateSession,updateResult;
+    int overlayRevision,lastOverlayStage=-1;
+    static bool MotionAllowed=>W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast;
     W.IInputElement? focusBeforeUpdate;
     Action? updateState,copyState;
     internal void RefreshUpdateIndicator()=>updateState?.Invoke();
@@ -42,7 +44,7 @@ internal sealed class WpfHomePresentation : IDisposable
         var id=Find<C.TextBox>("PeerId");
         id.PreviewKeyDown+=(_,e)=>{if(e.Key==W.Input.Key.Enter){e.Handled=true;password.Focus();}};
         password.PreviewKeyDown+=(_,e)=>{if(e.Key==W.Input.Key.Enter){e.Handled=true;connect.PerformClick();}};
-        BindButton(copy,"Copy","copy","");BindButton(connect,"Connect","connect");
+        BindButton(copy,"Copy","copy","");BindButton(connect,"Connect","arrow-right");
         Find<C.Button>("Connect").SetResourceReference(C.Control.BackgroundProperty,"HomeAccent");
         copyState=()=>Find<C.Button>("Copy").Content=WpfDesign.Label("",copy is ActionButton {Glyph:ButtonGlyph.Check}?"check":"copy");
         BindButton(settings,"Settings","settings");BindButton(update,"Update","refresh","Έλεγχος νέων εκδόσεων");BindButton(exit,"Exit","exit");
@@ -75,6 +77,10 @@ internal sealed class WpfHomePresentation : IDisposable
             Find<C.Button>("Update").Content=WpfDesign.Label(downloading?(percent.HasValue?$"Ενημέρωση · {percent}%":"Ενημέρωση…"):"Έλεγχος νέων εκδόσεων",downloading?"download":"refresh");
         };
         Observe(updateProgress,updateState);
+        Find<C.Button>("OverlayDone").Click+=(_,_)=>DismissUpdateOverlay();
+        Find<C.Grid>("UpdateOverlay").PreviewKeyDown+=(_,e)=>{
+            if(e.Key==W.Input.Key.Escape&&updateResult){e.Handled=true;DismissUpdateOverlay();}
+        };
         host=new ElementHost{Name="WpfHomeHost",Dock=F.DockStyle.Fill,Child=root,TabIndex=0};
         // Native command state is covered by the WPF host. Tab traversal
         // belongs exclusively to WPF while that presentation is active.
@@ -128,54 +134,119 @@ internal sealed class WpfHomePresentation : IDisposable
             }
         }
     }
+    static W.FrameworkElement OverlayIcon(string name){
+        var icon=WpfDesign.Icon(name,30);icon.Margin=new W.Thickness(0);return icon;
+    }
+    void Transition(W.UIElement element,double from=0,double to=1,int milliseconds=220){
+        element.BeginAnimation(W.UIElement.OpacityProperty,null);element.Opacity=to;
+        if(MotionAllowed)element.BeginAnimation(W.UIElement.OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(from,to,TimeSpan.FromMilliseconds(milliseconds)){
+            EasingFunction=new System.Windows.Media.Animation.CubicEase{EasingMode=System.Windows.Media.Animation.EasingMode.EaseOut},FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop});
+    }
+    void OpenUpdateOverlay(){
+        var overlay=Find<C.Grid>("UpdateOverlay");
+        overlayRevision++; // Invalidate a closing animation from an earlier check.
+        if(overlay.Visibility!=W.Visibility.Visible){
+            focusBeforeUpdate=W.Input.Keyboard.FocusedElement;overlay.Visibility=W.Visibility.Visible;
+            Transition(overlay);overlay.Focus();
+            var slide=(M.TranslateTransform)Find<C.Border>("UpdateDialog").RenderTransform;
+            if(MotionAllowed)slide.BeginAnimation(M.TranslateTransform.YProperty,new System.Windows.Media.Animation.DoubleAnimation(12,0,TimeSpan.FromMilliseconds(280)){
+                EasingFunction=new System.Windows.Media.Animation.CubicEase{EasingMode=System.Windows.Media.Animation.EasingMode.EaseOut},FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop});
+        }else Transition(overlay,overlay.Opacity);
+        foreach(var name in new[]{"HomeHeaderFrame","WorkspaceScroll","HomeFooter"})Find<W.FrameworkElement>(name).IsEnabled=false;
+    }
+    internal void DismissUpdateOverlay(bool animate=true){
+        updateSession=updateResult=false;lastOverlayStage=-1;
+        var overlay=Find<C.Grid>("UpdateOverlay");int revision=++overlayRevision;
+        void Finish(){
+            if(disposed||revision!=overlayRevision)return;
+            overlay.BeginAnimation(W.UIElement.OpacityProperty,null);overlay.Opacity=1;overlay.Visibility=W.Visibility.Collapsed;
+            foreach(var name in new[]{"HomeHeaderFrame","WorkspaceScroll","HomeFooter"})Find<W.FrameworkElement>(name).IsEnabled=true;
+            if(focusBeforeUpdate is W.UIElement previous&&previous.IsVisible&&previous.IsEnabled)previous.Focus();
+            else Find<C.Button>("Update").Focus();focusBeforeUpdate=null;
+        }
+        ((M.RotateTransform)Find<W.FrameworkElement>("UpdateSpinner").RenderTransform).BeginAnimation(M.RotateTransform.AngleProperty,null);
+        Find<C.ProgressBar>("OverlayProgress").BeginAnimation(W.UIElement.OpacityProperty,null);
+        if(!animate||!MotionAllowed||overlay.Visibility!=W.Visibility.Visible){Finish();return;}
+        var fade=new System.Windows.Media.Animation.DoubleAnimation(overlay.Opacity,0,TimeSpan.FromMilliseconds(180));
+        fade.Completed+=(_,_)=>Finish();overlay.BeginAnimation(W.UIElement.OpacityProperty,fade);
+    }
     void SyncUpdateOverlay(bool working,string message,int? percent){
-        // Codec preparation runs in the background; only an app update takes
-        // over the workspace. Completion and failures return to the footer.
         bool appUpdate=working&&(message.StartsWith("Έλεγχος για νέα έκδοση",StringComparison.Ordinal)||
             message.StartsWith("Λήψη νέας έκδοσης",StringComparison.Ordinal)||
-            message.StartsWith("Έλεγχος αρχείου",StringComparison.Ordinal)||
-            message.StartsWith("Εγκατάσταση ·",StringComparison.Ordinal));
-        var overlay=Find<C.Grid>("UpdateOverlay");
-        bool wasVisible=overlay.Visibility==W.Visibility.Visible;
-        if(appUpdate&&!wasVisible)focusBeforeUpdate=W.Input.Keyboard.FocusedElement;
-        overlay.Visibility=appUpdate?W.Visibility.Visible:W.Visibility.Collapsed;
-        foreach(var name in new[]{"HomeHeaderFrame","WorkspaceScroll","HomeFooter"})Find<W.FrameworkElement>(name).IsEnabled=!appUpdate;
-        var rotation=(M.RotateTransform)Find<W.FrameworkElement>("UpdateSpinner").RenderTransform;
-        if(appUpdate){
-            bool installing=message.StartsWith("Εγκατάσταση",StringComparison.Ordinal)||message.StartsWith("Έλεγχος αρχείου",StringComparison.Ordinal);
-            int stage=installing?2:message.StartsWith("Λήψη",StringComparison.Ordinal)?1:0;
-            Find<C.TextBlock>("OverlayMessage").Text=message;
-            Find<C.TextBlock>("OverlayPercent").Text=percent.HasValue?$"{percent}%":"Σε εξέλιξη";
-            Find<C.TextBlock>("OverlayNote").Text=installing?"Το FlameDesk θα επανεκκινηθεί για να εφαρμοστεί η ενημέρωση.":"Περίμενε όσο ολοκληρώνεται η διαδικασία.";
-            var bar=Find<C.ProgressBar>("OverlayProgress");bar.IsIndeterminate=!percent.HasValue;bar.Value=percent??0;
-            for(int i=0;i<3;i++){
-                var label=Find<C.TextBlock>("UpdateStep"+i);
-                label.Foreground=WpfDesign.Brush(i<stage?"#79D9B6":i==stage?"#EEE5FF":"#797585");
-                label.FontWeight=i==stage?W.FontWeights.SemiBold:W.FontWeights.Normal;
-            }
-            if(!wasVisible){
-                overlay.Focus();
-                if(W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast){
-                    rotation.BeginAnimation(M.RotateTransform.AngleProperty,new System.Windows.Media.Animation.DoubleAnimation(0,360,TimeSpan.FromSeconds(1.6)){
-                        RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever});
-                    WpfDesign.Reveal(Find<C.Border>("UpdateDialog"));
-                }
-            }
-        }else if(wasVisible){
-            rotation.BeginAnimation(M.RotateTransform.AngleProperty,null);
-            if(focusBeforeUpdate is W.UIElement previous&&previous.IsVisible&&previous.IsEnabled)previous.Focus();
-            else Find<C.Button>("Update").Focus();
-            focusBeforeUpdate=null;
+            message.StartsWith("Έλεγχος αρχείου",StringComparison.Ordinal)||message.StartsWith("Εγκατάσταση ·",StringComparison.Ordinal));
+        bool latest=message.StartsWith("Έχεις την τελευταία έκδοση",StringComparison.Ordinal);
+        bool failed=message.StartsWith("Η ενημέρωση δεν ολοκληρώθηκε",StringComparison.Ordinal);
+        if(!appUpdate){
+            if(updateSession&&(latest||failed)){
+                updateSession=false;updateResult=true;OpenUpdateOverlay();
+                ((M.RotateTransform)Find<W.FrameworkElement>("UpdateSpinner").RenderTransform).BeginAnimation(M.RotateTransform.AngleProperty,null);
+                Find<W.FrameworkElement>("UpdateSpinner").Visibility=W.Visibility.Collapsed;
+                var glyph=Find<C.ContentControl>("OverlayGlyph");glyph.Content=OverlayIcon(latest?"check":"warning");
+                Find<System.Windows.Shapes.Ellipse>("OverlayRing").Stroke=WpfDesign.Brush(latest?"#527F70":"#8F685F");
+                Find<C.TextBlock>("OverlayTitle").Text=latest?"Είσαι ενημερωμένος":"Η ενημέρωση δεν ολοκληρώθηκε";
+                Find<C.TextBlock>("OverlayMessage").Text=latest?"Το FlameDesk διαθέτει ήδη την πιο πρόσφατη έκδοση.":message;
+                Find<C.TextBlock>("OverlayPercent").Text=latest?"v"+Updater.Current.ToString(3):"Δοκίμασε ξανά";
+                Find<C.TextBlock>("OverlayPercent").FontSize=latest?20:16;
+                Find<C.TextBlock>("OverlayPercent").Foreground=WpfDesign.Brush(latest?"#80D5BA":"#E6B9AB");
+                Find<C.ProgressBar>("OverlayProgress").Visibility=W.Visibility.Collapsed;
+                Find<W.FrameworkElement>("UpdateSteps").Visibility=W.Visibility.Collapsed;
+                Find<C.TextBlock>("OverlayNote").Text=latest?"Όλα είναι έτοιμα για την επόμενη σύνδεσή σου.":"Μπορείς να επαναλάβεις τον έλεγχο από την αρχική οθόνη.";
+                Find<C.Button>("OverlayDone").Visibility=W.Visibility.Visible;
+                Transition(Find<C.StackPanel>("UpdateDetails"),.25);Transition(glyph,.2);
+                Find<C.Button>("OverlayDone").Focus();
+            }else if(!updateResult&&updateSession){DismissUpdateOverlay();}
+            return;
+        }
+        bool entering=!updateSession;updateSession=true;updateResult=false;
+        if(entering){OpenUpdateOverlay();lastOverlayStage=-1;}
+        int stage=message.StartsWith("Εγκατάσταση",StringComparison.Ordinal)||message.StartsWith("Έλεγχος αρχείου",StringComparison.Ordinal)?2:message.StartsWith("Λήψη",StringComparison.Ordinal)?1:0;
+        Find<C.TextBlock>("OverlayTitle").Text=stage==0?"Έλεγχος ενημερώσεων":stage==1?"Λήψη νέας έκδοσης":"Προετοιμασία εγκατάστασης";
+        Find<C.TextBlock>("OverlayMessage").Text=message;
+        Find<C.TextBlock>("OverlayPercent").Text=percent.HasValue?$"{percent}%":stage==0?"Αναζήτηση έκδοσης":"Προετοιμασία…";
+        Find<C.TextBlock>("OverlayPercent").FontSize=percent.HasValue?30:16;
+        Find<C.TextBlock>("OverlayPercent").Foreground=WpfDesign.Brush("#E3E1EE");
+        Find<C.TextBlock>("OverlayNote").Text=stage==2?"Το FlameDesk θα επανεκκινηθεί για να εφαρμοστεί η ενημέρωση.":"Η διαδικασία συνεχίζεται αυτόματα.";
+        Find<C.Button>("OverlayDone").Visibility=W.Visibility.Collapsed;
+        Find<W.FrameworkElement>("UpdateSteps").Visibility=W.Visibility.Visible;
+        Find<System.Windows.Shapes.Ellipse>("OverlayRing").Stroke=WpfDesign.Brush("#433F50");
+        var bar=Find<C.ProgressBar>("OverlayProgress");double previousValue=bar.Value;
+        bar.BeginAnimation(C.Primitives.RangeBase.ValueProperty,null);
+        bar.Visibility=W.Visibility.Visible;bar.IsIndeterminate=!percent.HasValue;bar.Value=percent??0;
+        if(MotionAllowed&&percent.HasValue&&stage==lastOverlayStage&&previousValue!=percent.Value)
+            bar.BeginAnimation(C.Primitives.RangeBase.ValueProperty,new System.Windows.Media.Animation.DoubleAnimation(previousValue,percent.Value,TimeSpan.FromMilliseconds(180)){
+                FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop});
+        if(percent.HasValue){bar.BeginAnimation(W.UIElement.OpacityProperty,null);bar.Opacity=1;}
+        for(int i=0;i<3;i++){
+            var label=Find<C.TextBlock>("UpdateStep"+i);
+            label.Text=(i<stage?"✓  ":"")+(i==0?"Έλεγχος":i==1?"Λήψη":"Εγκατάσταση");
+            label.Foreground=WpfDesign.Brush(i<stage?"#79D9B6":i==stage?"#EEE5FF":"#797585");
+            label.FontWeight=i==stage?W.FontWeights.SemiBold:W.FontWeights.Normal;
+        }
+        if(stage!=lastOverlayStage){
+            bar.BeginAnimation(W.UIElement.OpacityProperty,null);bar.Opacity=1;
+            if(!percent.HasValue&&MotionAllowed)bar.BeginAnimation(W.UIElement.OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(.35,.9,TimeSpan.FromMilliseconds(800)){
+                AutoReverse=true,RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever});
+            lastOverlayStage=stage;Transition(Find<C.StackPanel>("UpdateDetails"),.25);
+            Find<C.ContentControl>("OverlayGlyph").Content=OverlayIcon(stage==0?"refresh":stage==1?"download":"shield");
+        }
+        Find<W.FrameworkElement>("UpdateSpinner").Visibility=W.Visibility.Visible;
+        if(entering&&MotionAllowed){
+            var rotation=(M.RotateTransform)Find<W.FrameworkElement>("UpdateSpinner").RenderTransform;
+            rotation.BeginAnimation(M.RotateTransform.AngleProperty,new System.Windows.Media.Animation.DoubleAnimation(0,360,TimeSpan.FromSeconds(1.4)){
+                RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever});
         }
     }
     void SetOnlinePulse(bool online){
-        bool animate=online&&W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast;
+        bool animate=online&&MotionAllowed;
         if(pulseActive==animate)return;pulseActive=animate;
-        foreach(var name in new[]{"StatusDot","HeaderStatusDot"}){
-            var dot=Find<System.Windows.Shapes.Ellipse>(name);
-            dot.BeginAnimation(W.UIElement.OpacityProperty,null);
-            if(animate)dot.BeginAnimation(W.UIElement.OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(.45,1,TimeSpan.FromSeconds(1.2)){
-                AutoReverse=true,RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever});
+        foreach(var name in new[]{"StatusHalo","HeaderStatusHalo"}){
+            var halo=Find<System.Windows.Shapes.Ellipse>(name);var scale=(M.ScaleTransform)halo.RenderTransform;
+            halo.BeginAnimation(W.UIElement.OpacityProperty,null);scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,null);scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,null);
+            halo.Opacity=0;
+            if(!animate)continue;
+            var duration=TimeSpan.FromSeconds(1.8);
+            halo.BeginAnimation(W.UIElement.OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(.6,0,duration){RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever});
+            foreach(var property in new[]{M.ScaleTransform.ScaleXProperty,M.ScaleTransform.ScaleYProperty})scale.BeginAnimation(property,new System.Windows.Media.Animation.DoubleAnimation(.55,1.3,duration){RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever});
         }
     }
     internal T Find<T>(string name) where T:W.FrameworkElement=>(T)root.FindName(name);
@@ -195,7 +266,7 @@ internal sealed class WpfHomePresentation : IDisposable
         local.Padding=remote.Padding=new W.Thickness(stack?20:roomy?28:24);
         Find<C.Grid>("RemoteHeading").Margin=new W.Thickness(0,0,0,stack?16:20);
         Find<C.Button>("Connect").Margin=new W.Thickness(0,stack?16:20,0,0);
-        Find<C.Button>("Connect").Height=stack?47:54;
+        Find<C.Button>("Connect").Height=stack?47:50;
         Find<C.TextBlock>("BrandSubtitle").Visibility=root.ActualWidth<1380?W.Visibility.Collapsed:W.Visibility.Visible;
         Find<C.TextBlock>("BrandTitle").FontSize=stack?23:30;
         Find<C.TextBlock>("IntroTitle").FontSize=roomy?36:30;
@@ -206,6 +277,11 @@ internal sealed class WpfHomePresentation : IDisposable
             badge.Width=badge.Height=roomy?58:42;badge.Padding=new W.Thickness(roomy?14:8);
             var glyph=(W.FrameworkElement)Find<C.ContentControl>(name).Content;glyph.Width=glyph.Height=roomy?28:24;
         }
+        bool compactDialog=root.ActualHeight<560;
+        Find<C.Border>("UpdateDialog").Padding=new W.Thickness(compactDialog?20:28);
+        Find<C.Border>("UpdateDialog").Margin=new W.Thickness(compactDialog?16:24);
+        Find<C.Grid>("UpdateEmblem").Width=Find<C.Grid>("UpdateEmblem").Height=compactDialog?56:72;
+        Find<C.TextBlock>("OverlayTitle").FontSize=compactDialog?20:23;
         ArrangeHeaderActions();
         Find<C.Border>("FooterBrand").Visibility=stack?W.Visibility.Collapsed:W.Visibility.Visible;
         var footerStatus=Find<C.TextBlock>("UpdateStatus");
@@ -251,12 +327,12 @@ internal sealed class WpfHomePresentation : IDisposable
         source.TextChanged+=Update;source.EnabledChanged+=Update;source.VisibleChanged+=Update;
         release.Add(()=>{source.TextChanged-=Update;source.EnabledChanged-=Update;source.VisibleChanged-=Update;});sync();
     }
-    public void Dispose(){if(disposed)return;SetOnlinePulse(false);Find<W.FrameworkElement>("UpdateSpinner").RenderTransform.BeginAnimation(M.RotateTransform.AngleProperty,null);disposed=true;foreach(var action in release)action();release.Clear();updateState=copyState=null;if(!host.IsDisposed){host.Child=null;host.Dispose();}}
+    public void Dispose(){if(disposed)return;SetOnlinePulse(false);overlayRevision++;Find<W.FrameworkElement>("UpdateSpinner").RenderTransform.BeginAnimation(M.RotateTransform.AngleProperty,null);disposed=true;foreach(var action in release)action();release.Clear();updateState=copyState=null;if(!host.IsDisposed){host.Child=null;host.Dispose();}}
     const string HomeResources="""
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <LinearGradientBrush x:Key="HomeBackdrop" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#15151C"/><GradientStop Offset=".5" Color="#101116"/><GradientStop Offset="1" Color="#17151E"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeGlass" StartPoint="0,0" EndPoint=".9,1"><GradientStop Color="#E0272532"/><GradientStop Offset="1" Color="#F01C1C26"/></LinearGradientBrush>
- <LinearGradientBrush x:Key="HomeAccent" StartPoint="0,0" EndPoint="1,.7"><GradientStop Color="#B83BFA"/><GradientStop Offset=".5" Color="#851CEC"/><GradientStop Offset="1" Color="#C52AC7"/></LinearGradientBrush>
+ <LinearGradientBrush x:Key="HomeAccent" StartPoint="0,0" EndPoint="1,.7"><GradientStop Color="#426C69"/><GradientStop Offset=".5" Color="#365B5B"/><GradientStop Offset="1" Color="#294749"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeButton" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#37323F"/><GradientStop Offset="1" Color="#24212C"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeIcon" StartPoint="0,0" EndPoint=".7,1"><GradientStop Color="#71498F"/><GradientStop Offset="1" Color="#392C49"/></LinearGradientBrush>
  <Style x:Key="HomeCard" TargetType="Border"><Setter Property="CornerRadius" Value="20"/><Setter Property="Padding" Value="24"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#514A60"/><Setter Property="Background" Value="{StaticResource HomeGlass}"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#080414" BlurRadius="24" ShadowDepth="8" Opacity=".3"/></Setter.Value></Setter></Style>
@@ -273,7 +349,7 @@ internal sealed class WpfHomePresentation : IDisposable
   <Grid Name="HomeHeader" Margin="28,10,12,10"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <ContentControl Name="BrandIcon" Margin="0,0,12,0" VerticalAlignment="Center"/>
    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Name="BrandTitle" Text="FlameDesk" FontSize="30" FontWeight="SemiBold"/><TextBlock Name="BrandSubtitle" Text="│   Απομακρυσμένη υποστήριξη" Foreground="#BFB4D1" FontSize="16" Margin="18,0,0,0" VerticalAlignment="Center"/></StackPanel>
-   <Border Name="HeaderBadge" MinHeight="40" Grid.Column="2" BorderBrush="#3C64594F" BorderThickness="1" Background="#262E463D" CornerRadius="11" Padding="14,8" Margin="0,0,8,0" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><Ellipse Name="HeaderStatusDot" Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Name="HeaderStatus" FontSize="13" Foreground="#C6DCD2"/></StackPanel></Border>
+   <Border Name="HeaderBadge" MinHeight="40" Grid.Column="2" BorderBrush="#3C64594F" BorderThickness="1" Background="#262E463D" CornerRadius="11" Padding="14,8" Margin="0,0,8,0" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><Grid Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,6,0"><Ellipse Name="HeaderStatusHalo" Width="16" Height="16" Stroke="#71D9B6" StrokeThickness="1.3" Opacity="0" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="HeaderStatusDot" Width="7" Height="7" VerticalAlignment="Center" HorizontalAlignment="Center"/></Grid><TextBlock Name="HeaderStatus" FontSize="13" Foreground="#C6DCD2"/></StackPanel></Border>
    <Button Name="History" Grid.Column="3" Margin="0,0,8,0" VerticalAlignment="Center" />
    <Button Name="Settings" Grid.Column="4" VerticalAlignment="Center" Background="{DynamicResource HomeButton}"/>
    <StackPanel Name="WindowActions" Visibility="Collapsed" Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
@@ -293,7 +369,7 @@ internal sealed class WpfHomePresentation : IDisposable
       <Border CornerRadius="13" BorderBrush="#6B527D" BorderThickness="1" Background="#44221D2D"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Name="DeviceId" Height="78" MinHeight="0" FontFamily="Segoe UI Semibold" FontSize="36" Background="Transparent" BorderThickness="0" Padding="16,12" VerticalContentAlignment="Center" AutomationProperties.Name="Το ID μου"/><Button Name="Copy" Grid.Column="1" Width="52" Height="52" MinHeight="0" VerticalAlignment="Center" HorizontalContentAlignment="Center" Margin="0,0,12,0" Padding="0" Background="{DynamicResource HomeIcon}" BorderBrush="#71568B" ToolTip="Αντιγραφή του ID"/></Grid></Border>
       <TextBlock Text="Δώσε αυτό το ID στο άτομο που θα σε υποστηρίξει." Foreground="#C1B8D0" FontSize="14" Margin="0,12,0,0" TextWrapping="Wrap"/>
      </StackPanel>
-     <StackPanel Grid.Row="3" Margin="0,24,0,0"><Border CornerRadius="10" Background="#70305245" BorderBrush="#78609C79" BorderThickness="1" Padding="12,10"><StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Ellipse Name="StatusDot" Width="10" Height="10" VerticalAlignment="Top" Margin="0,5,8,0"/><TextBlock Name="ConnectionStatus" Grid.Column="1" FontSize="14" Foreground="#C0C9C4" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Grid><ProgressBar Name="Connecting" Height="3" Margin="0,10,0,0" IsIndeterminate="True" Background="#352C42" Foreground="#BA89F2"/></StackPanel></Border>
+     <StackPanel Grid.Row="3" Margin="0,24,0,0"><Border CornerRadius="10" Background="#70305245" BorderBrush="#78609C79" BorderThickness="1" Padding="12,10"><StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,6,0"><Ellipse Name="StatusHalo" Width="16" Height="16" Stroke="#71D9B6" StrokeThickness="1.3" Opacity="0" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="StatusDot" Width="7" Height="7" VerticalAlignment="Center" HorizontalAlignment="Center"/></Grid><TextBlock Name="ConnectionStatus" Grid.Column="1" FontSize="14" Foreground="#C0C9C4" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Grid><ProgressBar Name="Connecting" Height="3" Margin="0,10,0,0" IsIndeterminate="True" Background="#352C42" Foreground="#BA89F2"/></StackPanel></Border>
       <WrapPanel><Button Name="Stop" Margin="0,10,8,0" Background="#4E2630" BorderBrush="#925565"/><Button Name="Resume" Margin="0,10,8,0"/><Button Name="Retry" Margin="0,10,0,0"/></WrapPanel>
      </StackPanel>
     </Grid></Border>
@@ -303,7 +379,7 @@ internal sealed class WpfHomePresentation : IDisposable
      <TextBox Name="PeerId" AutomationProperties.Name="ID υπολογιστή"/>
      <Label Target="{Binding ElementName=PeerPassword}" Content="Κωδικός πρόσβασης" Foreground="#C7BAD7" FontSize="12" Padding="0,15,0,7"/>
      <PasswordBox Name="PeerPassword" MaxLength="256" AutomationProperties.Name="Κωδικός πρόσβασης"/>
-     <Button Name="Connect" Height="54" FontSize="18" HorizontalContentAlignment="Center" BorderBrush="#CA6FEA" FontWeight="SemiBold" Margin="0,20,0,0"/>
+     <Button Name="Connect" Height="50" FontSize="16" Foreground="#EEF9F6" HorizontalContentAlignment="Center" BorderBrush="#598A81" FontWeight="SemiBold" Margin="0,20,0,0"/>
     </StackPanel></Border>
    </Grid>
   </Grid>
@@ -317,20 +393,22 @@ internal sealed class WpfHomePresentation : IDisposable
   <ProgressBar Name="Download" Grid.Row="2" Grid.ColumnSpan="5" Height="3" Foreground="#B688ED" Background="#31263D" Margin="0,7,0,0"/>
  </Grid></Border>
  <Grid Name="UpdateOverlay" Grid.RowSpan="3" Panel.ZIndex="100" Background="#CF090A0F" Visibility="Collapsed" Focusable="True" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="Ενημέρωση FlameDesk">
-  <Border Name="UpdateDialog" MaxWidth="440" Margin="24" Padding="28" HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="24" BorderThickness="1" BorderBrush="#675576" Background="#F51F1D29">
+  <Border Name="UpdateDialog" MaxWidth="460" Margin="24" Padding="28" HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="24" BorderThickness="1" BorderBrush="#675576" Background="#F51F1D29"><Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
    <Border.Effect><DropShadowEffect Color="#000000" BlurRadius="36" ShadowDepth="12" Opacity=".4"/></Border.Effect>
    <StackPanel>
-    <Grid Width="72" Height="72" HorizontalAlignment="Center">
-     <Ellipse Stroke="#43394F" StrokeThickness="3" Margin="4"/>
+    <Grid Name="UpdateEmblem" Width="72" Height="72" HorizontalAlignment="Center"><Viewbox><Grid Width="72" Height="72">
+     <Ellipse Name="OverlayRing" Stroke="#433F50" StrokeThickness="2" Margin="4"/>
      <Path Name="UpdateSpinner" Data="M 36,4 A 32,32 0 0 1 68,36" Stroke="#BA91ED" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin=".5,.5"><Path.RenderTransform><RotateTransform/></Path.RenderTransform></Path>
-     <TextBlock Text="↓" FontSize="30" Foreground="#D9C1F8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-    </Grid>
-    <TextBlock Text="Ενημέρωση FlameDesk" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,8"/>
+     <ContentControl Name="OverlayGlyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Grid></Viewbox></Grid>
+    <StackPanel Name="UpdateDetails"><TextBlock Name="OverlayTitle" Text="Ενημέρωση FlameDesk" TextAlignment="Center" TextWrapping="Wrap" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,8"/>
     <TextBlock Name="OverlayMessage" TextAlignment="Center" TextWrapping="Wrap" FontSize="14" Foreground="#C4BDD0" MinHeight="40" AutomationProperties.LiveSetting="Polite"/>
-    <TextBlock Name="OverlayPercent" TextAlignment="Center" FontSize="28" FontWeight="SemiBold" Margin="0,8,0,14"/>
+    <TextBlock Name="OverlayPercent" TextAlignment="Center" FontSize="24" FontWeight="SemiBold" Margin="0,8,0,14"/>
     <ProgressBar Name="OverlayProgress" Height="5" Background="#37313F" Foreground="#AC80E2" AutomationProperties.Name="Πρόοδος ενημέρωσης"/>
-    <UniformGrid Columns="3" Margin="0,14,0,0"><TextBlock Name="UpdateStep0" Text="Έλεγχος" TextAlignment="Center" FontSize="12"/><TextBlock Name="UpdateStep1" Text="Λήψη" TextAlignment="Center" FontSize="12"/><TextBlock Name="UpdateStep2" Text="Εγκατάσταση" TextAlignment="Center" FontSize="12"/></UniformGrid>
+    <UniformGrid Name="UpdateSteps" Columns="3" Margin="0,14,0,0"><TextBlock Name="UpdateStep0" Text="Έλεγχος" TextAlignment="Center" FontSize="12"/><TextBlock Name="UpdateStep1" Text="Λήψη" TextAlignment="Center" FontSize="12"/><TextBlock Name="UpdateStep2" Text="Εγκατάσταση" TextAlignment="Center" FontSize="12"/></UniformGrid>
     <TextBlock Name="OverlayNote" Foreground="#96909F" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,22,0,0"/>
+    <Button Name="OverlayDone" Content="Συνέχεια" Visibility="Collapsed" HorizontalAlignment="Center" MinWidth="148" Margin="0,20,0,0"/>
+    </StackPanel>
    </StackPanel>
   </Border>
  </Grid>

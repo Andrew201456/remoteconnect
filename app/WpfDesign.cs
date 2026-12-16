@@ -36,29 +36,31 @@ internal static class WpfDesign
     {
         if(name=="flame")return AppBrand.CreateLogo(size);
         string data=name switch {
-            "check"=>"M3,12 L9,18 22,4",
-            "copy"=>"M8,7 L20,7 20,22 8,22 Z M4,17 L3,17 3,2 15,2 15,3",
-            "connect"=>"M3,5 L17,5 17,16 3,16 Z M7,21 L13,21 M10,16 L10,21 M14,11 L23,11 M20,8 L23,11 20,14",
-            "history"=>"M4,8 A9,9 0 1 1 3,16 M4,2 L4,8 10,8 M12,6 L12,12 16,15",
-            "settings" or "general"=>"M12,8 A4,4 0 1 1 11.99,8 M10,2 L14,2 15,5 18,6 21,5 23,9 21,12 23,15 21,19 18,18 15,20 14,23 10,23 9,20 6,18 3,19 1,15 3,12 1,9 3,5 6,6 9,5 Z",
+            "arrow-right"=>"M4,12 L20,12 M14,6 L20,12 14,18",
+            "warning"=>"M12,3 L22,21 2,21 Z M12,9 L12,14 M12,17 L12,18",
+            "check"=>"M5,12 L10,17 20,7",
+            "copy"=>"M9,8 L19,8 Q21,8 21,10 L21,20 Q21,22 19,22 L9,22 Q7,22 7,20 L7,10 Q7,8 9,8 Z M16,4 L5,4 Q3,4 3,6 L3,17",
+            "connect"=>"M3,5 Q3,3 5,3 L17,3 Q19,3 19,5 L19,9 M3,5 L3,15 Q3,17 5,17 L13,17 M8,21 L14,21 M11,17 L11,21 M14,12 L23,12 M19,8 L23,12 19,16",
+            "history"=>"M3,11 A9,9 0 1 1 5,18 M3,4 L3,11 10,11 M12,7 L12,12 16,14",
+            "settings" or "general"=>"M12,8 A4,4 0 1 0 12,16 A4,4 0 1 0 12,8 M10,2 L14,2 15,5 18,6 21,5 23,9 21,12 23,15 21,19 18,18 15,20 14,23 10,23 9,20 6,18 3,19 1,15 3,12 1,9 3,5 6,6 9,5 Z",
             "shield" or "access"=>"M12,2 L21,5 20,15 Q18,20 12,23 Q6,20 4,15 L3,5 Z M8,12 L11,15 17,9",
-            "display"=>"M2,3 L22,3 22,17 2,17 Z M12,17 L12,22 M7,22 L17,22",
+            "display"=>"M4,3 L20,3 Q22,3 22,5 L22,16 Q22,18 20,18 L4,18 Q2,18 2,16 L2,5 Q2,3 4,3 Z M12,18 L12,22 M8,22 L16,22",
             "audio"=>"M3,9 L7,9 13,4 13,20 7,15 3,15 Z M17,7 Q23,12 17,17",
             "files"=>"M2,7 L10,7 12,4 22,4 22,21 2,21 Z",
-            "exit"=>"M10,3 L3,3 3,21 10,21 M9,12 L23,12 M18,7 L23,12 18,17",
+            "exit"=>"M10,3 L5,3 Q3,3 3,5 L3,19 Q3,21 5,21 L10,21 M10,12 L22,12 M18,8 L22,12 18,16",
             "minimize"=>"M4,17 L20,17",
             "maximize"=>"M4,4 L20,4 20,20 4,20 Z",
             "restore"=>"M7,4 L20,4 20,17 M4,7 L17,7 17,20 4,20 Z",
             "close"=>"M5,5 L19,19 M19,5 L5,19",
-            "download"=>"M12,2 L12,16 M7,11 L12,16 17,11 M3,17 L3,22 21,22 21,17",
-            "refresh"=>"M20,7 A9,9 0 1 0 21,16 M20,2 L20,8 14,8",
+            "download"=>"M12,3 L12,15 M7,10 L12,15 17,10 M3,16 L3,20 Q3,22 5,22 L19,22 Q21,22 21,20 L21,16",
+            "refresh"=>"M21,10 A9,9 0 0 0 5,6 L2,9 M2,3 L2,9 8,9 M3,14 A9,9 0 0 0 19,18 L22,15 M16,15 L22,15 22,21",
             "advanced"=>"M3,5 L21,5 M3,12 L21,12 M3,19 L21,19 M8,2 L8,8 M16,9 L16,15 M10,16 L10,22",
             _=>"M12,2 A10,10 0 1 1 11.99,2 M12,10 L12,18 M12,6 L12,7"
         };
         // A fixed design canvas includes stroke clearance. The Viewbox scales
         // the whole glyph, including its stroke, into even the smallest badge.
         var canvas=new C.Canvas{Width=28,Height=28};
-        canvas.Children.Add(new System.Windows.Shapes.Path{Data=M.Geometry.Parse(data),Stroke=Brush("#D8C6F9"),StrokeThickness=1.6,
+        canvas.Children.Add(new System.Windows.Shapes.Path{Data=M.Geometry.Parse(data),Stroke=Brush("#DDDDE7"),StrokeThickness=1.7,
             StrokeStartLineCap=M.PenLineCap.Round,StrokeEndLineCap=M.PenLineCap.Round,StrokeLineJoin=M.PenLineJoin.Round,
             RenderTransform=new M.TranslateTransform(2,2),IsHitTestVisible=false});
         return new C.Viewbox{Child=canvas,Stretch=M.Stretch.Uniform,StretchDirection=C.StretchDirection.DownOnly,
