@@ -42,7 +42,7 @@ internal sealed partial class RemoteForm
                     }
                     bool observe=packet.Type=="move"&&packet.X is >=0 and <=10000&&packet.Y is >=0 and <=10000&&
                         (lastPointerObservation==0||Environment.TickCount64-lastPointerObservation>=2000);
-                    Point before=observe?Cursor.Position:Point.Empty;
+                    Point before=observe&&RemotePointer.TryGetPosition(out var position)?position:Point.Empty;
                     bool applied=ApplyInput(packet,display);
                     if(observe){
                         lastPointerObservation=Environment.TickCount64;
@@ -63,8 +63,10 @@ internal sealed partial class RemoteForm
             await Task.Delay(35,active.Token);
             if(IsDisposed||session!=active||active.Token.IsCancellationRequested||
                 DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return;
-            Point after=Cursor.Position;
-            bool nearTarget=Math.Abs((long)after.X-target.X)<=2&&Math.Abs((long)after.Y-target.Y)<=2;
+            if(!RemotePointer.TryGetPosition(out var after)){
+                StreamTrace.Write("host pointer observation unavailable");return;
+            }
+            bool nearTarget=RemotePointer.Near(after,target);
             StreamTrace.Write($"host pointer observation submitted={submitted} changed={after!=before} near_target={nearTarget}");
         }catch(OperationCanceledException){}
     }

@@ -1268,6 +1268,31 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
             Application.DoEvents();
         }
     }else Console.WriteLine("SKIP native pointer movement: no interactive input desktop");
+    if(DesktopAvailabilityCheck.Read()==DesktopAvailability.Interactive){
+        // Observe native Windows delivery to a harmless test target, not just
+        // SendInput's return count or manually raised WinForms events.
+        using var pointerTarget=new Button{Text="Pointer test",Bounds=new Rectangle(20,20,160,50)};
+        form.Controls.Add(pointerTarget);pointerTarget.BringToFront();
+        int clicks=0,enters=0;pointerTarget.Click+=(_,_)=>clicks++;pointerTarget.MouseEnter+=(_,_)=>enters++;
+        Application.DoEvents();
+        Point saved=RemotePointer.TryGetPosition(out var currentPosition)?currentPosition:Cursor.Position;
+        Point target=pointerTarget.PointToScreen(new Point(pointerTarget.Width/2,pointerTarget.Height/2));
+        try{
+            Check(RemotePointer.Send(pointerTarget.PointToScreen(new Point(pointerTarget.Width+15,pointerTarget.Height+15)),nativeBounds),"pointer can move away from the test target");
+            Application.DoEvents();
+            Check(RemotePointer.Send(target,nativeBounds),"physical pointer positioning succeeds");
+            long deadline=Environment.TickCount64+1000;
+            while(enters==0&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
+            Check(RemotePointer.TryGetPosition(out var observed)&&RemotePointer.Near(observed,target)&&enters>0,"pointer positioning produces native hover on the target");
+            Check(RemotePointer.Send(target,nativeBounds,2),"native left-button press submitted");
+            Check(RemotePointer.Send(target,nativeBounds,4),"native left-button release submitted");
+            deadline=Environment.TickCount64+1000;
+            while(clicks==0&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
+            Check(clicks==1,"native mouse input delivers exactly one click");
+        }finally{
+            RemotePointer.Send(target,nativeBounds,4);RemotePointer.Send(saved,nativeBounds);form.Controls.Remove(pointerTarget);Application.DoEvents();
+        }
+    }else Console.WriteLine("SKIP native hover/click: no interactive input desktop");
     if(!SystemInformation.HighContrast){
         var hoverButton=(ActionButton)profile;
         var enter=typeof(ActionButton).GetMethod("OnMouseEnter",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;

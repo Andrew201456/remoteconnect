@@ -162,7 +162,7 @@ internal static class DesktopHostStream
                         long now=Environment.TickCount64;
                         if(userInput&&applied&&(lastInputApplied==0||now-lastInputApplied>=2000)){
                             lastInputApplied=now;
-                            StreamTrace.Write("host input dispatched");
+                            StreamTrace.Write("host input submitted");
                         }else if(userInput&&!applied&&(lastInputFailed==0||now-lastInputFailed>=2000)){
                             lastInputFailed=now;
                             StreamTrace.Write("host input dispatch rejected");

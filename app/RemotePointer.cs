@@ -22,6 +22,19 @@ internal static class RemotePointer
     internal static unsafe bool Send(Point point,Rectangle desktop,uint action=0,int data=0)
     {
         if(desktop.Width<1||desktop.Height<1)return false;
+        // Position the physical cursor explicitly before queuing the mouse
+        // action. SendInput's inserted count alone does not establish that its
+        // synthetic absolute move actually reached the interactive pointer.
+        if(!SetPhysicalCursorPos(point.X,point.Y)){
+            TraceFailure($"native pointer positioning rejected win32={Marshal.GetLastWin32Error()}");
+            return false;
+        }
+        if(!TryGetPosition(out var actual)||!Near(actual,point)){
+            // Never click at a stale/clipped position. Do not remove another
+            // application's cursor constraints or change Windows desktops.
+            TraceFailure("native pointer positioning not confirmed; action withheld");
+            return false;
+        }
         Point normalized=ToAbsolute(point,desktop);
         Input* events=stackalloc Input[2];
         events[0]=new Input{Mouse=new MouseInput{X=normalized.X,Y=normalized.Y,Flags=Move|Absolute|VirtualDesk}};
@@ -34,14 +47,21 @@ internal static class RemotePointer
         uint submitted=SendInput(count,events,sizeof(Input));
         if(submitted==count)return true;
         int error=Marshal.GetLastWin32Error();
-        // Throttle all native failures, including motion, without logging coordinates or keys.
-        {
-            long now=Environment.TickCount64;
-            long previous=Interlocked.Read(ref lastActionFailure);
-            if((previous==0||now-previous>=1000)&&Interlocked.CompareExchange(ref lastActionFailure,now,previous)==previous)
-                StreamTrace.Write($"native mouse action rejected: flags=0x{action:X} submitted={submitted}/{count} win32={error}");
-        }
+        TraceFailure($"native mouse action rejected: flags=0x{action:X} submitted={submitted}/{count} win32={error}");
         return false;
+    }
+
+    internal static bool Near(Point actual,Point target)=>
+        Math.Abs((long)actual.X-target.X)<=2&&Math.Abs((long)actual.Y-target.Y)<=2;
+
+    internal static bool TryGetPosition(out Point position)=>GetPhysicalCursorPos(out position);
+
+    static void TraceFailure(string message){
+        // Bounded diagnostics without pointer coordinates, keys or clipboard.
+        long now=Environment.TickCount64;
+        long previous=Interlocked.Read(ref lastActionFailure);
+        if((previous==0||now-previous>=1000)&&Interlocked.CompareExchange(ref lastActionFailure,now,previous)==previous)
+            StreamTrace.Write(message);
     }
 
     internal static bool? ClientAnimationsEnabled()
@@ -68,6 +88,14 @@ internal static class RemotePointer
     [DllImport("user32.dll",EntryPoint="SystemParametersInfoW")]
     [return:MarshalAs(UnmanagedType.Bool)]
     static extern bool SystemParametersInfo(uint action,uint parameter,out int output,uint flags);
+
+    [DllImport("user32.dll",SetLastError=true)]
+    [return:MarshalAs(UnmanagedType.Bool)]
+    static extern bool SetPhysicalCursorPos(int x,int y);
+
+    [DllImport("user32.dll",SetLastError=true)]
+    [return:MarshalAs(UnmanagedType.Bool)]
+    static extern bool GetPhysicalCursorPos(out Point point);
 
     [DllImport("user32.dll",SetLastError=true)]
     static extern unsafe uint SendInput(uint count,Input* inputs,int size);
