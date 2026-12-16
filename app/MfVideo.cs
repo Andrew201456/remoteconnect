@@ -252,7 +252,11 @@ internal sealed class MfDesktopCapture:IDisposable
 
     internal static bool BitrateRestartNeeded(int current,int next)=>current<=0||Math.Abs((long)next-current)*100>=current*25L;
 
-    internal static bool ShouldProbeGdi(bool active,long now,long lastDxgi,long lastProbe)=>active&&now-lastDxgi>=32&&now-lastProbe>=16;
+    long verifyUntil;
+    internal void VerifyAfterResume(long now)=>verifyUntil=now+1500;
+    internal static bool ShouldProbeGdi(bool active,long now,long lastDxgi,long lastProbe,long verifyUntil=0)=>
+        (active&&now-lastDxgi>=32&&now-lastProbe>=16)||
+        (now<verifyUntil&&now-lastDxgi>=150&&now-lastProbe>=150);
 
     internal List<VideoFrame>? Capture(Rectangle desktop,VideoSpec requested,int monitorEpoch,H264Backend backend,bool chroma444,
         bool interactive=false,bool allowTiles=false,bool refineStillImage=false,int extraDetailLimit=0)
@@ -290,7 +294,7 @@ internal sealed class MfDesktopCapture:IDisposable
             // Verify the composited desktop during interaction if DXGI has not
             // provided a fresh image. Keep the normal zero-copy-to-idle behavior otherwise.
             if(dxgi.IsActive&&produced&&missing==0){
-                if(!ShouldProbeGdi(interactive,now,lastDxgiFrame,lastGdiProbe))return StillFrame(allowTiles&&refineStillImage,now,started);
+                if(!ShouldProbeGdi(interactive,now,lastDxgiFrame,lastGdiProbe,verifyUntil))return StillFrame(allowTiles&&refineStillImage,now,started);
                 UsedGdiProbe=true;
             }
             lastGdiProbe=now;
@@ -389,6 +393,7 @@ internal sealed class MfDesktopCapture:IDisposable
     {
         ResetCodec();
         dxgi.ResetOutput();
+        verifyUntil=0;
     }
 
     internal void ResetCodec()

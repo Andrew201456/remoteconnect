@@ -1,6 +1,9 @@
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
+// Distinguish loss of the screen source from a video encoder failure.
+internal sealed class DesktopSourceException(string message) : IOException(message) { }
+
 // A top-down DIB selected into a reusable memory DC. GDI and GDI+ share the
 // same pixel allocation. No screen DC is retained across async continuations.
 // The capture pump owns this buffer. Flush the GDI batch before reading.
@@ -20,7 +23,7 @@ internal sealed class NativeDesktopBuffer : IDisposable
         if(width<=0||height<=0||width>1920||height>1200)throw new ArgumentOutOfRangeException();
         this.width=width;this.height=height;
         IntPtr screen=GetDC(IntPtr.Zero);
-        if(screen==IntPtr.Zero)throw new InvalidOperationException("Screen DC unavailable");
+        if(screen==IntPtr.Zero)throw new DesktopSourceException("Screen DC unavailable");
         try{
             dc=CreateCompatibleDC(screen);
             if(dc==IntPtr.Zero)throw new InvalidOperationException("Memory DC unavailable");
@@ -38,7 +41,7 @@ internal sealed class NativeDesktopBuffer : IDisposable
     {
         if(dc==IntPtr.Zero)throw new ObjectDisposedException(nameof(NativeDesktopBuffer));
         IntPtr src=GetDC(IntPtr.Zero);
-        if(src==IntPtr.Zero)throw new InvalidOperationException("Screen DC unavailable");
+        if(src==IntPtr.Zero)throw new DesktopSourceException("Screen DC unavailable");
         try{
             bool exact=desktop.Size==target.Size;
             if(!exact){
@@ -48,8 +51,8 @@ internal sealed class NativeDesktopBuffer : IDisposable
             bool Copy(uint rop)=>exact
                 ? BitBlt(dc,target.X,target.Y,target.Width,target.Height,src,desktop.X,desktop.Y,rop)
                 : StretchBlt(dc,target.X,target.Y,target.Width,target.Height,src,desktop.X,desktop.Y,desktop.Width,desktop.Height,rop);
-            if(!Copy(0x40CC0020)&&!Copy(0x00CC0020))throw new InvalidOperationException("Native screen copy failed");
-            if(!GdiFlush())throw new InvalidOperationException("GDI flush failed");
+            if(!Copy(0x40CC0020)&&!Copy(0x00CC0020))throw new DesktopSourceException("Native screen copy failed");
+            if(!GdiFlush())throw new DesktopSourceException("GDI flush failed");
         }finally{ReleaseDC(IntPtr.Zero,src);}
     }
 

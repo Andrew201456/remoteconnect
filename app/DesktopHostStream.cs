@@ -3,6 +3,7 @@ using System.Net.WebSockets;
 
 internal static class DesktopHostStream
 {
+    internal const int MaxSourceRetries=4;
     // All capture, encoding, socket I/O and ACK bookkeeping happen on background threads.
     internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Func<bool>,Task<bool>> input,
         Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,
@@ -74,6 +75,7 @@ internal static class DesktopHostStream
                 }else if(packet.Type=="frameAck"){
                     long now=Environment.TickCount64;
                     long delay=flow.Ack(now,out long sentAt,out int receivedBytes);
+                    if(receivedBytes==0)continue;
                     if(engine==null)upload.Acknowledge(now,receivedBytes,Math.Max(0,delay-flow.BaseDelay));
                     acknowledgments.Add(Stopwatch.GetElapsedTime(sentAt).TotalMilliseconds);
                     if(now-lastLog>=1000){
@@ -241,7 +243,7 @@ internal static class DesktopHostStream
             int adaptive=0,cost=0,previousMode=initialMode;
             Task? outgoing=null,cursorOutgoing=null;
             long engineSendStarted=0;
-            int sentEpoch=-1;
+            int sentEpoch=-1,sourceRetries=0;
             int lastCursor=-1,lastCursorEpoch=-1;
             long lastCursorPoll=0,nextDesktopProbe=0;
             uint lastKeyboardLayout=0;
@@ -252,11 +254,15 @@ internal static class DesktopHostStream
                 nextDesktopProbe=now+120;
                 if(desktopGate.Observe(availability,now) is not { } desktopState)return;
                 flow.SetDesktopAvailable(desktopState.Available,now);
+                if(availability==DesktopAvailability.Protected)sourceRetries=0;
                 if(outgoing!=null){await outgoing.ConfigureAwait(false);outgoing=null;}
                 video.Reset();
                 Interlocked.Exchange(ref latestStats,null);
                 sentEpoch=-1;
-                lastVideo=lastIdle=0;
+                lastVideo=lastIdle=lastSentAt=0;
+                cost=0;
+                if(desktopState.Available&&desktopState.Epoch>1)
+                    video.VerifyAfterResume(Environment.TickCount64);
                 lastCursor=lastCursorEpoch=-1;
                 lastKeyboardLayout=0;lastLayoutReport=0;
                 if(desktopState.Available){
@@ -413,6 +419,15 @@ internal static class DesktopHostStream
                 }catch(Exception) when((failedDesktop=probeDesktop())!=DesktopAvailability.Interactive){
                     await ObserveDesktop(failedDesktop,Environment.TickCount64).ConfigureAwait(false);
                     continue;
+                }catch(DesktopSourceException ex){
+                    // The desktop name can already be interactive while GDI still
+                    // has no readable surface. Drop both capture paths and wait
+                    // for the normal stable-desktop gate instead of demoting H.264.
+                    await ObserveDesktop(DesktopAvailability.Unknown,Environment.TickCount64).ConfigureAwait(false);
+                    if(++sourceRetries>MaxSourceRetries)
+                        throw new IOException("Δεν επανήλθε η λήψη εικόνας της επιφάνειας εργασίας.",ex);
+                    StreamTrace.Write($"desktop source retry {sourceRetries}/{MaxSourceRetries}: {ex.Message}");
+                    continue;
                 }catch(Exception ex) when(videoSpec.Fps>VideoWire.RetryFps){
                     StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
                     videoAt60=false;
@@ -483,6 +498,8 @@ internal static class DesktopHostStream
                     await ObserveDesktop(afterCapture,Environment.TickCount64).ConfigureAwait(false);
                     continue;
                 }
+                sourceRetries=0;
+                if(switched&&!frames[0].IsTilePatch)desktopGate.FrameReady(desktopGate.State.Epoch);
                 int size=frames.Sum(f=>f.Bytes.Length);
                 long sendStarted=Stopwatch.GetTimestamp();
                 lastVideo=Environment.TickCount64;

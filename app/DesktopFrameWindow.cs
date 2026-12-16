@@ -7,6 +7,7 @@ internal sealed class DesktopFrameWindow
         internal int Bytes {get;}=bytes;
         internal long? TailAt=tailAt;
         internal long SentAt=sentAt;
+        internal bool CrossedPause;
     }
     readonly Queue<PendingFrame> queue=new();
     int bytes;
@@ -67,6 +68,8 @@ internal sealed class DesktopFrameWindow
                 throw new InvalidDataException("Unexpected frame acknowledgment.");
             queue.Dequeue();bytes-=frame.Bytes;
             sentAt=frame.SentAt;
+            // Retire the entry in order, but don't treat lock time as network RTT.
+            if(frame.CrossedPause){receivedBytes=0;return 0;}
             receivedBytes=frame.Bytes;
             long sample=Math.Max(0,now-tail);
             baseDelay=samples==0?Math.Max(1,sample):Math.Min(baseDelay,Math.Max(1,sample));
@@ -79,6 +82,7 @@ internal sealed class DesktopFrameWindow
     {
         lock(gate){
             // Keep the FIFO for old ACKs, which can still arrive after resume.
+            if(!available)foreach(var pending in queue)pending.CrossedPause=true;
             if(available&&desktopPaused)ackGraceUntil=now+AckTimeoutMs;
             desktopPaused=!available;
         }

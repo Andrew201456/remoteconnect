@@ -14,6 +14,15 @@ internal sealed class DesktopSessionGate
     internal const int ResumeStableMs = 240;
     DesktopControlState state = new(0, false);
     long? interactiveSince;
+    int readyEpoch;
+
+    // Only the capture worker publishes readiness. A desktop probe alone cannot
+    // authorize input before a fresh full frame exists for this epoch.
+    internal void FrameReady(int epoch)
+    {
+        var current=State;
+        if(current.Available&&epoch==current.Epoch)Volatile.Write(ref readyEpoch,epoch);
+    }
 
     internal DesktopControlState State => Volatile.Read(ref state);
 
@@ -38,6 +47,6 @@ internal sealed class DesktopSessionGate
     internal bool AllowsInput(int epoch, bool negotiated)
     {
         var current = State;
-        return current.Available && (!negotiated || epoch == current.Epoch);
+        return current.Available && Volatile.Read(ref readyEpoch)==current.Epoch && (!negotiated || epoch == current.Epoch);
     }
 }

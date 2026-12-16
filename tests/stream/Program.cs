@@ -70,6 +70,8 @@ using(var viewer=new Session("test",false)){
 var desktopGate=new DesktopSessionGate();
 Check(!desktopGate.AllowsInput(0,false)&&!desktopGate.AllowsInput(0,true),"desktop input starts blocked");
 var firstDesktop=desktopGate.Observe(DesktopAvailability.Interactive,1000);
+Check(!desktopGate.AllowsInput(1,true)&&!desktopGate.AllowsInput(0,false),"first desktop probe alone does not permit input");
+desktopGate.FrameReady(1);
 Check(firstDesktop is {Epoch:1,Available:true}&&desktopGate.AllowsInput(1,true)&&
     !desktopGate.AllowsInput(0,true)&&desktopGate.AllowsInput(0,false),"desktop capability requires matching epoch");
 var pausedDesktop=desktopGate.Observe(DesktopAvailability.Protected,1100);
@@ -83,6 +85,9 @@ Check(desktopGate.Observe(DesktopAvailability.Interactive,1300)==null&&
     desktopGate.Observe(DesktopAvailability.Interactive,1739)==null&&
     !desktopGate.AllowsInput(2,true),"brief interactive readings during Windows sign-in never reopen remote input");
 var restoredDesktop=desktopGate.Observe(DesktopAvailability.Interactive,1500+DesktopSessionGate.ResumeStableMs);
+desktopGate.FrameReady(1);
+Check(!desktopGate.AllowsInput(3,true)&&!desktopGate.AllowsInput(0,false),"resume waits for fresh video even after a stale frame");
+desktopGate.FrameReady(3);
 Check(restoredDesktop is {Epoch:3,Available:true}&&!desktopGate.AllowsInput(1,true)&&
     desktopGate.AllowsInput(3,true),"desktop resume rejects previously queued input");
 var lockedDesktop=pausedDesktop!.DescribePause(DesktopAvailability.Protected,true);
@@ -119,9 +124,10 @@ lockedWindow.SetDesktopAvailable(true,30000);
 Check(!lockedWindow.Expired(39999)&&lockedWindow.Expired(40001),
     "resume gives old frame acknowledgments time to arrive and restores timeout");
 lockedWindow.Add(30100,3000,54);
-lockedWindow.Ack(30200,out long beforeLockStamp);
+lockedWindow.Ack(30200,out long beforeLockStamp,out int pausedBytes);
+Check(pausedBytes==0&&lockedWindow.Delay==0&&lockedWindow.Pending==1,"pre-pause ACK retires in order without distorting network timing");
 lockedWindow.Ack(30300,out long afterUnlockStamp);
-Check(beforeLockStamp==42&&afterUnlockStamp==54,"late acknowledgments still match their original frames after resume");
+Check(lockedWindow.Delay==200&&beforeLockStamp==42&&afterUnlockStamp==54,"late acknowledgments still match their original frames after resume");
 Task.Run(async ()=>{
     // Keep an idle direct connection open; a failed capture pump must cancel
     // its sibling read instead of waiting for the peer or dormant relay.
@@ -1457,7 +1463,12 @@ Check(autoMode.IsAutomatic&&autoVideo.Width==1920&&autoVideo.Height==1080&&autoV
 Check(!MfDesktopCapture.BitrateRestartNeeded(3200000,3000000)&&MfDesktopCapture.BitrateRestartNeeded(3200000,2000000),"hardware encoder ignores small bitrate fluctuations");
 Check(!MfDesktopCapture.ShouldProbeGdi(false,1000,0,0)&&!MfDesktopCapture.ShouldProbeGdi(true,1000,975,0)&&
     !MfDesktopCapture.ShouldProbeGdi(true,1000,800,990)&&MfDesktopCapture.ShouldProbeGdi(true,1000,965,980),
-    "desktop verification probes are interaction-only and rate limited");
+    "normal desktop verification probes are interaction-only and rate limited");
+Check(MfDesktopCapture.ShouldProbeGdi(false,1000,800,850,1100)&&
+    !MfDesktopCapture.ShouldProbeGdi(false,1000,880,800,1100)&&
+    !MfDesktopCapture.ShouldProbeGdi(false,1000,800,851,1100)&&
+    !MfDesktopCapture.ShouldProbeGdi(false,1100,800,850,1100),
+    "bounded post-resume verification catches a stale first frame without constant idle GDI polling");
 Check(LiveStreamOptions.ForProfile(1).BitrateKbps==5200&&LiveStreamOptions.ForProfile(0).BitrateKbps==6500&&LiveStreamOptions.ForProfile(3).BitrateKbps==8000,
     "stream presets improve bitrate without reducing resolution");
 foreach(int profile in new[]{0,1}){
