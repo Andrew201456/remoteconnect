@@ -244,9 +244,22 @@ internal sealed class WpfHomePresentation : IDisposable
             halo.BeginAnimation(W.UIElement.OpacityProperty,null);scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,null);scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,null);
             halo.Opacity=0;
             if(!animate)continue;
-            var duration=TimeSpan.FromSeconds(1.8);
-            halo.BeginAnimation(W.UIElement.OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(.6,0,duration){RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever});
-            foreach(var property in new[]{M.ScaleTransform.ScaleXProperty,M.ScaleTransform.ScaleYProperty})scale.BeginAnimation(property,new System.Windows.Media.Animation.DoubleAnimation(.55,1.3,duration){RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever});
+            // Fade in from zero and finish invisible before resetting scale.
+            // Every loop meets at zero opacity, avoiding the old abrupt flash.
+            var duration=TimeSpan.FromSeconds(2.6);
+            var opacity=new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames{Duration=duration,RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever};
+            foreach(var (seconds,value) in new[]{(0d,0d),(.5,.4),(1.3,.2),(2.2,0d),(2.6,0d)})
+                opacity.KeyFrames.Add(new System.Windows.Media.Animation.EasingDoubleKeyFrame(value,System.Windows.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(seconds)),
+                    new System.Windows.Media.Animation.SineEase{EasingMode=System.Windows.Media.Animation.EasingMode.EaseInOut}));
+            halo.BeginAnimation(W.UIElement.OpacityProperty,opacity);
+            foreach(var property in new[]{M.ScaleTransform.ScaleXProperty,M.ScaleTransform.ScaleYProperty}){
+                var expansion=new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames{Duration=duration,RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever};
+                expansion.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(.5,System.Windows.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                expansion.KeyFrames.Add(new System.Windows.Media.Animation.EasingDoubleKeyFrame(1.25,System.Windows.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.2)),
+                    new System.Windows.Media.Animation.SineEase{EasingMode=System.Windows.Media.Animation.EasingMode.EaseInOut}));
+                expansion.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(1.25,System.Windows.Media.Animation.KeyTime.FromTimeSpan(duration)));
+                scale.BeginAnimation(property,expansion);
+            }
         }
     }
     internal T Find<T>(string name) where T:W.FrameworkElement=>(T)root.FindName(name);
@@ -332,7 +345,7 @@ internal sealed class WpfHomePresentation : IDisposable
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <LinearGradientBrush x:Key="HomeBackdrop" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#15151C"/><GradientStop Offset=".5" Color="#101116"/><GradientStop Offset="1" Color="#17151E"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeGlass" StartPoint="0,0" EndPoint=".9,1"><GradientStop Color="#E0272532"/><GradientStop Offset="1" Color="#F01C1C26"/></LinearGradientBrush>
- <LinearGradientBrush x:Key="HomeAccent" StartPoint="0,0" EndPoint="1,.7"><GradientStop Color="#426C69"/><GradientStop Offset=".5" Color="#365B5B"/><GradientStop Offset="1" Color="#294749"/></LinearGradientBrush>
+ <LinearGradientBrush x:Key="HomeAccent" StartPoint="0,0" EndPoint="1,.7"><GradientStop Color="#575064"/><GradientStop Offset=".5" Color="#484152"/><GradientStop Offset="1" Color="#393440"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeButton" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#37323F"/><GradientStop Offset="1" Color="#24212C"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeIcon" StartPoint="0,0" EndPoint=".7,1"><GradientStop Color="#71498F"/><GradientStop Offset="1" Color="#392C49"/></LinearGradientBrush>
  <Style x:Key="HomeCard" TargetType="Border"><Setter Property="CornerRadius" Value="20"/><Setter Property="Padding" Value="24"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#514A60"/><Setter Property="Background" Value="{StaticResource HomeGlass}"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#080414" BlurRadius="24" ShadowDepth="8" Opacity=".3"/></Setter.Value></Setter></Style>
@@ -349,7 +362,7 @@ internal sealed class WpfHomePresentation : IDisposable
   <Grid Name="HomeHeader" Margin="28,10,12,10"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <ContentControl Name="BrandIcon" Margin="0,0,12,0" VerticalAlignment="Center"/>
    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Name="BrandTitle" Text="FlameDesk" FontSize="30" FontWeight="SemiBold"/><TextBlock Name="BrandSubtitle" Text="│   Απομακρυσμένη υποστήριξη" Foreground="#BFB4D1" FontSize="16" Margin="18,0,0,0" VerticalAlignment="Center"/></StackPanel>
-   <Border Name="HeaderBadge" MinHeight="40" Grid.Column="2" BorderBrush="#3C64594F" BorderThickness="1" Background="#262E463D" CornerRadius="11" Padding="14,8" Margin="0,0,8,0" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><Grid Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,6,0"><Ellipse Name="HeaderStatusHalo" Width="16" Height="16" Stroke="#71D9B6" StrokeThickness="1.3" Opacity="0" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="HeaderStatusDot" Width="7" Height="7" VerticalAlignment="Center" HorizontalAlignment="Center"/></Grid><TextBlock Name="HeaderStatus" FontSize="13" Foreground="#C6DCD2"/></StackPanel></Border>
+   <Border Name="HeaderBadge" MinHeight="40" Grid.Column="2" BorderBrush="#3C64594F" BorderThickness="1" Background="#262E463D" CornerRadius="11" Padding="14,8" Margin="0,0,8,0" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><Grid Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,6,0" UseLayoutRounding="False" SnapsToDevicePixels="False"><Ellipse Name="HeaderStatusHalo" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" SnapsToDevicePixels="False" UseLayoutRounding="False" Stroke="#71D9B6" StrokeThickness="1.3" Opacity="0" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="HeaderStatusDot" Width="7" Height="7" VerticalAlignment="Center" HorizontalAlignment="Center"/></Grid><TextBlock Name="HeaderStatus" FontSize="13" Foreground="#C6DCD2"/></StackPanel></Border>
    <Button Name="History" Grid.Column="3" Margin="0,0,8,0" VerticalAlignment="Center" />
    <Button Name="Settings" Grid.Column="4" VerticalAlignment="Center" Background="{DynamicResource HomeButton}"/>
    <StackPanel Name="WindowActions" Visibility="Collapsed" Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
@@ -369,7 +382,7 @@ internal sealed class WpfHomePresentation : IDisposable
       <Border CornerRadius="13" BorderBrush="#6B527D" BorderThickness="1" Background="#44221D2D"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Name="DeviceId" Height="78" MinHeight="0" FontFamily="Segoe UI Semibold" FontSize="36" Background="Transparent" BorderThickness="0" Padding="16,12" VerticalContentAlignment="Center" AutomationProperties.Name="Το ID μου"/><Button Name="Copy" Grid.Column="1" Width="52" Height="52" MinHeight="0" VerticalAlignment="Center" HorizontalContentAlignment="Center" Margin="0,0,12,0" Padding="0" Background="{DynamicResource HomeIcon}" BorderBrush="#71568B" ToolTip="Αντιγραφή του ID"/></Grid></Border>
       <TextBlock Text="Δώσε αυτό το ID στο άτομο που θα σε υποστηρίξει." Foreground="#C1B8D0" FontSize="14" Margin="0,12,0,0" TextWrapping="Wrap"/>
      </StackPanel>
-     <StackPanel Grid.Row="3" Margin="0,24,0,0"><Border CornerRadius="10" Background="#70305245" BorderBrush="#78609C79" BorderThickness="1" Padding="12,10"><StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,6,0"><Ellipse Name="StatusHalo" Width="16" Height="16" Stroke="#71D9B6" StrokeThickness="1.3" Opacity="0" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="StatusDot" Width="7" Height="7" VerticalAlignment="Center" HorizontalAlignment="Center"/></Grid><TextBlock Name="ConnectionStatus" Grid.Column="1" FontSize="14" Foreground="#C0C9C4" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Grid><ProgressBar Name="Connecting" Height="3" Margin="0,10,0,0" IsIndeterminate="True" Background="#352C42" Foreground="#BA89F2"/></StackPanel></Border>
+     <StackPanel Grid.Row="3" Margin="0,24,0,0"><Border CornerRadius="10" Background="#70305245" BorderBrush="#78609C79" BorderThickness="1" Padding="12,10"><StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,6,0" UseLayoutRounding="False" SnapsToDevicePixels="False"><Ellipse Name="StatusHalo" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" SnapsToDevicePixels="False" UseLayoutRounding="False" Stroke="#71D9B6" StrokeThickness="1.3" Opacity="0" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="StatusDot" Width="7" Height="7" VerticalAlignment="Center" HorizontalAlignment="Center"/></Grid><TextBlock Name="ConnectionStatus" Grid.Column="1" FontSize="14" Foreground="#C0C9C4" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Grid><ProgressBar Name="Connecting" Height="3" Margin="0,10,0,0" IsIndeterminate="True" Background="#352C42" Foreground="#BA89F2"/></StackPanel></Border>
       <WrapPanel><Button Name="Stop" Margin="0,10,8,0" Background="#4E2630" BorderBrush="#925565"/><Button Name="Resume" Margin="0,10,8,0"/><Button Name="Retry" Margin="0,10,0,0"/></WrapPanel>
      </StackPanel>
     </Grid></Border>
@@ -379,7 +392,7 @@ internal sealed class WpfHomePresentation : IDisposable
      <TextBox Name="PeerId" AutomationProperties.Name="ID υπολογιστή"/>
      <Label Target="{Binding ElementName=PeerPassword}" Content="Κωδικός πρόσβασης" Foreground="#C7BAD7" FontSize="12" Padding="0,15,0,7"/>
      <PasswordBox Name="PeerPassword" MaxLength="256" AutomationProperties.Name="Κωδικός πρόσβασης"/>
-     <Button Name="Connect" Height="50" FontSize="16" Foreground="#EEF9F6" HorizontalContentAlignment="Center" BorderBrush="#598A81" FontWeight="SemiBold" Margin="0,20,0,0"/>
+     <Button Name="Connect" Height="50" FontSize="16" Foreground="#F2EDF8" HorizontalContentAlignment="Center" BorderBrush="#88749B" FontWeight="SemiBold" Margin="0,20,0,0"/>
     </StackPanel></Border>
    </Grid>
   </Grid>
