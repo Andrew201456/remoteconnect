@@ -616,6 +616,7 @@ Check(LiveStreamOptions.ForProfile(0).Fps==60&&LiveStreamOptions.ForProfile(3).F
 Check(ViewerBox.ImageBounds(new Size(1920,1080),new Size(1920,1080),1)==new Rectangle(0,0,1920,1080),"native image geometry");
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),2)==new Rectangle(0,0,1000,800),"stretch geometry");
 Check(ViewerBox.RemotePoint(new Point(500,400),new Rectangle(0,0,1000,800))==new Point(5000,5000),"stretch pointer coordinates");
+Check(AccessAudit.Entry("123456789","test").Contains("123 456 789")&&!AccessAudit.Entry("bad\\npeer","test").Contains("bad"),"access history formats only valid device IDs");
 Check(AccessSettings.ParseIds("123 456 789\n987-654-321\n123456789",null).SequenceEqual(new[]{"123456789","987654321"}),"multiple allowed IDs");
 try{AccessSettings.ParseIds("123456789","123456789");throw new Exception("self allowed");}catch(ArgumentException){}
 Check(AccessSettings.TryRead(new AccessSettings("123456789","key","abcdefghijkl"),out var migrated)&&migrated.Count==1&&migrated["123456789"]=="key","legacy pinned peer migration");
@@ -2006,19 +2007,20 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var notice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
     Application.DoEvents();
-    Check(notice.Text.StartsWith("FlameDesk •")&&notice.Visible&&notice.WindowState==FormWindowState.Minimized&&notice.ShowInTaskbar&&notice.Owner==null&&
+    Check(notice.Text.StartsWith("FlameDesk •")&&notice.Visible&&notice.WindowState==FormWindowState.Normal&&notice.TopMost&&!notice.MinimizeBox&&notice.ShowInTaskbar&&notice.Owner==null&&
         notice.GetType().GetField("taskbarIdentitySet",ports)!.GetValue(notice) is true,
-        "incoming connection gets a separate minimized taskbar window");
+        "incoming connection has a visible topmost stop window");
     var audio=(Task)formType.GetMethod("SetAudioNoticeAsync",ports)!.Invoke(noticeOwner,[incoming,true])!;
     long deadline=Environment.TickCount64+2500;
     while(!audio.IsCompleted&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(10);}
-    Check(audio.IsCompletedSuccessfully&&notice.WindowState==FormWindowState.Minimized,
-        "audio status leaves the taskbar window minimized");
+    Check(audio.IsCompletedSuccessfully&&notice.WindowState==FormWindowState.Normal&&notice.TopMost,
+        "audio status preserves the visible connection alert");
     formType.GetMethod("RestoreAccessNotice",ports)!.Invoke(noticeOwner,null);
     Check(notice.Visible&&notice.WindowState==FormWindowState.Normal,"the connection window can be restored");
     var filePermission=Children(notice).OfType<Button>().Single(b=>b.Name=="IncomingClipboardFiles");
     Check(filePermission.Enabled&&filePermission.Visible&&notice.ClientRectangle.Contains(filePermission.Bounds),
         "the incoming taskbar window exposes local file permission");
+    Check(Children(notice).OfType<Button>().Any(b=>b.Name=="IncomingStop"&&b.Visible&&b.Enabled&&notice.ClientRectangle.Contains(b.Bounds)),"active session stop is visible");
     notice.Close();
     Check(notice.IsDisposed&&formType.GetField("session",ports)!.GetValue(noticeOwner)==null&&
         formType.GetField("accepted",ports)!.GetValue(noticeOwner) is false&&incoming.Token.IsCancellationRequested,

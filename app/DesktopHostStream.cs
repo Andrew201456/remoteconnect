@@ -103,7 +103,10 @@ internal static class DesktopHostStream
                         await s.SendAsync(new Packet("systemActionResult",SystemActionError:"Η επιφάνεια εργασίας δεν είναι διαθέσιμη.")).ConfigureAwait(false);
                         continue;
                     }
+                    string action=packet.Type=="restartPC"?"Επανεκκίνηση":"Τερματισμός";
+                    AccessAudit.Record(s.PeerId,action+" · αίτημα");
                     string? error=await RemoteSystemActions.ExecuteAsync(packet.Type,token).ConfigureAwait(false);
+                    AccessAudit.Record(s.PeerId,action+(error==null?" · αποδοχή από Windows":" · αποτυχία"));
                     await s.SendAsync(new Packet("systemActionResult",SystemActionError:error)).ConfigureAwait(false);
                 }
                 else if(packet.Type=="keyboardLayoutRequest"){

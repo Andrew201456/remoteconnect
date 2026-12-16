@@ -361,6 +361,7 @@ internal sealed partial class RemoteForm
         accepted = true; listening = false; lock(inputGate)inputSession=s; UpdateButtons();
         Text = $"{Program.AppName} — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
+        AccessAudit.Record(s.PeerId,"Έναρξη εισερχόμενης σύνδεσης");
         ShowAccessNotice();
         if(session!=s||!accepted)return;
         StreamTrace.Write($"host windows_client_animations={RemotePointer.ClientAnimationsEnabled() switch {true=>"on",false=>"off",_=>"unknown"}}");
@@ -484,6 +485,8 @@ internal sealed partial class RemoteForm
         remoteUpdatePending=0;remoteUpdatePercent=null;remoteInstalling=false;remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
         sessionNotice=null;sessionNoticeUntil=0;sessionConnectedAt=0;
         if(clipboardNoticeItem!=null)clipboardNoticeItem.Available=false;
+        if(accepted&&session is {Host:true,Authenticated:true} ended)
+            AccessAudit.Record(ended.PeerId,"Λήξη εισερχόμενης σύνδεσης");
         var s = session; session = null; accepted = false; listening=false;
         systemActionsMenu.Close();
         CancelClipboardImagePaste();

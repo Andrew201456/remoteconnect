@@ -385,16 +385,17 @@ internal sealed partial class RemoteForm
                     startupError.Visible=true;
                 }
             };
-            var pass=new TextBox{Width=420,Text=localPassword,UseSystemPasswordChar=true,MaxLength=256,PlaceholderText="Κωδικός (12+ χαρακτήρες)"};
+            var pass=new TextBox{Width=420,Text=accepted?"":localPassword,Enabled=!accepted,UseSystemPasswordChar=true,MaxLength=256,PlaceholderText="Κωδικός (12+ χαρακτήρες)"};
             var show=new SettingsToggle{Text="Εμφάνιση κωδικού",AutoSize=true};
             show.CheckedChanged+=(_,_)=>pass.UseSystemPasswordChar=!show.Checked;
-            var any=new CheckBox{Text="Να επιτρέπεται οποιοδήποτε ID με τον σωστό κωδικό",AutoSize=true,Checked=allowedPeers.Count==0};
+            var any=new CheckBox{Text="Να επιτρέπεται οποιοδήποτε ID με τον σωστό κωδικό",AutoSize=true,Checked=Configured&&allowedPeers.Count==0};
             var ids=new TextBox{Multiline=true,ScrollBars=ScrollBars.Vertical,Width=420,Height=110,MaxLength=1024,BackColor=Theme.Field,ForeColor=Color.White,
                 Text=string.Join(Environment.NewLine,allowedPeers.Keys.Select(DeviceDirectory.Format)),Enabled=!any.Checked};
             any.CheckedChanged+=(_,_)=>ids.Enabled=!any.Checked;
             var hint=new Label{Text="Ένα ID ανά γραμμή. Έως 16 υπολογιστές.",AutoSize=true,ForeColor=Theme.Muted};
             var save=new ActionButton{Text="Αποθήκευση",AutoSize=true,BackColor=Theme.Accent};
-            var remove=new ActionButton{Text="Απενεργοποίηση πρόσβασης",AutoSize=true,Visible=Configured,BackColor=Theme.Danger};
+            var revokeLabel="Απενεργοποίηση και ανάκληση";
+            var remove=new ActionButton{Text=revokeLabel,AutoSize=true,Visible=Configured,BackColor=Theme.Danger};
             pass.Dock=DockStyle.Fill;
             var field=Theme.Input(pass,"Κωδικός πρόσβασης");field.Dock=DockStyle.Top;field.AutoSize=false;field.Height=44;
             field.RowStyles.Add(new RowStyle(SizeType.Percent,100));
@@ -457,14 +458,18 @@ internal sealed partial class RemoteForm
                 "Απομακρυσμένη υποστήριξη για Windows.",MenuSymbol.Info);
             var passwordCard=SettingsWorkspace.Card("Κωδικός πρόσβασης","Ο κωδικός που θα ζητείται για σύνδεση.",MenuSymbol.Key);
             SettingsWorkspace.Add(passwordCard,field,show);SettingsWorkspace.Add(access,passwordCard);
-            var peersCard=SettingsWorkspace.Card("Επιτρεπόμενα ID","Επίλεξε τους υπολογιστές που έχουν πρόσβαση.",MenuSymbol.Shield);
+            var peersCard=SettingsWorkspace.Card("Επιτρεπόμενα ID",accepted?"Για αλλαγές στον κωδικό ή στα ID κλείσε τη σύνδεση.":"Για αποκλειστική πρόσβαση βάλε μόνο το ID του τεχνικού και πάτησε «Έγκριση ενός PC».",MenuSymbol.Shield);
             var restricted=new SettingsToggle{Text="Μόνο συγκεκριμένα ID",AutoSize=true,Checked=!any.Checked};
             restricted.CheckedChanged+=(_,_)=>any.Checked=!restricted.Checked;
             any.CheckedChanged+=(_,_)=>{if(restricted.Checked==any.Checked)restricted.Checked=!any.Checked;};
             var actions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,WrapContents=true,Margin=Padding.Empty,BackColor=Color.Transparent};
             save.VioletAccent=true;save.MinimumSize=new Size(132,38);save.Margin=new Padding(0,5,8,0);
             remove.MinimumSize=new Size(0,38);remove.Margin=new Padding(0,5,0,0);
-            actions.Controls.Add(save);actions.Controls.Add(remove);
+            var approveOne=new ActionButton{Text="Έγκριση ενός PC",AutoSize=true,MinimumSize=new Size(0,38),Margin=new Padding(0,5,8,0)};
+            var auditButton=new ActionButton{Text="Ιστορικό πρόσβασης",AutoSize=true,MinimumSize=new Size(0,38),Margin=new Padding(0,5,8,0)};
+            auditButton.Click+=(_,_)=>ShowAccessHistory(form);
+            if(accepted){save.Enabled=approveOne.Enabled=restricted.Enabled=show.Enabled=ids.Enabled=false;}
+            actions.Controls.Add(approveOne);actions.Controls.Add(save);actions.Controls.Add(remove);actions.Controls.Add(auditButton);
             SettingsWorkspace.Add(peersCard,restricted,idField,hint,actions);SettingsWorkspace.Add(access,peersCard);
             var preferences=SettingsWorkspace.Card("Προτιμήσεις","Εκκίνηση, ήχος και αρχεία. Η ανάκληση ενεργού δικαιώματος τερματίζει την εισερχόμενη σύνδεση.",MenuSymbol.Settings);
             SettingsWorkspace.Add(access,preferences);
@@ -560,14 +565,25 @@ internal sealed partial class RemoteForm
                     codec.Text=codec.Enabled?"Εγκατάσταση κωδικοποιητή H.264":"Κωδικοποιητής H.264 εγκατεστημένος";
                 }
             };
-            save.Click+=async (_,_)=>{
-                if(saving)return;
+            approveOne.Click+=async (_,_)=>await AuthorizeAsync(true);
+            save.Click+=async (_,_)=>await AuthorizeAsync(false);
+            async Task AuthorizeAsync(bool exclusive){
+                if(saving||accepted)return;
+                if(exclusive&&any.Checked){
+                    restricted.Checked=true;
+                    ids.Focus();
+                    MessageBox.Show(form,"Βάλε το ID του τεχνικού και πάτησε ξανά «Έγκριση ενός PC».");
+                    return;
+                }
                 string password=pass.Text;
                 if(password.Trim().Length<12){MessageBox.Show(form,"Χρειάζονται τουλάχιστον 12 χαρακτήρες.");return;}
                 string[] selected;
                 try{selected=any.Checked?[]:AccessSettings.ParseIds(ids.Text,directory.Id);}
                 catch(ArgumentException ex){MessageBox.Show(form,ex.Message);return;}
-                if(MessageBox.Show(form,any.Checked
+                if(exclusive&&selected.Length!=1){MessageBox.Show(form,"Χρειάζεται ακριβώς ένα ID τεχνικού.");return;}
+                if(MessageBox.Show(form,selected.Length==1
+                    ?$"Επιτρέπεις μόνο στο PC {DeviceDirectory.Format(selected[0])} με τον κωδικό να βλέπει και να χειρίζεται αυτόν τον υπολογιστή χωρίς νέα επιβεβαίωση μέχρι την ανάκληση; Τα προηγούμενα ID αφαιρούνται. Η έγκριση δεν αφορά το UAC."
+                    :any.Checked
                     ?"Οποιοδήποτε ID με τον σωστό κωδικό θα έχει πρόσβαση χωρίς νέα αποδοχή. Συνέχεια;"
                     :$"Μόνο τα {selected.Length} επιλεγμένα ID με τον σωστό κωδικό θα έχουν πρόσβαση. Συνέχεια;",
                     "Πρόσβαση με κωδικό",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
@@ -580,15 +596,21 @@ internal sealed partial class RemoteForm
                         else peers.Add(id,await directory.LookupAsync(id));
                     }
                     SaveSettings(peers,password);paused=false;
+                    AccessAudit.Record(selected.Length==1?selected[0]:null,selected.Length switch {
+                        1=>"Έγκριση αποκλειστικής πρόσβασης",0=>"Πρόσβαση με κωδικό από οποιοδήποτε ID",
+                        _=>"Πρόσβαση με κωδικό από "+selected.Length+" ID"});
                     EndIncomingOnRevocation("Το ID δεν επιτρέπεται πλέον.",
                         active=>peers.Count!=0&&(active.PeerId==null||!peers.ContainsKey(active.PeerId)));
                     saving=false;form.Close();
                 }catch(Exception ex){MessageBox.Show(form,"Δεν αποθηκεύτηκαν οι αλλαγές. "+ex.Message);}
                 finally{saving=false;if(!form.IsDisposed){box.Enabled=true;save.Text="Αποθήκευση";}}
-            };
+            }
             remove.Click+=(_,_)=>{
+                if(saving||MessageBox.Show(form,"Θα διαγραφούν ο κωδικός και όλες οι εγκρίσεις ID. Η ενεργή πρόσβαση θα τερματιστεί. Συνέχεια;",
+                    "Οριστική ανάκληση πρόσβασης",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
                 try{
                     Registry.SetValue(RegistryPath,"PrivateSettingsV3",Array.Empty<byte>(),RegistryValueKind.Binary);
+                    AccessAudit.Record(allowedPeers.Count==1?allowedPeers.Keys.First():null,"Ανάκληση όλων των εγκρίσεων");
                     allowedPeers.Clear();localPassword="";paused=true;
                     EndIncomingOnRevocation("Η εισερχόμενη πρόσβαση απενεργοποιήθηκε.",_=>true);
                     form.Close();
@@ -608,7 +630,7 @@ internal sealed partial class RemoteForm
         HideAccessNotice();
         var notice = new AccessNoticeForm {
             Text = $"{Program.AppName} • Εισερχόμενη σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
-            ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
+            ControlBox = true, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
             Icon=FlameMark.AppIcon,
             BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,161),
             Font = new Font("Segoe UI",10,FontStyle.Bold)
@@ -617,7 +639,7 @@ internal sealed partial class RemoteForm
             Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
         var closeHint=new Label{Text="Κλείσε το παράθυρο για αποσύνδεση.",Dock=DockStyle.Fill,
             TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",9)};
-        var disconnect = new Button { Text = "Διακοπή πρόσβασης", Dock = DockStyle.Bottom, Height = 38,
+        var disconnect = new Button { Name="IncomingStop",Text = "ΔΙΑΚΟΠΗ ΠΡΟΣΒΑΣΗΣ", Dock = DockStyle.Bottom, Height = 38,
             BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };
         var files=new Button{Name="IncomingClipboardFiles",Dock=DockStyle.Bottom,Height=35,
             BackColor=Color.FromArgb(116,28,37),ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
@@ -639,7 +661,9 @@ internal sealed partial class RemoteForm
         notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
         accessNotice = notice;
         RefreshClipboardFilePermission(active,notify:false);
-        notice.ShowMinimizedInTaskbar();
+        notice.Show();
+        try{appTray?.ShowBalloonTip(5000,Program.AppName,"Νέα σύνδεση από "+DeviceDirectory.Format(active.PeerId!),ToolTipIcon.Info);}
+        catch(Exception ex){StreamTrace.Write("notification unavailable: "+ex.GetType().Name);}
         RefreshTray();
     }
     Task SetAudioNoticeAsync(Session active,bool on)=>InvokeAsync(()=>{

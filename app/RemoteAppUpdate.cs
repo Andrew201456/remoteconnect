@@ -101,6 +101,7 @@ internal sealed partial class RemoteForm
             return;
         }
         var request=new HostUpdateRequest(active,packet.UpdateRequestId);
+        AccessAudit.Record(active.PeerId,"Αίτημα ενημέρωσης FlameDesk");
         hostUpdate=request;
         _=RunHostUpdateAsync(request,current);
     },active.Token);
@@ -143,6 +144,7 @@ internal sealed partial class RemoteForm
                 lastProgress=Environment.TickCount64;
             });
             if(!restart){await Send(RemoteUpdateStage.Unavailable);return;}
+            AccessAudit.Record(active.PeerId,"Έναρξη εγκατάστασης FlameDesk "+version);
             await CloseForUpdateAsync();
         }catch(OperationCanceledException)when(active.Token.IsCancellationRequested){}
         catch(Exception ex){
