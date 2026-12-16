@@ -1595,11 +1595,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionToolbar=controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionToolbar");
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
     var settingsButton=controls.OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
-    var shield=controls.OfType<ActionButton>().Single(b=>b.Name=="SessionUac");
-    Check(shield.Glyph==ButtonGlyph.Shield&&shield.TabStop&&shield.AccessibleName=="Πρόσβαση σε UAC","viewer has an accessible RDP shortcut");
-    var rdpClient=RemoteForm.RemoteDesktopClient();
-    Check(!rdpClient.UseShellExecute&&rdpClient.FileName==Path.Combine(Environment.SystemDirectory,"mstsc.exe")&&
-        rdpClient.Arguments.Length==0&&rdpClient.ArgumentList.Count==0,"Windows handles target selection and credentials locally");
+    Check(!controls.Any(c=>c.Name=="SessionUac"),"viewer toolbar has no external RDP launcher");
     var systemButton=controls.OfType<Button>().Single(b=>b.Name=="SessionSystemActions");
     var remoteUpdate=controls.OfType<ActionButton>().Single(b=>b.Name=="RemoteAppUpdate");
     var disconnectButton=controls.OfType<Button>().Single(b=>b.Name=="SessionDisconnect");
@@ -1753,7 +1749,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             viewport.Height>form.ClientSize.Height*0.85,
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         var details=(TableLayoutPanel)sessionPeer.Parent!;
-        var toolbarControls=new Control[]{details,toolbarMonitors,shield,systemButton,remoteUpdate,settingsButton,fullscreenButton,disconnectButton};
+        var toolbarControls=new Control[]{details,toolbarMonitors,systemButton,remoteUpdate,settingsButton,fullscreenButton,disconnectButton};
         var visibleMonitors=toolbarMonitors.Controls.OfType<ActionButton>().Where(b=>b.Visible).ToArray();
         Check(visibleMonitors.Select(b=>b.Text).SequenceEqual(["1","2"])&&
             visibleMonitors.All(b=>b.TabStop&&b.Glyph==ButtonGlyph.Monitor&&toolbarMonitors.ClientRectangle.Contains(b.Bounds))&&

@@ -245,7 +245,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize, Restart, Download, AudioMuted, PowerMenu, Shield }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize, Restart, Download, AudioMuted, PowerMenu }
 
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
@@ -652,11 +652,6 @@ internal sealed class ActionButton : Button
             graphics.DrawRectangle(stroke,x+1,y+3,14,10);
             for(int row=0;row<2;row++)for(int col=0;col<4;col++)
                 graphics.DrawLine(stroke,x+3+col*3,y+6+row*3,x+4+col*3,y+6+row*3);
-        }else if(glyph==ButtonGlyph.Shield){
-            graphics.DrawPolygon(stroke,new Point[]{new(x+8,y+1),new(x+15,y+4),new(x+14,y+10),
-                new(x+11,y+14),new(x+8,y+16),new(x+5,y+14),new(x+2,y+10),new(x+1,y+4)});
-            graphics.DrawLine(stroke,x+8,y+2,x+8,y+15);
-            graphics.DrawLine(stroke,x+2,y+8,x+14,y+8);
         }else if(glyph is ButtonGlyph.Power or ButtonGlyph.PowerMenu){
             if(glyph==ButtonGlyph.PowerMenu)x-=LogicalToDeviceUnits(4);
             graphics.DrawArc(stroke,x+1,y+2,14,13,-55,290);

@@ -19,27 +19,6 @@ internal sealed partial class RemoteForm
     const int ToolbarHeight=46,ToolbarRowHeight=60,ToolbarMaxWidth=2000;
     bool wideSessionToolbar;
     long sessionConnectedAt;
-    readonly ActionButton uacButton=SessionShortcut("SessionUac","Πρόσβαση σε UAC",ButtonGlyph.Shield);
-    internal static ProcessStartInfo RemoteDesktopClient()=>new(Path.Combine(Environment.SystemDirectory,"mstsc.exe")){
-        UseShellExecute=false,WorkingDirectory=Environment.SystemDirectory
-    };
-
-    void OpenRemoteDesktop(){
-        if(!CanControl||session is not {Host:false,Authenticated:true} active)return;
-        // Never pass a peer-supplied destination or FlameDesk credentials to Windows.
-        string id=DeviceDirectory.Format(active.PeerId??"");
-        if(MessageBox.Show(this,$"Για το ID {id}, πληκτρολόγησε στο παράθυρο των Windows το όνομα ή την IP του υπολογιστή στο LAN ή VPN.\r\n\r\nΗ σύνδεση RDP είναι ξεχωριστή και μπορεί να κλειδώσει την τοπική οθόνη. Άνοιξε το πρόγραμμα μέσα στη νέα συνεδρία για να δεις το αίτημα UAC.",
-            "Πρόσβαση σε UAC · Απομακρυσμένη επιφάνεια εργασίας",MessageBoxButtons.OKCancel,
-            MessageBoxIcon.Information)!=DialogResult.OK||session!=active||!CanControl)return;
-        try{
-            using var client=Process.Start(RemoteDesktopClient());
-            if(client==null)ShowSessionNotice("Δεν ξεκίνησε η σύνδεση RDP.");
-        }catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException){
-            MessageBox.Show(this,"Δεν άνοιξε η Απομακρυσμένη επιφάνεια εργασίας των Windows. Έλεγξε αν υπάρχει το mstsc.exe σε αυτό το PC.",
-                "Πρόσβαση σε UAC",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-        }
-    }
-
     readonly ActionButton toolbarAudio=SessionShortcut("SessionAudioShortcut","Ήχος απομακρυσμένου PC",ButtonGlyph.Audio);
 
     static ActionButton SessionShortcut(string name,string label,ButtonGlyph glyph)=>new(){
@@ -440,14 +419,14 @@ internal sealed partial class RemoteForm
 
         // Actions are real keyboard-accessible buttons, not a painted overlay.
         // Leave the existing menus available when the rail is narrow.
-        var actions=new[]{toolbarAudio,uacButton,systemActionsButton,
+        var actions=new[]{toolbarAudio,systemActionsButton,
             remoteUpdateButton,streamOptionsButton,fullScreenButton,remoteStop};
         for(int i=0;i<actions.Length;i++){
             var button=actions[i];
             button.AutoSize=false;button.MinimumSize=Size.Empty;
             button.Margin=new Padding(2,0,2,0);button.Anchor=AnchorStyles.None;
             button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
-            button.SessionBareIcon=button==toolbarAudio||button==uacButton||
+            button.SessionBareIcon=button==toolbarAudio||
                 button==remoteUpdateButton||button==streamOptionsButton||button==fullScreenButton;
             button.BackColor=Theme.Button;
             if(button==remoteStop)button.BackColor=Color.FromArgb(61,30,40);
@@ -477,8 +456,8 @@ internal sealed partial class RemoteForm
                 foreach(var button in actions){
                     bool visible=button!=toolbarAudio||wideSessionToolbar;
                     button.Visible=visible;
-                    button.SessionIconLabel=button==uacButton&&width>=D(1120);
-                    int buttonWidth=button.SessionIconLabel?180:wideSessionToolbar?38:36;
+                    button.SessionIconLabel=false;
+                    int buttonWidth=wideSessionToolbar?38:36;
                     if(button==remoteStop&&showBrand)buttonWidth=wideSessionToolbar?118:110;
                     if(button==remoteUpdateButton&&button.ShowsUpdateProgress)
                         buttonWidth=wideSessionToolbar?84:70;
@@ -505,8 +484,6 @@ internal sealed partial class RemoteForm
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις σύνδεσης και διαγνωστικά (F9)");
         monitorTips.SetToolTip(systemActionsButton,"Επανεκκίνηση / Τερματισμός");
         monitorTips.SetToolTip(remoteStop,"Αποσύνδεση");
-        monitorTips.SetToolTip(uacButton,"Πρόσβαση σε UAC μέσω ξεχωριστής σύνδεσης RDP");
-        uacButton.Click+=(_,_)=>OpenRemoteDesktop();
         ConfigureSystemActions();
         remoteUpdateButton.Click+=async (_,_)=>await RequestRemoteUpdateAsync();
         remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
@@ -531,7 +508,6 @@ internal sealed partial class RemoteForm
         var audioGlyph=streamOptions.Audio?ButtonGlyph.Audio:ButtonGlyph.AudioMuted;
         if(toolbarAudio.Glyph!=audioGlyph)toolbarAudio.Glyph=audioGlyph;
         monitorTips.SetToolTip(toolbarAudio,streamOptions.Audio?"Απενεργοποίηση ήχου":"Ενεργοποίηση ήχου");
-        uacButton.Enabled=active;
         systemActionsButton.Enabled=active&&session?.SystemActions==true;
     }
 
