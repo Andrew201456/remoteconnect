@@ -1604,7 +1604,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
     Check(sessionToolbar is BufferedLayoutPanel {SessionGlass:true}&&
         remoteUpdate.SessionGlass&&((ActionButton)disconnectButton).SessionDanger,
-        "session rail and buttons use the neon glass palette");
+        "session rail and buttons use the session palette");
     Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton&&
         !controls.Any(control=>control.Name=="SessionAppResources"||control.Name=="SessionControlBadge"),
         "session has one compact toolbar row with no resource monitor strip");
@@ -1803,6 +1803,14 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             Check(expanded.All(b=>b.Visible&&b.Width>0&&sessionToolbar.ClientRectangle.Contains(b.Bounds))&&
                 !systemButton.Visible&&sessionToolbar.ClientRectangle.Contains(disconnectButton.Bounds),
                 $"default connected window exposes the rebuilt toolbar shortcuts without clipping (rail={sessionToolbar.ClientSize}, system={systemButton.Visible}, shortcuts={string.Join(", ",expanded.Select(b=>$"{b.Name}:{b.Visible}:{b.Bounds}"))})");
+            Check(expanded[1].Glyph==ButtonGlyph.Restart&&remoteUpdate.Glyph==ButtonGlyph.Update,
+                "restart and remote update have distinct toolbar icons");
+            if(captureUi){
+                Directory.CreateDirectory("ui-previews");
+                using var railPreview=new Bitmap(sessionToolbar.Width,sessionToolbar.Height);
+                sessionToolbar.DrawToBitmap(railPreview,new Rectangle(Point.Empty,railPreview.Size));
+                railPreview.Save("ui-previews/session-toolbar.png",ImageFormat.Png);
+            }
             var laidOut=sessionToolbar.Controls.Cast<Control>().Where(c=>c.Visible&&c.Width>0).OrderBy(c=>c.Left).ToArray();
             Check(laidOut.Zip(laidOut.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
                 "expanded toolbar cells never overlap");

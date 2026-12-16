@@ -92,6 +92,8 @@ internal sealed class MonitorPicker : FlowLayoutPanel
                 (graphite?Theme.GraphiteButton:Theme.Button);
             button.AccessibleDescription = i == selected ? "Επιλεγμένη οθόνη" : null;
         }
+        // Distinguish display overflow from the adjacent compact actions menu.
+        if(overflow&&more.SessionGlass)more.Text=$"+{choices.Count-shown}";
         more.Visible = overflow;
     }
 
