@@ -14,7 +14,7 @@ internal sealed partial class RemoteForm
     const string UpdateReconnectMessage="Επανασύνδεση μετά την ενημέρωση…";
     readonly ActionButton remoteUpdateButton=new(){
         Name="RemoteAppUpdate",Text="↻",AccessibleName=RemoteUpdateLabel,Size=new Size(36,34),
-        AccessibleDescription=RemoteUpdateDescription,Glyph=ButtonGlyph.Update
+        AccessibleDescription=RemoteUpdateDescription,Glyph=ButtonGlyph.Download
     };
 
     sealed class HostUpdateRequest(Session session,int id)
@@ -62,7 +62,7 @@ internal sealed partial class RemoteForm
             remoteUpdateButton.Text=remoteInstalling?$"Εγκατάσταση {percent}%":$"{percent}%";
             description=remoteInstalling?$"Εγκατάσταση στο άλλο PC · {percent}%":$"Λήψη ενημέρωσης στο άλλο PC · {percent}%";
         }else{
-            remoteUpdateButton.Glyph=ButtonGlyph.Update;
+            remoteUpdateButton.Glyph=ButtonGlyph.Download;
             remoteUpdateButton.Text="↻";
         }
         bool wasProgress=remoteUpdateButton.ShowsUpdateProgress;
@@ -234,7 +234,7 @@ internal sealed partial class RemoteForm
         string text=now<remoteUpdateNoticeUntil&&remoteUpdateNotice!=null?remoteUpdateNotice:
             now<sessionNoticeUntil&&sessionNotice!=null?sessionNotice:status.Text;
         RefreshToolbarShortcuts();
-        if(wideSessionToolbar&&sessionConnectedAt>0&&CanControl){
+        if(sessionConnectedAt>0&&CanControl){
             var elapsed=TimeSpan.FromMilliseconds(Math.Max(0,now-sessionConnectedAt));
             text=$"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}  ·  "+text;
         }

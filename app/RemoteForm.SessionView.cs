@@ -20,7 +20,7 @@ internal sealed partial class RemoteForm
     bool wideSessionToolbar;
     long sessionConnectedAt;
     readonly ActionButton toolbarAudio=SessionShortcut("SessionAudioShortcut","Ήχος απομακρυσμένου PC",ButtonGlyph.Audio),
-        toolbarRestart=SessionShortcut("SessionRestartShortcut","Επανεκκίνηση",ButtonGlyph.Update),
+        toolbarRestart=SessionShortcut("SessionRestartShortcut","Επανεκκίνηση",ButtonGlyph.Restart),
         toolbarShutdown=SessionShortcut("SessionShutdownShortcut","Τερματισμός",ButtonGlyph.Power);
 
     static ActionButton SessionShortcut(string name,string label,ButtonGlyph glyph)=>new(){
@@ -28,7 +28,7 @@ internal sealed partial class RemoteForm
         SessionGlass=true,BackColor=Theme.Button,Margin=new Padding(3,0,0,0),Padding=Padding.Empty
     };
 
-    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(width>=LogicalToDeviceUnits(960)?56:ToolbarHeight);
+    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(width>=LogicalToDeviceUnits(960)?54:ToolbarHeight);
     int ResponsiveRailHeight(int width)=>ResponsiveToolbarHeight(width)+LogicalToDeviceUnits(14);
 
     int ToolbarWidth(int width)=>Math.Max(0,Math.Min(width-LogicalToDeviceUnits(16),LogicalToDeviceUnits(ToolbarMaxWidth)));
@@ -398,7 +398,7 @@ internal sealed partial class RemoteForm
         brand.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         brand.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         brand.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(30,30),Anchor=AnchorStyles.None,Margin=Padding.Empty},0,0);
-        var wordmark=Theme.Caption(Program.AppName,12,true);
+        var wordmark=Theme.Caption(Program.AppName,11,true);
         wordmark.AutoSize=false;wordmark.Dock=DockStyle.Fill;wordmark.TextAlign=ContentAlignment.MiddleLeft;
         wordmark.ForeColor=Theme.Text;wordmark.Margin=Padding.Empty;
         brand.Controls.Add(wordmark,1,0);
@@ -428,6 +428,8 @@ internal sealed partial class RemoteForm
             button.AutoSize=false;button.MinimumSize=Size.Empty;
             button.Margin=new Padding(2,0,2,0);button.Anchor=AnchorStyles.None;
             button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
+            button.SessionBareIcon=button==toolbarAudio||button==systemActionsButton||
+                button==remoteUpdateButton||button==streamOptionsButton||button==fullScreenButton;
             button.BackColor=Theme.Button;
             if(button==remoteStop)button.BackColor=Color.FromArgb(61,30,40);
             sessionBar.Controls.Add(button,i+3,0);
@@ -448,7 +450,7 @@ internal sealed partial class RemoteForm
                 bool labeledPower=width>=D(1080);
                 bool showBrand=width>=D(780);
                 brand.Visible=showBrand;
-                sessionBar.ColumnStyles[0].Width=showBrand?D(140):0;
+                sessionBar.ColumnStyles[0].Width=showBrand?D(138):0;
                 brand.ColumnStyles[0].Width=D(34);
                 // Compact mode retains at least two monitor slots; the overflow
                 // remains reachable even with a large multi-monitor host.
@@ -462,19 +464,19 @@ internal sealed partial class RemoteForm
                     bool power=button==toolbarRestart||button==toolbarShutdown;
                     button.Visible=visible;
                     button.SessionIconLabel=power&&labeledPower;
-                    int buttonWidth=wideSessionToolbar?42:36;
-                    if(power&&labeledPower)buttonWidth=124;
-                    if(button==remoteStop&&!wideSessionToolbar&&showBrand)buttonWidth=110;
-                    if(button==remoteUpdateButton&&button.ShowsUpdateProgress&&width>=D(780))
-                        buttonWidth=remoteInstalling?132:80;
-                    button.Size=new Size(D(buttonWidth),D(wideSessionToolbar?40:34));
+                    int buttonWidth=wideSessionToolbar?38:36;
+                    if(power&&labeledPower)buttonWidth=126;
+                    if(button==remoteStop&&showBrand)buttonWidth=wideSessionToolbar?118:110;
+                    if(button==remoteUpdateButton&&button.ShowsUpdateProgress)
+                        buttonWidth=wideSessionToolbar?84:70;
+                    button.Size=new Size(D(buttonWidth),D(wideSessionToolbar?36:34));
                     int column=sessionBar.GetColumn(button);
-                    int gap=wideSessionToolbar&&(button==toolbarAudio||button==toolbarRestart||button==remoteUpdateButton||button==streamOptionsButton)?5:0;
+                    int gap=wideSessionToolbar&&(button==toolbarAudio||button==toolbarRestart||button==remoteUpdateButton||button==remoteStop)?7:0;
                     button.Margin=new Padding(D(2+gap),0,D(2),0);
                     sessionBar.ColumnStyles[column].Width=visible?button.Width+button.Margin.Horizontal:0;
                 }
                 if(sessionBar.Width>2&&sessionBar.Height>2){
-                    using var shape=Theme.Round(sessionBar.ClientRectangle,D(wideSessionToolbar?21:15));
+                    using var shape=Theme.Round(sessionBar.ClientRectangle,D(16));
                     sessionBar.Region=new Region(shape);
                 }
             }finally{sessionBar.ResumeLayout(true);}
@@ -511,6 +513,9 @@ internal sealed partial class RemoteForm
         bool active=CanControl;
         toolbarAudio.Enabled=active&&session is {LiveAudio:true,LiveTuning:true};
         toolbarAudio.BackColor=streamOptions.Audio?Theme.Selected:Theme.Button;
+        var audioGlyph=streamOptions.Audio?ButtonGlyph.Audio:ButtonGlyph.AudioMuted;
+        if(toolbarAudio.Glyph!=audioGlyph)toolbarAudio.Glyph=audioGlyph;
+        monitorTips.SetToolTip(toolbarAudio,streamOptions.Audio?"Απενεργοποίηση ήχου":"Ενεργοποίηση ήχου");
         toolbarRestart.Enabled=toolbarShutdown.Enabled=active&&session?.SystemActions==true;
     }
 

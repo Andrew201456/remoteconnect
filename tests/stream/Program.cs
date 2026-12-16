@@ -1603,8 +1603,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
     Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Ctrl + Alt + Del","Τερματισμός"}),"system actions are on the top toolbar");
     Check(sessionToolbar is BufferedLayoutPanel {SessionGlass:true}&&
-        remoteUpdate.SessionGlass&&((ActionButton)disconnectButton).SessionDanger,
-        "session rail and buttons use the neon glass palette");
+        remoteUpdate.SessionGlass&&remoteUpdate.SessionBareIcon&&
+        sessionToolbar.BackColor==Theme.SessionRail&&((ActionButton)disconnectButton).SessionDanger,
+        "session rail and buttons use the restrained charcoal-violet palette");
     Check(sessionToolbar.RowCount==1&&sessionToolbar.GetControlFromPosition(sessionToolbar.ColumnCount-1,0)==disconnectButton&&
         !controls.Any(control=>control.Name=="SessionAppResources"||control.Name=="SessionControlBadge"),
         "session has one compact toolbar row with no resource monitor strip");
@@ -1762,7 +1763,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             "brand appears on wide bars and yields space on compact bars");
         var toolTips=(ToolTip)typeof(RemoteForm).GetField("monitorTips",
             System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
-        Check(remoteUpdate.Glyph==ButtonGlyph.Update&&remoteUpdate.Size==fullscreenButton.Size&&remoteUpdate.TabStop&&
+        Check(remoteUpdate.Glyph==ButtonGlyph.Download&&remoteUpdate.Size==fullscreenButton.Size&&remoteUpdate.TabStop&&
             remoteUpdate.AccessibleName=="Ενημέρωση απομακρυσμένου υπολογιστή"&&
             toolTips.GetToolTip(remoteUpdate)==remoteUpdate.AccessibleName+"\r\n"+remoteUpdate.AccessibleDescription&&
             remoteUpdate.AccessibleDescription?.Contains("FlameDesk")==true,
@@ -1803,6 +1804,11 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             Check(expanded.All(b=>b.Visible&&b.Width>0&&sessionToolbar.ClientRectangle.Contains(b.Bounds))&&
                 !systemButton.Visible&&sessionToolbar.ClientRectangle.Contains(disconnectButton.Bounds),
                 $"default connected window exposes the rebuilt toolbar shortcuts without clipping (rail={sessionToolbar.ClientSize}, system={systemButton.Visible}, shortcuts={string.Join(", ",expanded.Select(b=>$"{b.Name}:{b.Visible}:{b.Bounds}"))})");
+            Check(disconnectButton.Width>=sessionToolbar.LogicalToDeviceUnits(110)&&
+                expanded.Where(b=>b.Name!="SessionAudioShortcut").All(b=>b.SessionIconLabel&&
+                    TextRenderer.MeasureText(b.Text,b.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width
+                        <=b.Width-b.LogicalToDeviceUnits(38)),
+                "wide toolbar keeps full power and disconnect labels as in the reference");
             var laidOut=sessionToolbar.Controls.Cast<Control>().Where(c=>c.Visible&&c.Width>0).OrderBy(c=>c.Left).ToArray();
             Check(laidOut.Zip(laidOut.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
                 "expanded toolbar cells never overlap");

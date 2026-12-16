@@ -12,6 +12,13 @@ internal static class Theme
         Hover=Color.FromArgb(54,63,103), Ready=Color.FromArgb(151,221,176), Error=Color.FromArgb(255,163,153),
         Viewer=Color.FromArgb(11,13,13);
 
+    // Connected-session palette, separate from the main application theme.
+    internal static readonly Color SessionRail=Color.FromArgb(33,30,43),
+        SessionLine=Color.FromArgb(83,75,99),SessionButtonTop=Color.FromArgb(51,48,61),
+        SessionButtonBottom=Color.FromArgb(39,36,49),SessionButtonEdge=Color.FromArgb(75,69,87),
+        SessionSelectedTop=Color.FromArgb(115,72,168),SessionSelectedBottom=Color.FromArgb(72,48,112),
+        SessionSelectedEdge=Color.FromArgb(172,134,220);
+
     // Neutral graphite palette for the session settings popover only.
     internal static readonly Color GraphitePanel=Color.FromArgb(24,25,28),
         GraphiteButton=Color.FromArgb(37,39,44),GraphiteHover=Color.FromArgb(48,50,56),
@@ -238,7 +245,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize, Restart, Download, AudioMuted }
 
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
@@ -265,25 +272,20 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-        // A single continuous dark surface avoids opaque rectangles behind
-        // WinForms child controls. Only the rim carries the bright gradient.
-        int radius=LogicalToDeviceUnits(Width>=LogicalToDeviceUnits(960)?21:15);
-        using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-3),radius);
-        using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(193,59,255),Color.FromArgb(255,66,167),0f);
-        edgeBrush.InterpolationColors=new ColorBlend{
-            Colors=[Color.FromArgb(193,59,255),Color.FromArgb(111,82,255),Color.FromArgb(32,183,255),
-                Color.FromArgb(101,94,255),Color.FromArgb(255,66,167)],
-            Positions=[0f,.26f,.53f,.78f,1f]};
-        using(var halo=new Pen(Color.FromArgb(54,118,66,235),LogicalToDeviceUnits(5)))g.DrawPath(halo,shape);
-        using(var rim=new Pen(edgeBrush,Math.Max(1f,LogicalToDeviceUnits(2))))g.DrawPath(rim,shape);
-        using var divider=new Pen(Color.FromArgb(73,80,113));
+        // Restrained charcoal-violet rail with a thin outline, as in the
+        // supplied toolbar reference. No neon glow or extra group dividers.
+        using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-3),LogicalToDeviceUnits(16));
+        using(var rim=new Pen(Theme.SessionLine))g.DrawPath(rim,shape);
+        if(Width>8&&Height>8){
+            using var inner=Theme.Round(new Rectangle(3,3,Width-7,Height-7),LogicalToDeviceUnits(14));
+            using var innerRim=new Pen(Color.FromArgb(38,142,120,165));
+            g.DrawPath(innerRim,inner);
+        }
         int[] columns=GetColumnWidths();
-        int x=Padding.Left;
-        for(int i=0;i<columns.Length;i++){
-            x+=columns[i];
-            if(columns[i]==0||i is not (0 or 2 or 5 or 6 or 7))continue;
-            if(x<Width-Padding.Right-3)
-                g.DrawLine(divider,x,LogicalToDeviceUnits(12),x,Height-LogicalToDeviceUnits(12));
+        if(columns.Length>0&&columns[0]>0){
+            int x=Padding.Left+columns[0]-LogicalToDeviceUnits(4);
+            using var divider=new Pen(Color.FromArgb(71,64,83));
+            g.DrawLine(divider,x,LogicalToDeviceUnits(10),x,Height-LogicalToDeviceUnits(10));
         }
     }
 }
@@ -293,7 +295,7 @@ internal sealed class ActionButton : Button
     internal bool Quiet;
     internal bool VioletAccent;
     internal bool HomePrimary;
-    internal bool SessionGlass,SessionDanger,SessionIconLabel;
+    internal bool SessionGlass,SessionDanger,SessionIconLabel,SessionBareIcon;
     internal float PressAmount=>pressAmount;
     internal float ClickGlow=>clickGlow;
     float pressAmount,pressFrom,pressTo,clickGlow;
@@ -481,15 +483,17 @@ internal sealed class ActionButton : Button
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
         }
 
+        bool bare=SessionGlass&&SessionBareIcon&&!selected&&!ShowsUpdateProgress;
         int inset=1+(int)Math.Round(pressAmount);
         using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),
             StatusPill?Height/2:HomePrimary?13:SessionGlass?10:10);
-        if(!Quiet||hover>0){
-            using Brush fill=SessionGlass&&Enabled
+        if((!Quiet&&!bare)||hover>0){
+            using Brush fill=SessionGlass
                 ? new LinearGradientBrush(ClientRectangle,
-                    SessionDanger?Blend(Color.FromArgb(113,28,62),Color.FromArgb(158,43,83),hover):
-                        Blend(selected?Color.FromArgb(129,48,203):Color.FromArgb(36,43,69),Color.FromArgb(87,71,145),hover),
-                    SessionDanger?Color.FromArgb(48,21,43):selected?Color.FromArgb(48,39,126):Color.FromArgb(20,25,46),35f)
+                    SessionDanger?Blend(Color.FromArgb(104,40,65),Color.FromArgb(139,53,82),hover):
+                        Blend(selected||ShowsUpdateProgress?Theme.SessionSelectedTop:Theme.SessionButtonTop,
+                            Color.FromArgb(96,75,121),hover*.65f),
+                    SessionDanger?Color.FromArgb(65,30,46):selected||ShowsUpdateProgress?Theme.SessionSelectedBottom:Theme.SessionButtonBottom,90f)
                 : HomePrimary&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
                     Blend(Color.FromArgb(126,47,218),Color.FromArgb(159,72,235),hover),
@@ -531,12 +535,12 @@ internal sealed class ActionButton : Button
             }
             g.Restore(saved);
         }
-        if(Focused&&ShowFocusCues||!Quiet&&!primary||SettingsNavStyle&&Enabled&&hover>0){
+        if(Focused&&ShowFocusCues||!Quiet&&!primary&&!bare||bare&&hover>0||SettingsNavStyle&&Enabled&&hover>0){
             Color line=Focused&&ShowFocusCues||selected?accent:
                 SettingsNavStyle&&Quiet?Blend(background,SettingsNavBorder,hover):Blend(edge,accent,hover*.35f);
-            if(SessionGlass&&Enabled)line=SessionDanger?Blend(Color.FromArgb(198,72,124),Color.FromArgb(255,154,190),hover):
-                selected?Color.FromArgb(224,144,255):Blend(Color.FromArgb(83,88,146),Color.FromArgb(175,144,255),hover);
-            if((SessionGlass||SettingsNavStyle)&&Enabled&&selected){
+            if(SessionGlass)line=SessionDanger?Blend(Color.FromArgb(139,70,94),Color.FromArgb(211,117,147),hover):
+                selected||ShowsUpdateProgress?Theme.SessionSelectedEdge:Blend(Theme.SessionButtonEdge,Theme.SessionSelectedEdge,hover*.55f);
+            if(SettingsNavStyle&&Enabled&&selected){
                 using var halo=new Pen(Color.FromArgb(100,180,69,255),3f);
                 g.DrawPath(halo,shape);
             }
@@ -631,9 +635,15 @@ internal sealed class ActionButton : Button
         }else if(glyph==ButtonGlyph.Folder){
             graphics.DrawLines(stroke,[new(x+1,y+4),new(x+1,y+2),new(x+7,y+2),new(x+9,y+5),new(x+15,y+5)]);
             graphics.DrawPolygon(stroke,[new(x+1,y+5),new(x+15,y+5),new(x+13,y+14),new(x+1,y+14)]);
-        }else if(glyph==ButtonGlyph.Audio){
-            graphics.DrawPolygon(stroke,[new(x+1,y+5),new(x+5,y+5),new(x+9,y+2),new(x+9,y+14),new(x+5,y+11),new(x+1,y+11)]);
-            graphics.DrawArc(stroke,x+8,y+4,7,8,-70,140);
+        }else if(glyph is ButtonGlyph.Audio or ButtonGlyph.AudioMuted){
+            graphics.DrawPolygon(stroke,[new(x+1,y+5),new(x+4,y+5),new(x+8,y+2),new(x+8,y+14),new(x+4,y+11),new(x+1,y+11)]);
+            if(glyph==ButtonGlyph.Audio){
+                graphics.DrawArc(stroke,x+7,y+4,6,8,-70,140);
+                graphics.DrawArc(stroke,x+6,y+1,10,14,-65,130);
+            }else{
+                graphics.DrawLine(stroke,x+11,y+5,x+15,y+11);
+                graphics.DrawLine(stroke,x+15,y+5,x+11,y+11);
+            }
         }else if(glyph==ButtonGlyph.Display){
             graphics.DrawRectangle(stroke,x+1,y+1,14,10);
             graphics.DrawLine(stroke,x+8,y+11,x+8,y+15);
@@ -668,11 +678,20 @@ internal sealed class ActionButton : Button
         }else if(glyph==ButtonGlyph.Disconnect){
             bool withText=Width>=LogicalToDeviceUnits(100);
             if(withText)x=LogicalToDeviceUnits(9);
-            graphics.DrawLine(stroke,x+3,y+3,x+13,y+13);
-            graphics.DrawLine(stroke,x+13,y+3,x+3,y+13);
+            // Door and outward arrow distinguish session disconnect from window close.
+            graphics.DrawLines(stroke,[new(x+9,y+1),new(x+2,y+1),new(x+2,y+15),new(x+9,y+15)]);
+            graphics.DrawLine(stroke,x+6,y+8,x+15,y+8);
+            graphics.DrawLines(stroke,[new(x+11,y+4),new(x+15,y+8),new(x+11,y+12)]);
             if(withText)TextRenderer.DrawText(graphics,Text,Font,
                 new Rectangle(x+LogicalToDeviceUnits(18),0,Math.Max(1,Width-x-LogicalToDeviceUnits(22)),Height),ink,
                 TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        }else if(glyph==ButtonGlyph.Download){
+            graphics.DrawLine(stroke,x+8,y+1,x+8,y+11);
+            graphics.DrawLines(stroke,[new(x+4,y+7),new(x+8,y+11),new(x+12,y+7)]);
+            graphics.DrawLines(stroke,[new(x+1,y+10),new(x+1,y+15),new(x+15,y+15),new(x+15,y+10)]);
+        }else if(glyph==ButtonGlyph.Restart){
+            graphics.DrawArc(stroke,x+2,y+2,12,12,220,305);
+            graphics.DrawLines(stroke,[new(x+2,y+1),new(x+2,y+7),new(x+8,y+7)]);
         }else if(glyph==ButtonGlyph.Update){
             graphics.DrawArc(stroke,x+2,y+2,12,12,200,140);
             graphics.DrawLines(stroke,[new(x+14,y+2),new(x+14,y+6),new(x+10,y+6)]);
