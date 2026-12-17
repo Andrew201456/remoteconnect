@@ -2129,40 +2129,43 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var notice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
     Application.DoEvents();
-    Check(notice.Text.StartsWith("FlameDesk •")&&notice.Visible&&notice.WindowState==FormWindowState.Normal&&notice.TopMost&&
-        !notice.MinimizeBox&&!notice.ShowInTaskbar&&notice.FormBorderStyle==FormBorderStyle.FixedToolWindow,
-        "incoming notice uses a topmost tool window without native minimization");
     var noticeHandle=notice.Handle;
-    var noticeSize=notice.ClientSize;
-    var fold=Children(notice).OfType<Button>().Single(b=>b.Name=="IncomingCompact");
     var stopAccess=Children(notice).OfType<Button>().Single(b=>b.Name=="IncomingStop");
     bool NoticeConnected()=>!incoming.Token.IsCancellationRequested&&
         ReferenceEquals(formType.GetField("session",ports)!.GetValue(noticeOwner),incoming)&&
-        !notice.IsDisposed&&notice.Visible&&notice.WindowState==FormWindowState.Normal&&
-        notice.Handle==noticeHandle&&notice.TopMost&&stopAccess.Visible&&stopAccess.Enabled&&fold.Visible&&
-        !fold.Bounds.IntersectsWith(stopAccess.Bounds)&&stopAccess.Width>0&&
-        notice.ClientRectangle.Contains(notice.RectangleToClient(stopAccess.RectangleToScreen(stopAccess.ClientRectangle)));
-    bool stableNotice=true;
-    for(int cycle=0;cycle<20;cycle++){
-        fold.PerformClick();
-        Application.DoEvents();
-        stableNotice&=NoticeConnected()&&notice.ClientSize.Height<noticeSize.Height/2;
-        fold.PerformClick();
-        Application.DoEvents();
-        stableNotice&=NoticeConnected()&&notice.ClientSize==noticeSize;
-    }
-    Check(stableNotice,"20 compact/expand cycles preserve the live notice handle, session and stop button");
-    fold.PerformClick();
+        !notice.IsDisposed&&notice.Visible&&notice.ShowInTaskbar&&!notice.TopMost&&notice.Handle==noticeHandle;
+    bool FlashRequested()=>notice.GetType().GetProperty("AttentionRequested",ports)!.GetValue(notice) is true;
+    Check(NoticeConnected()&&notice.Text.StartsWith("FlameDesk • Ενεργή σύνδεση")&&
+        notice.MinimizeBox&&notice.WindowState==FormWindowState.Minimized&&notice.Owner==null&&
+        !Children(notice).Any(c=>c.Name=="IncomingCompact")&&FlashRequested()&&
+        notice.GetType().GetField("separateIdentity",ports)!.GetValue(notice) is true,
+        "incoming session starts minimized with a distinct flashing taskbar entry and no overlay");
     var audio=(Task)formType.GetMethod("SetAudioNoticeAsync",ports)!.Invoke(noticeOwner,[incoming,true])!;
     long deadline=Environment.TickCount64+2500;
     while(!audio.IsCompleted&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(10);}
     Check(audio.IsCompletedSuccessfully&&NoticeConnected()&&notice.Text.Contains("Ήχος")&&
-        notice.ClientSize.Height<noticeSize.Height/2,"an audio change keeps the incoming notice compact");
-    formType.GetMethod("RestoreAccessNotice",ports)!.Invoke(noticeOwner,null);
-    Check(NoticeConnected()&&notice.ClientSize==noticeSize,"the tray restores the full notice without reconnecting");
+        notice.WindowState==FormWindowState.Minimized,"audio notifications leave the taskbar window minimized");
+    void RestoreNotice(){
+        formType.GetMethod("RestoreAccessNotice",ports)!.Invoke(noticeOwner,null);
+        Application.DoEvents();
+    }
+    RestoreNotice();
+    Check(NoticeConnected()&&notice.WindowState==FormWindowState.Normal&&!FlashRequested(),
+        "opening the taskbar window stops flashing without reconnecting");
+    var noticeSize=notice.ClientSize;
+    bool stableNotice=true;
+    for(int cycle=0;cycle<20;cycle++){
+        notice.WindowState=FormWindowState.Minimized;
+        Application.DoEvents();
+        stableNotice&=NoticeConnected()&&notice.WindowState==FormWindowState.Minimized;
+        RestoreNotice();
+        stableNotice&=NoticeConnected()&&notice.WindowState==FormWindowState.Normal&&notice.ClientSize==noticeSize
+            &&stopAccess.Visible&&stopAccess.Enabled&&notice.ClientRectangle.Contains(stopAccess.Bounds);
+    }
+    Check(stableNotice,"20 taskbar minimize and restore cycles preserve the window, session and stop button");
     var filePermission=Children(notice).OfType<Button>().Single(b=>b.Name=="IncomingClipboardFiles");
     Check(filePermission.Enabled&&filePermission.Visible&&notice.ClientRectangle.Contains(filePermission.Bounds),
-        "the expanded incoming window exposes local file permission");
+        "the restored incoming window exposes local file permission");
     Check(Children(notice).OfType<Button>().Any(b=>b.Name=="IncomingStop"&&b.Visible&&b.Enabled&&notice.ClientRectangle.Contains(b.Bounds)),"active session stop is visible");
     var hint=Children(notice).OfType<Label>().Single(b=>b.Name=="IncomingReview");
     var sendReview=formType.GetMethod("ShowLocalReviewAsync",ports)!;
@@ -2179,31 +2182,29 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     Check(!ShowReview(true),"a different peer key cannot trigger local review");
     pins["123456789"]="key-A";
     Check(!ShowReview(false),"expired desktops cannot post local reminders");
-    fold.PerformClick();
+    notice.WindowState=FormWindowState.Minimized;
     Application.DoEvents();
-    Check(ShowReview(true)&&NoticeConnected()&&hint.Text==LocalReviewNotice.Body&&hint.Visible&&notice.TopMost&&
-        Children(notice).OfType<Button>().Any(b=>b.Name=="IncomingStop"&&b.Visible&&b.Enabled&&notice.ClientRectangle.Contains(b.Bounds)),
-        "a pinned peer can show a fixed reminder while the stop button remains visible");
-    var reviewSize=notice.ClientSize;
-    fold.PerformClick();fold.PerformClick();
-    Check(NoticeConnected()&&notice.ClientSize==reviewSize&&hint.Visible,"a review reminder does not grow on repeated expansion");
-    fold.PerformClick();
+    Check(ShowReview(true)&&NoticeConnected()&&hint.Text==LocalReviewNotice.Body&&FlashRequested()&&
+        notice.WindowState==FormWindowState.Minimized,"a new local reminder requests attention without opening the taskbar window");
+    RestoreNotice();
+    Check(NoticeConnected()&&!FlashRequested()&&notice.ClientSize==noticeSize&&hint.Visible&&
+        notice.ClientRectangle.Contains(stopAccess.Bounds),"a review reminder stays visible alongside the stop button after restore");
     stopAccess.PerformClick();
     Check(notice.IsDisposed&&formType.GetField("session",ports)!.GetValue(noticeOwner)==null&&
         formType.GetField("accepted",ports)!.GetValue(noticeOwner) is false&&incoming.Token.IsCancellationRequested,
-        "the compact stop button disconnects and removes the notice");
+        "the taskbar window stop button disconnects and removes the notice");
 
     using var next=new Session("next-notice-test",true){Authenticated=true,PeerId="987654321"};
     formType.GetField("session",ports)!.SetValue(noticeOwner,next);
     formType.GetField("accepted",ports)!.SetValue(noticeOwner,true);
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var nextNotice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
-    Children(nextNotice).OfType<Button>().Single(b=>b.Name=="IncomingCompact").PerformClick();
+    Check(nextNotice.WindowState==FormWindowState.Minimized,"the next session also starts in the taskbar");
     formType.GetMethod("End",ports)!.Invoke(noticeOwner,["Offline",false]);
     var retryTimer=(System.Windows.Forms.Timer)formType.GetField("listenerRetry",ports)!.GetValue(noticeOwner)!;
     Check(!retryTimer.Enabled,"preview host teardown does not schedule a listener after UI shutdown");
     Check(nextNotice.IsDisposed&&formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)==null&&
-        next.Token.IsCancellationRequested,"an external disconnect removes the compact notice");
+        next.Token.IsCancellationRequested,"an external disconnect removes the taskbar entry");
     using var lastSession=new Session("close-notice-test",true){Authenticated=true,PeerId="987654321"};
     formType.GetField("session",ports)!.SetValue(noticeOwner,lastSession);
     formType.GetField("accepted",ports)!.SetValue(noticeOwner,true);

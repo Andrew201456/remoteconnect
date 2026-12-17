@@ -56,6 +56,32 @@ internal static class WindowChrome
 
     static void Set(nint window,int attribute,int value)=>_ = DwmSetWindowAttribute(window,attribute,ref value,sizeof(int));
 
+    // SW_SHOWMINNOACTIVE shows a taskbar entry without activating the window.
+    internal static void ShowOnTaskbar(nint window)=>_ = ShowWindow(window,7);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FlashInfo
+    {
+        public uint Size;
+        public nint Window;
+        public uint Flags,Count,Timeout;
+    }
+
+    internal static void FlashTaskbar(nint window,bool start)
+    {
+        const uint tray=0x2,timerNoForeground=0xc;
+        var info=new FlashInfo{
+            Size=(uint)Marshal.SizeOf<FlashInfo>(),Window=window,
+            Flags=start?tray|timerNoForeground:0u,Count=start?uint.MaxValue:0u,Timeout=0
+        };
+        _=FlashWindowEx(ref info);
+    }
+
+    [DllImport("user32.dll",ExactSpelling=true)]
+    static extern bool FlashWindowEx(ref FlashInfo info);
+    [DllImport("user32.dll",ExactSpelling=true)]
+    static extern bool ShowWindow(nint window,int command);
+
     internal static bool SetTaskbarIdentity(nint window,string? identity)
     {
         if(SHGetPropertyStoreForWindow(window,in PropertyStoreId,out var store)<0||store==null)return false;

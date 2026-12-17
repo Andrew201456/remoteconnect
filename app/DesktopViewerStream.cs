@@ -86,7 +86,7 @@ internal static class DesktopViewerStream
                             await s.SendAsync(new Packet("appUpdateReady",UpdateRequestId:progress.RequestId)).ConfigureAwait(false);
                     }else if(s.LocalReview&&s.Authenticated&&packet.Type is ("localReviewShown" or "localReviewUnavailable")){
                         Interlocked.Exchange(ref slot.ReviewResult,packet.Type=="localReviewShown"
-                            ?"Εμφανίστηκε ειδοποίηση στο άλλο PC. Η απόφαση UAC γίνεται εκεί."
+                            ?"Το άλλο PC έλαβε το αίτημα. Η απόφαση UAC γίνεται εκεί."
                             :"Η ειδοποίηση δεν εμφανίστηκε στο άλλο PC.");
                         slot.FrameAvailable?.Invoke();
                     }else if(packet.Type=="systemActionResult"&&s.SystemActions){

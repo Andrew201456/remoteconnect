@@ -1,5 +1,5 @@
 // The only request is a fixed local reminder. It carries no program, command,
-// or decision. A receipt means the reminder was displayed, never consent.
+// or decision. A receipt only confirms delivery to the local UI.
 internal static class LocalReviewNotice
 {
     internal const int CooldownMs=60_000;
@@ -51,7 +51,7 @@ internal sealed partial class RemoteForm
             accessNotice is not AccessNoticeForm {IsDisposed:false,Visible:true} notice||
             notice.Controls["IncomingReview"] is not Label hint||!current())return false;
         notice.ShowReview(hint);
-        AccessAudit.Record(active.PeerId,"UAC · Εμφάνιση αιτήματος για τοπικό έλεγχο");
+        AccessAudit.Record(active.PeerId,"UAC · Παραλαβή αιτήματος για τοπικό έλεγχο");
         try{appTray?.ShowBalloonTip(5000,ReviewLabel,LocalReviewNotice.Body,ToolTipIcon.Info);}
         catch(Exception ex){StreamTrace.Write("review notification unavailable: "+ex.GetType().Name);}
         return true;

@@ -569,87 +569,83 @@ internal sealed partial class RemoteForm
     }
     sealed class AccessNoticeForm : Form
     {
-        readonly Button toggle=new(){
-            Name="IncomingCompact",Text="Σύμπτυξη",Dock=DockStyle.Right,Width=108,
-            BackColor=Color.FromArgb(116,28,37),ForeColor=Color.White,FlatStyle=FlatStyle.Flat
-        };
-        readonly Panel actions=new(){Dock=DockStyle.Bottom,Height=38};
         System.Windows.Forms.Timer? reviewTimer;
-        bool compact,audio;
-        Size expandedSize;
-        Button stop=null!;
+        nint taskbarWindow;
+        bool separateIdentity;
+        internal bool AttentionRequested {get;private set;}
 
-        internal void BuildNotice(Label identity,Label hint,Button files,Button disconnect)
+        internal void StartOnTaskbar()
         {
-            stop=disconnect;
-            actions.Controls.Add(disconnect);
-            actions.Controls.Add(toggle);
-            Controls.Add(hint);
-            Controls.Add(identity);
-            Controls.Add(files);
-            Controls.Add(actions);
-            toggle.Click+=(_,_)=>SetCompact(!compact);
+            // Set the shell identity before the first show. Never resize this
+            // window while it is iconic or bounce it back from a resize event.
+            WindowChrome.ShowOnTaskbar(Handle);
+            if(!Visible){
+                WindowState=FormWindowState.Minimized;
+                Show();
+            }
+            RequestAttention();
         }
 
-        internal void SetAudio(bool on){
-            audio=on;
-            Text=Program.AppName+" • "+(compact?"Ενεργή σύνδεση":"Εισερχόμενη σύνδεση")+(audio?" · Ήχος":"");
-        }
-
-        internal void ExpandNotice()=>SetCompact(false);
-
-        // Keep one live window and the same stop button. No taskbar window,
-        // minimize/restore loop, or changes to the host session's lifetime.
-        void SetCompact(bool value)
+        protected override bool ShowWithoutActivation=>true;
+        protected override void OnHandleCreated(EventArgs e)
         {
-            if(compact==value||IsDisposed||Disposing)return;
-            compact=value;
-            if(compact&&reviewTimer?.Enabled!=true)expandedSize=ClientSize;
-            SuspendLayout();
-            try{
-                foreach(Control control in Controls)
-                    if(control!=actions)control.Visible=!compact;
-                toggle.Text=compact?"Επέκταση":"Σύμπτυξη";
-                stop.Text=compact?"ΔΙΑΚΟΠΗ":"ΔΙΑΚΟΠΗ ΠΡΟΣΒΑΣΗΣ";
-                SetAudio(audio);
-                FitNotice();
-            }finally{ResumeLayout(true);}
+            base.OnHandleCreated(e);
+            taskbarWindow=Handle;
+            separateIdentity=WindowChrome.SetTaskbarIdentity(taskbarWindow,Program.AppName+".IncomingSession");
         }
 
-        void FitNotice()
+        void RequestAttention()
         {
-            var area=Screen.FromControl(this).WorkingArea;
-            int right=Right;
-            ClientSize=compact?new Size(LogicalToDeviceUnits(246),actions.Height)
-                :new Size(expandedSize.Width,expandedSize.Height+
-                    (reviewTimer?.Enabled==true?LogicalToDeviceUnits(75):0));
-            Location=new Point(Math.Clamp(right-Width,area.Left,Math.Max(area.Left,area.Right-Width)),
-                Math.Clamp(Top,area.Top,Math.Max(area.Top,area.Bottom-Height)));
+            if(taskbarWindow==0||Disposing||IsDisposed)return;
+            if(WindowState!=FormWindowState.Minimized&&ActiveForm==this)return;
+            AttentionRequested=true;
+            WindowChrome.FlashTaskbar(taskbarWindow,true);
         }
+
+        void StopAttention()
+        {
+            if(!AttentionRequested)return;
+            AttentionRequested=false;
+            if(taskbarWindow!=0)WindowChrome.FlashTaskbar(taskbarWindow,false);
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            StopAttention();
+            base.OnActivated(e);
+        }
+
+        internal void SetAudio(bool on)=>
+            Text=Program.AppName+" • Ενεργή σύνδεση"+(on?" · Ήχος":"");
 
         internal void ShowReview(Label hint)
         {
-            ExpandNotice();
             if(reviewTimer==null){
-                expandedSize=ClientSize;
                 reviewTimer=new System.Windows.Forms.Timer{Interval=LocalReviewNotice.CooldownMs};
                 reviewTimer.Tick+=(_,_)=>{
                     reviewTimer.Stop();
                     hint.Text=DisconnectHint;
                     hint.BackColor=Color.Transparent;
-                    if(!compact)FitNotice();
                 };
             }
             reviewTimer.Stop();
             hint.Text=LocalReviewNotice.Body;
             hint.BackColor=Color.FromArgb(86,24,41);
             reviewTimer.Start();
-            FitNotice();
+            RequestAttention();
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            StopAttention();
+            if(separateIdentity&&taskbarWindow!=0)WindowChrome.SetTaskbarIdentity(taskbarWindow,null);
+            taskbarWindow=0;
+            separateIdentity=false;
+            base.OnHandleDestroyed(e);
         }
         protected override void Dispose(bool disposing){
             if(disposing)reviewTimer?.Dispose();
             base.Dispose(disposing);
         }
-        protected override bool ShowWithoutActivation => true;
     }
 }
