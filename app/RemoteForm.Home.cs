@@ -206,6 +206,7 @@ internal sealed partial class RemoteForm
         button.Size=size;
     }
 
+    Action? maskNativePassword;
     WpfHomePresentation? wpfHome;
     internal WpfHomePresentation? HomePresentation=>wpfHome;
     Control BuildHomeView(bool nativeHome=false)
@@ -426,7 +427,24 @@ internal sealed partial class RemoteForm
         connect.Controls.Add(Theme.Caption("ID υπολογιστή",9,true),0,1);
         connect.Controls.Add(Theme.Input(targetId,"ID υπολογιστή"),0,2);
         connect.Controls.Add(Theme.Caption("Κωδικός πρόσβασης",9,true),0,3);
-        connect.Controls.Add(Theme.Input(remotePassword,"Κωδικός πρόσβασης"),0,4);
+        var passwordShell=Theme.Input(remotePassword,"Κωδικός πρόσβασης");
+        passwordShell.ColumnCount=2;
+        passwordShell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
+        var revealPassword=new Button{Name="PasswordEye",Text="👁",Dock=DockStyle.Fill,Margin=Padding.Empty,
+            AccessibleName="Εμφάνιση κωδικού",Font=new Font("Segoe UI Symbol",10),FlatStyle=FlatStyle.Flat};
+        revealPassword.FlatAppearance.BorderSize=0;
+        void SetMask(bool mask){
+            remotePassword.UseSystemPasswordChar=mask;
+            revealPassword.AccessibleName=mask?"Εμφάνιση κωδικού":"Απόκρυψη κωδικού";
+            revealPassword.Text=mask?"👁":"●●";
+        }
+        maskNativePassword=()=>SetMask(true);
+        revealPassword.Click+=(_,_)=>{SetMask(!remotePassword.UseSystemPasswordChar);remotePassword.Focus();remotePassword.SelectionStart=remotePassword.TextLength;};
+        remotePassword.TextChanged+=(_,_)=>{if(remotePassword.TextLength==0&&!remotePassword.UseSystemPasswordChar)SetMask(true);};
+        remotePassword.EnabledChanged+=(_,_)=>revealPassword.Enabled=remotePassword.Enabled;
+        Deactivate+=(_,_)=>{if(!remotePassword.IsDisposed&&!remotePassword.UseSystemPasswordChar)SetMask(true);};
+        passwordShell.Controls.Add(revealPassword,1,0);
+        connect.Controls.Add(passwordShell,0,4);
         join.BackColor=Theme.Accent;
         join.VioletAccent=true;
         join.HomePrimary=true;

@@ -17,7 +17,7 @@ internal sealed class WpfHomePresentation : IDisposable
     int overlayRevision,lastOverlayStage=-1;
     static bool MotionAllowed=>W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast;
     W.IInputElement? focusBeforeUpdate;
-    Action? updateState,copyState;
+    Action? updateState,copyState,maskPassword;
     internal void RefreshUpdateIndicator()=>updateState?.Invoke();
     internal void RefreshCopyIndicator()=>copyState?.Invoke();
     internal W.FrameworkElement View=>root;
@@ -38,12 +38,50 @@ internal sealed class WpfHomePresentation : IDisposable
         foreach(var name in new[]{"LocalIcon","RemoteIcon"})((W.FrameworkElement)Find<C.ContentControl>(name).Content).Margin=new W.Thickness(0);
         BindText(own,Find<C.TextBox>("DeviceId"));BindText(peer,Find<C.TextBox>("PeerId"));
         var password=Find<C.PasswordBox>("PeerPassword");bool changing=false;
+        var plain=Find<C.TextBox>("PeerPasswordVisible");
+        var eye=Find<C.Button>("PasswordEye");
+        var error=Find<C.TextBlock>("PasswordError");
+        bool revealed=false;
+        void Mask(bool show){
+            changing=true;
+            try{
+                revealed=show;
+                plain.Text=show?secret.Text:"";
+                plain.Visibility=show?W.Visibility.Visible:W.Visibility.Collapsed;
+                password.Visibility=show?W.Visibility.Collapsed:W.Visibility.Visible;
+                Find<System.Windows.Shapes.Path>("EyeSlash").Visibility=plain.Visibility;
+                string description=show?"Απόκρυψη κωδικού":"Εμφάνιση κωδικού";
+                eye.ToolTip=description;
+                W.Automation.AutomationProperties.SetName(eye,description);
+            }finally{changing=false;}
+        }
+        void ClearError()=>error.Visibility=W.Visibility.Collapsed;
+        void FocusField(){if(revealed){plain.Focus();plain.CaretIndex=plain.Text.Length;}else password.Focus();}
+        eye.Click+=(_,_)=>{Mask(!revealed);FocusField();};
+        maskPassword=()=>{if(revealed)Mask(false);};
+        Mask(false);
         password.PasswordChanged+=(_,_)=>{if(!changing)secret.Text=password.Password;};
-        Observe(secret,()=>{changing=true;try{if(password.Password!=secret.Text)password.Password=secret.Text;password.IsEnabled=secret.Enabled;}finally{changing=false;}});
-        EventHandler focusPassword=(_,_)=>password.Focus();secret.GotFocus+=focusPassword;release.Add(()=>secret.GotFocus-=focusPassword);
+        plain.TextChanged+=(_,_)=>{if(!changing&&revealed)secret.Text=plain.Text;};
+        Observe(secret,()=>{
+            if(revealed&&(!secret.Enabled||secret.TextLength==0))Mask(false);
+            changing=true;
+            try{
+                if(password.Password!=secret.Text)password.Password=secret.Text;
+                if(revealed&&plain.Text!=secret.Text)plain.Text=secret.Text;
+                password.IsEnabled=eye.IsEnabled=plain.IsEnabled=secret.Enabled;
+            }finally{changing=false;}
+        });
+        EventHandler edited=(_,_)=>ClearError();
+        secret.TextChanged+=edited;peer.TextChanged+=edited;
+        release.Add(()=>{secret.TextChanged-=edited;peer.TextChanged-=edited;});
+        EventHandler focusPassword=(_,_)=>FocusField();secret.GotFocus+=focusPassword;release.Add(()=>secret.GotFocus-=focusPassword);
+        root.IsVisibleChanged+=(_,_)=>{if(!root.IsVisible&&revealed)Mask(false);};
         var id=Find<C.TextBox>("PeerId");
-        id.PreviewKeyDown+=(_,e)=>{if(e.Key==W.Input.Key.Enter){e.Handled=true;password.Focus();}};
-        password.PreviewKeyDown+=(_,e)=>{if(e.Key==W.Input.Key.Enter){e.Handled=true;connect.PerformClick();}};
+        id.PreviewKeyDown+=(_,e)=>{if(e.Key==W.Input.Key.Enter){e.Handled=true;FocusField();}};
+        void Submit(object sender,W.Input.KeyEventArgs e){
+            if(e.Key==W.Input.Key.Enter){e.Handled=true;connect.PerformClick();}
+        }
+        password.PreviewKeyDown+=Submit;plain.PreviewKeyDown+=Submit;
         BindButton(copy,"Copy","copy","");BindButton(connect,"Connect","arrow-right");
         Find<C.Button>("Connect").SetResourceReference(C.Control.BackgroundProperty,"HomeAccent");
         copyState=()=>Find<C.Button>("Copy").Content=WpfDesign.Label("",copy is ActionButton {Glyph:ButtonGlyph.Check}?"check":"copy");
@@ -89,10 +127,20 @@ internal sealed class WpfHomePresentation : IDisposable
         root.SizeChanged+=(_,_)=>ArrangeCards();ArrangeCards();
 
     }
+    internal void ShowPasswordError(string message){
+        var error=Find<C.TextBlock>("PasswordError");
+        error.Text=message;
+        error.Visibility=W.Visibility.Visible;
+        maskPassword?.Invoke();
+        var field=Find<C.PasswordBox>("PeerPassword");
+        field.Focus();field.SelectAll();error.BringIntoView();
+    }
     internal void InstallWindowActions(F.Form? window){
         var controls=Find<C.StackPanel>("WindowActions");
         // Test harnesses and embedded previews do not own a native main frame.
         if(window is not RemoteForm){controls.Visibility=W.Visibility.Collapsed;return;}
+        EventHandler hidePassword=(_,_)=>maskPassword?.Invoke();
+        window.Deactivate+=hidePassword;release.Add(()=>window.Deactivate-=hidePassword);
         controls.Visibility=W.Visibility.Visible;
         var minimize=Find<C.Button>("WindowMinimize");var maximize=Find<C.Button>("WindowMaximize");var close=Find<C.Button>("WindowClose");
         minimize.Content=WpfDesign.Label("","minimize");close.Content=WpfDesign.Label("","close");
@@ -391,7 +439,14 @@ internal sealed class WpfHomePresentation : IDisposable
      <Label Target="{Binding ElementName=PeerId}" Content="ID υπολογιστή" Foreground="#C7BAD7" FontSize="12" Padding="0,0,0,7"/>
      <TextBox Name="PeerId" AutomationProperties.Name="ID υπολογιστή"/>
      <Label Target="{Binding ElementName=PeerPassword}" Content="Κωδικός πρόσβασης" Foreground="#C7BAD7" FontSize="12" Padding="0,15,0,7"/>
-     <PasswordBox Name="PeerPassword" MaxLength="256" AutomationProperties.Name="Κωδικός πρόσβασης"/>
+     <Grid>
+      <PasswordBox Name="PeerPassword" MaxLength="256" Padding="14,10,52,10" AutomationProperties.Name="Κωδικός πρόσβασης"/>
+      <TextBox Name="PeerPasswordVisible" Visibility="Collapsed" MaxLength="256" Padding="14,10,52,10" IsUndoEnabled="False" AutomationProperties.Name="Ορατός κωδικός"/>
+      <Button Name="PasswordEye" Width="38" Height="36" MinHeight="0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" HorizontalContentAlignment="Center" Margin="0,0,6,0" Background="Transparent" BorderThickness="0">
+       <Grid Width="22" Height="22"><Path Stroke="#D5C6E9" StrokeThickness="1.6" Data="M1,11 Q11,-3 21,11 Q11,25 1,11 Z"/><Ellipse Stroke="#D5C6E9" StrokeThickness="1.6" Width="6" Height="6"/><Path Name="EyeSlash" Stroke="#D5C6E9" StrokeThickness="2" Data="M3,3 L19,19"/></Grid>
+      </Button>
+     </Grid>
+     <TextBlock Name="PasswordError" Foreground="#FFA1AB" Visibility="Collapsed" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,7,0,0" AutomationProperties.LiveSetting="Assertive"/>
      <Button Name="Connect" Height="50" FontSize="16" Foreground="#F2EDF8" HorizontalContentAlignment="Center" BorderBrush="#88749B" FontWeight="SemiBold" Margin="0,20,0,0"/>
     </StackPanel></Border>
    </Grid>

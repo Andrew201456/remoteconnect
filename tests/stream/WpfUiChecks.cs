@@ -35,7 +35,23 @@ internal static class WpfUiChecks
             peer.Text="111 222 333";Check(view.Find<C.TextBox>("PeerId").Text==peer.Text,"state reaches the visible input");
             view.Find<C.PasswordBox>("PeerPassword").Password="secure-test-password";
             Check(password.Text=="secure-test-password","masked password reaches existing authentication handler");
-            password.Clear();Check(view.Find<C.PasswordBox>("PeerPassword").Password.Length==0,"clearing native state clears visible password");
+            var eye=view.Find<C.Button>("PasswordEye");
+            var shown=view.Find<C.TextBox>("PeerPasswordVisible");
+            void ToggleEye()=>eye.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+            ToggleEye();
+            Check(shown.Visibility==W.Visibility.Visible&&shown.Text==password.Text,"eye reveals the current connection password");
+            shown.Text="new-test-password";
+            Check(password.Text==shown.Text,"edits while revealed reach the existing password handler");
+            view.ShowPasswordError("Λάθος κωδικός πρόσβασης.");
+            status.Text="Online";
+            var warning=view.Find<C.TextBlock>("PasswordError");
+            Check(warning.Visibility==W.Visibility.Visible&&shown.Text.Length==0&&shown.Visibility==W.Visibility.Collapsed,
+                "wrong password remasks and remains visible across listener status changes");
+            view.Find<C.PasswordBox>("PeerPassword").Password="changed-test-password";
+            Check(warning.Visibility==W.Visibility.Collapsed,"editing the password dismisses the inline error");
+            ToggleEye();
+            password.Clear();Check(shown.Text.Length==0&&shown.Visibility==W.Visibility.Collapsed,"clearing the password also clears the eye view");
+            Check(view.Find<C.PasswordBox>("PeerPassword").Password.Length==0,"clearing native state clears visible password");
             view.Find<C.Button>("Connect").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
             Check(clicks==1,"one click executes one existing command");
             join.Enabled=false;Check(!view.Find<C.Button>("Connect").IsEnabled,"busy state disables connection");join.Enabled=true;

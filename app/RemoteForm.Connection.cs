@@ -34,9 +34,12 @@ internal sealed partial class RemoteForm
     }
     void ShowWrongPassword()
     {
-        const string message="Έχεις εισαγάγει λάθος κωδικό πρόσβασης. Δοκίμασε ξανά.";
+        const string message="Λάθος κωδικός πρόσβασης. Δοκίμασε ξανά.";
         status.Text=message;
+        if(wpfHome!=null){wpfHome.ShowPasswordError(message);return;}
+        maskNativePassword?.Invoke();
         remotePassword.Focus();remotePassword.SelectAll();
+        MessageBox.Show(this,message,"FlameDesk",MessageBoxButtons.OK,MessageBoxIcon.Warning);
     }
     async Task ListenAsync()
     {
