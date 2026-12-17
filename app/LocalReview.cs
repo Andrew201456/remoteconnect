@@ -24,11 +24,11 @@ internal sealed partial class RemoteForm
         if(!notice.Visible)notice.Show();
         notice.Activate();
         var decision=MessageBox.Show(notice,LocalReviewNotice.Body,ReviewLabel,
-            MessageBoxButtons.YesNo,MessageBoxIcon.Shield,MessageBoxDefaultButton.Button2);
-        // A no answer is not an approval or a delivery success.
+            MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+        // This response acknowledges display only, not a UAC decision.
         AccessAudit.Record(active.PeerId,decision==DialogResult.Yes?
             "UAC · Ο τοπικός χρήστης επέλεξε να ελέγξει την προτροπή":
             "UAC · Ο τοπικός χρήστης αρνήθηκε τον έλεγχο");
-        return decision==DialogResult.Yes;
+        return session==active&&accepted&&!active.Token.IsCancellationRequested;
     },active.Token);
 }
