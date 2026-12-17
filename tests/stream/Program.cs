@@ -2130,6 +2130,16 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     var notice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
     Application.DoEvents();
     var noticeHandle=notice.Handle;
+    Form[] Arrivals()=>Application.OpenForms.Cast<Form>().Where(f=>f.Name=="IncomingArrival").ToArray();
+    var firstTip=Arrivals().Single();
+    formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
+    Application.DoEvents();
+    Check(Arrivals().Single()==firstTip&&!firstTip.ShowInTaskbar&&notice.Handle==noticeHandle,
+        "duplicate arrival does not stack hints or recreate the taskbar entry");
+    long tipDeadline=Environment.TickCount64+5500;
+    while(!firstTip.IsDisposed&&Environment.TickCount64<tipDeadline){Application.DoEvents();Thread.Sleep(10);}
+    Check(firstTip.IsDisposed&&Arrivals().Length==0&&!incoming.Token.IsCancellationRequested,
+        "arrival hint expires automatically without ending the connection");
     var stopAccess=Children(notice).OfType<Button>().Single(b=>b.Name=="IncomingStop");
     bool NoticeConnected()=>!incoming.Token.IsCancellationRequested&&
         ReferenceEquals(formType.GetField("session",ports)!.GetValue(noticeOwner),incoming)&&
@@ -2199,17 +2209,19 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     formType.GetField("accepted",ports)!.SetValue(noticeOwner,true);
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var nextNotice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
-    Check(nextNotice.WindowState==FormWindowState.Minimized,"the next session also starts in the taskbar");
+    Application.DoEvents();
+    Check(Arrivals().Length==1&&nextNotice.WindowState==FormWindowState.Minimized,"another PC gets a fresh arrival hint and taskbar entry");
     formType.GetMethod("End",ports)!.Invoke(noticeOwner,["Offline",false]);
     var retryTimer=(System.Windows.Forms.Timer)formType.GetField("listenerRetry",ports)!.GetValue(noticeOwner)!;
     Check(!retryTimer.Enabled,"preview host teardown does not schedule a listener after UI shutdown");
-    Check(nextNotice.IsDisposed&&formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)==null&&
+    Check(Arrivals().Length==0&&nextNotice.IsDisposed&&formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)==null&&
         next.Token.IsCancellationRequested,"an external disconnect removes the taskbar entry");
     using var lastSession=new Session("close-notice-test",true){Authenticated=true,PeerId="987654321"};
     formType.GetField("session",ports)!.SetValue(noticeOwner,lastSession);
     formType.GetField("accepted",ports)!.SetValue(noticeOwner,true);
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var closeNotice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
+    Check(Arrivals().Length==0,"rapid reconnect from the same PC does not repeat the arrival hint");
     closeNotice.Close();
     Check(closeNotice.IsDisposed&&lastSession.Token.IsCancellationRequested&&
         formType.GetField("session",ports)!.GetValue(noticeOwner)==null,

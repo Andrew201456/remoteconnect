@@ -624,10 +624,15 @@ internal sealed partial class RemoteForm
         status.Text=Configured?(paused?"Πρόσβαση σε παύση":OnlineStatus()):"Εισερχόμενη πρόσβαση κλειστή";
         _=ListenAsync();
     }
+    Session? noticeSession;
+    string? lastArrivalPeer;
+    long nextArrival;
     void ShowAccessNotice()
     {
         if(!accepted||session is not {Host:true} active)return;
+        if(noticeSession==active&&accessNotice is {IsDisposed:false})return;
         HideAccessNotice();
+        noticeSession=active;
         var notice = new AccessNoticeForm {
             Text = $"{Program.AppName} • Ενεργή σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
             ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = false, StartPosition = FormStartPosition.CenterScreen,
@@ -662,8 +667,16 @@ internal sealed partial class RemoteForm
         accessNotice = notice;
         RefreshClipboardFilePermission(active,notify:false);
         notice.StartOnTaskbar();
-        try{appTray?.ShowBalloonTip(5000,Program.AppName,"Νέα σύνδεση από "+DeviceDirectory.Format(active.PeerId!),ToolTipIcon.Info);}
-        catch(Exception ex){StreamTrace.Write("notification unavailable: "+ex.GetType().Name);}
+        // Keep taskbar attention and auditing for every connection, even if a
+        // short reconnect would otherwise queue another Windows notification.
+        long now=Environment.TickCount64;
+        if(active.PeerId!=lastArrivalPeer||now>=nextArrival){
+            try{
+                notice.ShowArrival(DeviceDirectory.Format(active.PeerId!),RestoreAccessNotice);
+                lastArrivalPeer=active.PeerId;
+                nextArrival=now+8000;
+            }catch(Exception ex){StreamTrace.Write("notification unavailable: "+ex.GetType().Name);}
+        }
         RefreshTray();
     }
     Task SetAudioNoticeAsync(Session active,bool on)=>InvokeAsync(()=>{
@@ -677,6 +690,7 @@ internal sealed partial class RemoteForm
 
     void HideAccessNotice()
     {
+        noticeSession=null;
         var notice=accessNotice;accessNotice=null;accessNoticeText=null;accessNoticeFiles=null;
         accessNoticeAudio=false;
         if(notice!=null&&!notice.IsDisposed){notice.Close();notice.Dispose();}

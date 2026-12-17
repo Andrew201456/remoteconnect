@@ -574,6 +574,53 @@ internal sealed partial class RemoteForm
         bool separateIdentity;
         internal bool AttentionRequested {get;private set;}
 
+        ArrivalTip? arrival;
+        internal void ShowArrival(string peer,Action open)
+        {
+            if(arrival!=null)return;
+            arrival=new ArrivalTip(peer,open);
+            arrival.Show();
+        }
+
+        // A non-activating, time-limited hint, independent of the shell's
+        // notification queue. The session controls stay on the taskbar.
+        sealed class ArrivalTip : Form
+        {
+            readonly System.Windows.Forms.Timer expiry=new(){Interval=4000};
+            protected override bool ShowWithoutActivation=>true;
+            internal ArrivalTip(string peer,Action open)
+            {
+                Name="IncomingArrival";
+                FormBorderStyle=FormBorderStyle.None;
+                ShowInTaskbar=false;
+                StartPosition=FormStartPosition.Manual;
+                TopMost=true;
+                AutoScaleMode=AutoScaleMode.None;
+                BackColor=Color.FromArgb(37,36,49);
+                ClientSize=LogicalToDeviceUnits(new Size(318,78));
+                var area=Screen.PrimaryScreen?.WorkingArea??SystemInformation.WorkingArea;
+                Location=new Point(area.Right-Width-12,area.Bottom-Height-12);
+                var title=new Label{Text=Program.AppName+"  •  Ενεργή σύνδεση",
+                    ForeColor=Color.FromArgb(201,184,255),Font=new Font("Segoe UI",10,FontStyle.Bold),
+                    TextAlign=ContentAlignment.BottomLeft,Dock=DockStyle.Top,Height=Height/2};
+                var body=new Label{Text="Νέα σύνδεση από "+peer,ForeColor=Color.White,
+                    Font=new Font("Segoe UI",10),TextAlign=ContentAlignment.MiddleLeft,Dock=DockStyle.Fill};
+                Padding=new Padding(LogicalToDeviceUnits(16),0,0,LogicalToDeviceUnits(6));
+                Controls.Add(body);Controls.Add(title);
+                Cursor=Cursors.Hand;
+                foreach(Control item in new Control[]{this,title,body})item.Click+=(_,_)=>open();
+                expiry.Tick+=(_,_)=>Close();
+            }
+            protected override void OnShown(EventArgs e){
+                base.OnShown(e);
+                if(!IsDisposed)expiry.Start();
+            }
+            protected override void Dispose(bool disposing){
+                if(disposing)expiry.Dispose();
+                base.Dispose(disposing);
+            }
+        }
+
         internal void StartOnTaskbar()
         {
             // Set the shell identity before the first show. Never resize this
@@ -611,6 +658,7 @@ internal sealed partial class RemoteForm
 
         protected override void OnActivated(EventArgs e)
         {
+            arrival?.Dispose();
             StopAttention();
             base.OnActivated(e);
         }
@@ -644,7 +692,7 @@ internal sealed partial class RemoteForm
             base.OnHandleDestroyed(e);
         }
         protected override void Dispose(bool disposing){
-            if(disposing)reviewTimer?.Dispose();
+            if(disposing){arrival?.Dispose();reviewTimer?.Dispose();}
             base.Dispose(disposing);
         }
     }
