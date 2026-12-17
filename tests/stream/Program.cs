@@ -111,7 +111,7 @@ Check(System.Text.Json.JsonSerializer.Deserialize<DesktopControlState>("{\"Epoch
     "Windows lock status roundtrips and older hosts can omit the hint");
 var statusPacket=new Packet("desktopState",DesktopStatus:true,DesktopState:restoredDesktop,DesktopEpoch:3);
 Check(System.Text.Json.JsonSerializer.Deserialize<Packet>(System.Text.Json.JsonSerializer.Serialize(statusPacket))==statusPacket&&
-    System.Text.Json.JsonSerializer.Deserialize<Packet>("{\"Type\":\"auth\"}") is {DesktopStatus:false,DesktopEpoch:0,PauseNoticeUpdates:false},
+    System.Text.Json.JsonSerializer.Deserialize<Packet>("{\"Type\":\"auth\"}") is {DesktopStatus:false,DesktopEpoch:0,PauseNoticeUpdates:false,LocalReview:false},
     "desktop state packet roundtrips and legacy peers can omit it");
 using(var desktopFrames=new LatestDesktopFrame()){
     desktopFrames.SetDesktop(firstDesktop!);
@@ -145,7 +145,7 @@ Task.Run(async ()=>{
     using var client=new System.Net.Sockets.TcpClient();
     await client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint,deadline.Token);
     using var receiver=await pending;
-    using var host=new Session("protected-desktop-test",true){Authenticated=true,DesktopStatus=true,RemoteUpdates=true,PauseNoticeUpdates=true};
+    using var host=new Session("protected-desktop-test",true){Authenticated=true,DesktopStatus=true,RemoteUpdates=true,PauseNoticeUpdates=true,LocalReview=true};
     using var viewer=new Session("protected-desktop-test",false){Authenticated=true,DesktopStatus=true};
     const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
     typeof(Session).GetField("directClient",ports)!.SetValue(host,client);
@@ -166,7 +166,8 @@ Task.Run(async ()=>{
         (packet,current)=>{
             if(packet.Type=="appUpdateRequest"&&packet.UpdateRequestId==1)updateAllowed.TrySetResult(current());
             return Task.CompletedTask;
-        },lockHint:()=>Volatile.Read(ref lockReported)!=0);
+        },lockHint:()=>Volatile.Read(ref lockReported)!=0,
+        localReview:_=>throw new Exception("Displayed reminder on a paused desktop."));
     var received=await viewer.ReceiveAsync(deadline.Token);
     Check(viewer.Open(received!.Value.Data) is {Type:"desktopState",DesktopState:{Available:false,Epoch:1}}&&
         !run.IsCompleted,"host announces protected desktop and keeps the direct session open");
@@ -174,6 +175,10 @@ Task.Run(async ()=>{
     var corrected=await viewer.ReceiveAsync(deadline.Token);
     Check(viewer.Open(corrected!.Value.Data) is {Type:"desktopState",DesktopState:{Available:false,Epoch:1,Reason:DesktopPauseReason.Locked}},
         "a late lock hint refreshes the paused viewer without advancing the epoch");
+    await viewer.SendAsync(new Packet("localReviewRequest",DesktopEpoch:1));
+    var blockedReminder=await viewer.ReceiveAsync(deadline.Token);
+    Check(viewer.Open(blockedReminder!.Value.Data).Type=="localReviewUnavailable",
+        "a protected desktop rejects a review reminder without exposing the desktop");
     await viewer.SendAsync(new Packet("appUpdateRequest",DesktopEpoch:1,UpdateRequestId:1));
     Check(!await updateAllowed.Task.WaitAsync(deadline.Token),"protected desktop blocks remote application update");
     Volatile.Write(ref failProbe,1);
@@ -1652,6 +1657,9 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
     var settingsButton=controls.OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
     Check(!controls.Any(c=>c.Name=="SessionUac"),"viewer toolbar has no external RDP launcher");
+    var reviewShortcut=controls.OfType<ActionButton>().Single(b=>b.Name=="SessionLocalReview");
+    Check(reviewShortcut.Glyph==ButtonGlyph.ReviewShield&&reviewShortcut.AccessibleName!.Contains("UAC")&&reviewShortcut.TabStop,
+        "an accessible shield on the viewer toolbar requests local review");
     var systemButton=controls.OfType<Button>().Single(b=>b.Name=="SessionSystemActions");
     var remoteUpdate=controls.OfType<ActionButton>().Single(b=>b.Name=="RemoteAppUpdate");
     var disconnectButton=controls.OfType<Button>().Single(b=>b.Name=="SessionDisconnect");
@@ -1805,7 +1813,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             viewport.Height>form.ClientSize.Height*0.85,
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         var details=(TableLayoutPanel)sessionPeer.Parent!;
-        var toolbarControls=new Control[]{details,toolbarMonitors,systemButton,remoteUpdate,settingsButton,fullscreenButton,disconnectButton};
+        var toolbarControls=new Control[]{details,toolbarMonitors,reviewShortcut,systemButton,remoteUpdate,settingsButton,fullscreenButton,disconnectButton};
         var visibleMonitors=toolbarMonitors.Controls.OfType<ActionButton>().Where(b=>b.Visible).ToArray();
         Check(visibleMonitors.Select(b=>b.Text).SequenceEqual(["1","2"])&&
             visibleMonitors.All(b=>b.TabStop&&b.Glyph==ButtonGlyph.Monitor&&toolbarMonitors.ClientRectangle.Contains(b.Bounds))&&
@@ -1947,17 +1955,18 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             "leaving fullscreen restores the normal toolbar layout");
         var updateButton=Children(form).OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
-        Check(!updateButton.Enabled,"the toolbar does not send an update request to an older peer");
+        var review=Children(form).OfType<Button>().Single(b=>b.Name=="SessionLocalReview");
+        Check(!review.Enabled&&!updateButton.Enabled,"older peers cannot receive review or update requests");
         var slot=new LatestDesktopFrame();
         formType.GetField("latestDesktop",ports)!.SetValue(form,slot);
         viewer.PeerKey="test-pinned-key";
-        viewer.RemoteUpdates=viewer.DesktopStatus=true;
+        viewer.LocalReview=viewer.RemoteUpdates=viewer.DesktopStatus=true;
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
         var waitSurface=Children(form).OfType<DesktopWaitView>().Single();
         var present=formType.GetMethod("PresentLatestDesktop",ports)!;
         slot.SetDesktop(new DesktopControlState(1,false,DesktopPauseReason.Locked));
         present.Invoke(form,null);
-        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Locked&&!updateButton.Enabled,
+        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Locked&&!review.Enabled&&!updateButton.Enabled,
             "a viewer joining an already locked host stays connected with protected actions disabled");
         slot.SetDesktop(new DesktopControlState(1,false,DesktopPauseReason.SystemPrompt));
         present.Invoke(form,null);
@@ -1965,7 +1974,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             "a pause hint change refreshes the view and leaves actions disabled");
         slot.SetDesktop(new DesktopControlState(2,true));
         present.Invoke(form,null);
-        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Restoring&&!updateButton.Enabled,
+        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Restoring&&!review.Enabled&&!updateButton.Enabled,
             "unlock waits for a new frame before allowing remote actions");
         slot.Publish(new Bitmap(16,16),42,5);
         present.Invoke(form,null);
@@ -1992,6 +2001,13 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
                 pointerPacket.X==5000&&pointerPacket.Y==5000&&pointerPacket.Button==(mouseButton==MouseButtons.Left?1:0),
                 "restored viewer sends ordered "+expectedType+" on the active monitor and desktop");
         }
+        Check(review.Enabled,"a fresh frame enables local review for supported peers");
+        review.PerformClick();
+        Packet reminder;
+        do{reminder=ReadMonitor();}while(reminder.Type=="release");
+        Check(reminder is {Type:"localReviewRequest",DesktopEpoch:2}&&!review.Enabled,
+            "a single local review reminder is sent against the presented desktop");
+        review.PerformClick();
         updateButton.PerformClick();
         Packet request;
         do{request=ReadMonitor();}while(request.Type=="release");
@@ -2098,6 +2114,24 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     Check(filePermission.Enabled&&filePermission.Visible&&notice.ClientRectangle.Contains(filePermission.Bounds),
         "the incoming taskbar window exposes local file permission");
     Check(Children(notice).OfType<Button>().Any(b=>b.Name=="IncomingStop"&&b.Visible&&b.Enabled&&notice.ClientRectangle.Contains(b.Bounds)),"active session stop is visible");
+    var hint=Children(notice).OfType<Label>().Single(b=>b.Name=="IncomingReview");
+    var sendReview=formType.GetMethod("ShowLocalReviewAsync",ports)!;
+    bool ShowReview(bool fresh){
+        var sent=(Task<bool>)sendReview.Invoke(noticeOwner,[incoming,(Func<bool>)(()=>fresh)])!;
+        long end=Environment.TickCount64+2500;
+        while(!sent.IsCompleted&&Environment.TickCount64<end){Application.DoEvents();Thread.Sleep(5);}
+        return sent.IsCompletedSuccessfully&&sent.Result;
+    }
+    incoming.LocalReview=true;
+    incoming.PeerKey="key-A";
+    var pins=new Dictionary<string,string>{{"123456789","key-B"}};
+    formType.GetField("allowedPeers",ports)!.SetValue(noticeOwner,pins);
+    Check(!ShowReview(true),"a different peer key cannot trigger local review");
+    pins["123456789"]="key-A";
+    Check(!ShowReview(false),"expired desktops cannot post local reminders");
+    Check(ShowReview(true)&&hint.Text==LocalReviewNotice.Body&&hint.Visible&&notice.TopMost&&
+        Children(notice).OfType<Button>().Any(b=>b.Name=="IncomingStop"&&b.Visible&&b.Enabled&&notice.ClientRectangle.Contains(b.Bounds)),
+        "a pinned peer can show a fixed reminder while the stop button remains visible");
     notice.Close();
     Check(notice.IsDisposed&&formType.GetField("session",ports)!.GetValue(noticeOwner)==null&&
         formType.GetField("accepted",ports)!.GetValue(noticeOwner) is false&&incoming.Token.IsCancellationRequested,

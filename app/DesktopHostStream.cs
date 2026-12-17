@@ -9,7 +9,7 @@ internal static class DesktopHostStream
         Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,
         Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<bool,Task> audioStatus,
         Func<DesktopAvailability>? probeDesktop=null,Func<Packet,Func<bool>,Task>? updateApp=null,Func<Task>? filePermissionChanged=null,
-        Func<bool?>? lockHint=null)
+        Func<bool?>? lockHint=null,Func<Func<bool>,Task<bool>>? localReview=null)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
@@ -38,6 +38,7 @@ internal static class DesktopHostStream
             Task<bool>? clipboardApplied=null;
             long lastEcho=0,lastInputRejected=0,lastInputReceived=0,lastInputApplied=0,lastInputFailed=0;
             bool requestedVideoRestart=false;
+            long nextReview=0;
             while(!token.IsCancellationRequested){
                 if(inputEcho is {IsCompleted:true}){await inputEcho.ConfigureAwait(false);inputEcho=null;}
                 var message=await s.ReceiveAsync(token).ConfigureAwait(false);
@@ -92,6 +93,17 @@ internal static class DesktopHostStream
                         requestedVideoRestart=true;
                         Interlocked.Exchange(ref videoRestart,1);
                     }
+                }
+                else if(packet.Type=="localReviewRequest"){
+                    // Notification only. No command, supplied text, or privilege change.
+                    if(!s.LocalReview||!s.Authenticated||!s.Host||!s.DesktopStatus||localReview==null)continue;
+                    long now=Environment.TickCount64;
+                    if(now<nextReview)continue;
+                    nextReview=now+LocalReviewNotice.CooldownMs;
+                    bool Current()=>!token.IsCancellationRequested&&desktopGate.AllowsInput(packet.DesktopEpoch,true)
+                        &&probeDesktop()==DesktopAvailability.Interactive;
+                    bool shown=Current()&&await localReview(Current).ConfigureAwait(false);
+                    await s.SendAsync(new Packet(shown?"localReviewShown":"localReviewUnavailable")).ConfigureAwait(false);
                 }
                 else if(packet.Type is "appUpdateRequest" or "appUpdateReady"){
                     if(s.RemoteUpdates&&s.Authenticated&&packet.UpdateRequestId>0&&updateApp!=null)

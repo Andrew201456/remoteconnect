@@ -637,7 +637,7 @@ internal sealed partial class RemoteForm
         };
         var label = new Label { Text = "Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: " + DeviceDirectory.Format(active.PeerId!),
             Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
-        var closeHint=new Label{Text="Κλείσε το παράθυρο για αποσύνδεση.",Dock=DockStyle.Fill,
+        var closeHint=new Label{Name="IncomingReview",Text=DisconnectHint,Dock=DockStyle.Fill,
             TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",9)};
         var disconnect = new Button { Name="IncomingStop",Text = "ΔΙΑΚΟΠΗ ΠΡΟΣΒΑΣΗΣ", Dock = DockStyle.Bottom, Height = 38,
             BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };

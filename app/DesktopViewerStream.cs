@@ -84,6 +84,11 @@ internal static class DesktopViewerStream
                         packet.UpdateProgress is {RequestId:>0} progress&&updateProgress!=null){
                         if(await updateProgress(progress).ConfigureAwait(false))
                             await s.SendAsync(new Packet("appUpdateReady",UpdateRequestId:progress.RequestId)).ConfigureAwait(false);
+                    }else if(s.LocalReview&&s.Authenticated&&packet.Type is ("localReviewShown" or "localReviewUnavailable")){
+                        Interlocked.Exchange(ref slot.ReviewResult,packet.Type=="localReviewShown"
+                            ?"Εμφανίστηκε ειδοποίηση στο άλλο PC. Η απόφαση UAC γίνεται εκεί."
+                            :"Η ειδοποίηση δεν εμφανίστηκε στο άλλο PC.");
+                        slot.FrameAvailable?.Invoke();
                     }else if(packet.Type=="systemActionResult"&&s.SystemActions){
                         slot.SystemActionResult=packet.SystemActionError??"Η εντολή έγινε αποδεκτή.";
                         slot.FrameAvailable?.Invoke();
