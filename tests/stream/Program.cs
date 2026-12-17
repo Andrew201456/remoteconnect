@@ -1686,9 +1686,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
     var settingsButton=controls.OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
     Check(!controls.Any(c=>c.Name=="SessionUac"),"viewer toolbar has no external RDP launcher");
-    var reviewShortcut=controls.OfType<ActionButton>().Single(b=>b.Name=="SessionLocalReview");
-    Check(reviewShortcut.Glyph==ButtonGlyph.ReviewShield&&reviewShortcut.AccessibleName!.Contains("UAC")&&reviewShortcut.TabStop,
-        "an accessible shield on the viewer toolbar requests local review");
+    Check(!controls.Any(c=>c.Name=="SessionLocalReview"),"local review is no longer a toolbar shortcut");
     var systemButton=controls.OfType<Button>().Single(b=>b.Name=="SessionSystemActions");
     var remoteUpdate=controls.OfType<ActionButton>().Single(b=>b.Name=="RemoteAppUpdate");
     var disconnectButton=controls.OfType<Button>().Single(b=>b.Name=="SessionDisconnect");
@@ -1696,7 +1694,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var toolbarMonitors=controls.OfType<MonitorPicker>().Single(c=>c.Name=="SessionMonitors");
     var sessionPeer=controls.OfType<Label>().Single(label=>label.Name=="SessionPeer");
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
-    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός"}),"system actions are on the top toolbar");
+    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός",RemoteForm.ReviewLabel}),"system actions are on the top toolbar");
     Check(sessionToolbar is BufferedLayoutPanel {SessionGlass:true}&&
         remoteUpdate.SessionGlass&&remoteUpdate.SessionBareIcon&&
         sessionToolbar.BackColor==Theme.SessionRail&&((ActionButton)disconnectButton).SessionDanger,
@@ -1842,7 +1840,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             viewport.Height>form.ClientSize.Height*0.85,
             "connected layout gives the remaining space to the viewport at wide and compact widths");
         var details=(TableLayoutPanel)sessionPeer.Parent!;
-        var toolbarControls=new Control[]{details,toolbarMonitors,reviewShortcut,systemButton,remoteUpdate,settingsButton,fullscreenButton,disconnectButton};
+        var toolbarControls=new Control[]{details,toolbarMonitors,systemButton,remoteUpdate,settingsButton,fullscreenButton,disconnectButton};
         var visibleMonitors=toolbarMonitors.Controls.OfType<ActionButton>().Where(b=>b.Visible).ToArray();
         Check(visibleMonitors.Select(b=>b.Text).SequenceEqual(["1","2"])&&
             visibleMonitors.All(b=>b.TabStop&&b.Glyph==ButtonGlyph.Monitor&&toolbarMonitors.ClientRectangle.Contains(b.Bounds))&&
@@ -1902,7 +1900,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
                 $"default connected window exposes the rebuilt toolbar shortcuts without clipping (rail={sessionToolbar.ClientSize}, system={systemButton.Visible}, shortcuts={string.Join(", ",expanded.Select(b=>$"{b.Name}:{b.Visible}:{b.Bounds}"))})");
             Check(disconnectButton.Width>=sessionToolbar.LogicalToDeviceUnits(110)&&
                 systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text)
-                    .SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός"}),
+                    .SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός",RemoteForm.ReviewLabel}),
                 "wide toolbar keeps one power dropdown and the full disconnect label");
             var laidOut=sessionToolbar.Controls.Cast<Control>().Where(c=>c.Visible&&c.Width>0).OrderBy(c=>c.Left).ToArray();
             Check(laidOut.Zip(laidOut.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
@@ -1984,7 +1982,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             "leaving fullscreen restores the normal toolbar layout");
         var updateButton=Children(form).OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
-        var review=Children(form).OfType<Button>().Single(b=>b.Name=="SessionLocalReview");
+        var review=Children(form).OfType<Button>().Single(b=>b.Name=="SessionSystemActions").ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(b=>b.Name=="SessionLocalReview");
         Check(!review.Enabled&&!updateButton.Enabled,"older peers cannot receive review or update requests");
         var slot=new LatestDesktopFrame();
         formType.GetField("latestDesktop",ports)!.SetValue(form,slot);

@@ -9,10 +9,9 @@ internal static class LocalReviewNotice
 internal sealed partial class RemoteForm
 {
     const string DisconnectHint="Κλείσε το παράθυρο για αποσύνδεση.";
-    const string ReviewLabel="Αίτημα τοπικής έγκρισης UAC";
-    readonly ActionButton reviewButton=new(){
-        Name="SessionLocalReview",Text="UAC",AccessibleName=ReviewLabel,
-        AutoSize=false,Glyph=ButtonGlyph.ReviewShield
+    internal const string ReviewLabel="Αίτηση διευρυμένων δικαιωμάτων (τοπική έγκριση)";
+    readonly ToolStripMenuItem reviewButton=new(ReviewLabel){
+        Name="SessionLocalReview",AccessibleName=ReviewLabel,Enabled=false
     };
     long nextLocalReview;
 
@@ -29,10 +28,10 @@ internal sealed partial class RemoteForm
         string detail=!supported?"Χρειάζεται ενημέρωση και στα δύο PC και έγκριση του ID σου στο άλλο PC.":
             !ready?"Περίμενε να εμφανιστεί η επιφάνεια εργασίας.":
             cooling?"Μπορείς να στείλεις μία ειδοποίηση ανά λεπτό.":
-            "Ειδοποίησε το άλλο PC πριν ανοίξεις την εφαρμογή. Η απόφαση γίνεται τοπικά στα Windows.";
+            "Στέλνει αίτημα τοπικής έγκρισης. Δεν εκχωρεί δικαιώματα διαχειριστή. Η απόφαση γίνεται στα Windows του άλλου PC.";
         if(reviewButton.AccessibleDescription==detail)return;
         reviewButton.AccessibleDescription=detail;
-        monitorTips.SetToolTip(reviewButton,ReviewLabel+"\r\n"+detail);
+        reviewButton.ToolTipText=detail;
     }
 
     async Task RequestLocalReviewAsync()

@@ -72,11 +72,11 @@ internal sealed partial class RemoteForm : Form
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
     WindowsKeyCapture? windowsKeyCapture;
-    readonly ActionButton systemActionsButton=new(){Name="SessionSystemActions",Text="Τροφοδοσία",AccessibleName="Επανεκκίνηση ή τερματισμός απομακρυσμένου PC",AutoSize=false,Glyph=ButtonGlyph.PowerMenu};
+    readonly ActionButton systemActionsButton=new(){Name="SessionSystemActions",Text="Τροφοδοσία",AccessibleName="Ενέργειες απομακρυσμένου PC και αίτημα δικαιωμάτων",AutoSize=false,Glyph=ButtonGlyph.PowerMenu};
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly BufferedLayoutPanel sessionBar=new(){
-        Name="SessionToolbar",Dock=DockStyle.None,Anchor=AnchorStyles.None,ColumnCount=10,RowCount=1,Margin=Padding.Empty,
+        Name="SessionToolbar",Dock=DockStyle.None,Anchor=AnchorStyles.None,ColumnCount=9,RowCount=1,Margin=Padding.Empty,
         Padding=new Padding(10,5,10,5),BackColor=Theme.SessionRail,SessionGlass=true
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};

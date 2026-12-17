@@ -428,14 +428,14 @@ internal sealed partial class RemoteForm
 
         // Actions are real keyboard-accessible buttons, not a painted overlay.
         // Leave the existing menus available when the rail is narrow.
-        var actions=new[]{toolbarAudio,reviewButton,systemActionsButton,
+        var actions=new[]{toolbarAudio,systemActionsButton,
             remoteUpdateButton,streamOptionsButton,fullScreenButton,remoteStop};
         for(int i=0;i<actions.Length;i++){
             var button=actions[i];
             button.AutoSize=false;button.MinimumSize=Size.Empty;
             button.Margin=new Padding(2,0,2,0);button.Anchor=AnchorStyles.None;
             button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
-            button.SessionBareIcon=button==toolbarAudio||button==reviewButton||
+            button.SessionBareIcon=button==toolbarAudio||
                 button==remoteUpdateButton||button==streamOptionsButton||button==fullScreenButton;
             button.BackColor=Theme.Button;
             if(button==remoteStop)button.BackColor=Color.FromArgb(61,30,40);
@@ -465,9 +465,7 @@ internal sealed partial class RemoteForm
                 foreach(var button in actions){
                     bool visible=button!=toolbarAudio||wideSessionToolbar;
                     button.Visible=visible;
-                    button.SessionIconLabel=button==reviewButton&&width>=D(1080);
                     int buttonWidth=wideSessionToolbar?38:36;
-                    if(button==reviewButton&&button.SessionIconLabel)buttonWidth=74;
                     if(button==remoteStop&&showBrand)buttonWidth=wideSessionToolbar?118:110;
                     if(button==remoteUpdateButton&&button.ShowsUpdateProgress)
                         buttonWidth=wideSessionToolbar?84:70;
@@ -492,9 +490,8 @@ internal sealed partial class RemoteForm
         fullScreenButton.Click+=(_,_)=>ToggleFullscreen();
         monitorTips.SetToolTip(fullScreenButton,"Πλήρης οθόνη (F11)");
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις σύνδεσης και διαγνωστικά (F9)");
-        monitorTips.SetToolTip(systemActionsButton,"Επανεκκίνηση / Τερματισμός");
+        monitorTips.SetToolTip(systemActionsButton,"Ενέργειες και αίτημα δικαιωμάτων");
         monitorTips.SetToolTip(remoteStop,"Αποσύνδεση");
-        reviewButton.Click+=async (_,_)=>await RequestLocalReviewAsync();
         ConfigureSystemActions();
         remoteUpdateButton.Click+=async (_,_)=>await RequestRemoteUpdateAsync();
         remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
@@ -519,7 +516,7 @@ internal sealed partial class RemoteForm
         var audioGlyph=streamOptions.Audio?ButtonGlyph.Audio:ButtonGlyph.AudioMuted;
         if(toolbarAudio.Glyph!=audioGlyph)toolbarAudio.Glyph=audioGlyph;
         monitorTips.SetToolTip(toolbarAudio,streamOptions.Audio?"Απενεργοποίηση ήχου":"Ενεργοποίηση ήχου");
-        systemActionsButton.Enabled=active&&session?.SystemActions==true;
+        systemActionsButton.Enabled=active&&(session?.SystemActions==true||session is {LocalReview:true,DesktopStatus:true});
         RefreshReviewButton();
     }
 
