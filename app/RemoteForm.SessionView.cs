@@ -569,46 +569,87 @@ internal sealed partial class RemoteForm
     }
     sealed class AccessNoticeForm : Form
     {
-        bool taskbarIdentitySet;
+        readonly Button toggle=new(){
+            Name="IncomingCompact",Text="Σύμπτυξη",Dock=DockStyle.Right,Width=108,
+            BackColor=Color.FromArgb(116,28,37),ForeColor=Color.White,FlatStyle=FlatStyle.Flat
+        };
+        readonly Panel actions=new(){Dock=DockStyle.Bottom,Height=38};
         System.Windows.Forms.Timer? reviewTimer;
-        int originalHeight;
+        bool compact,audio;
+        Size expandedSize;
+        Button stop=null!;
+
+        internal void BuildNotice(Label identity,Label hint,Button files,Button disconnect)
+        {
+            stop=disconnect;
+            actions.Controls.Add(disconnect);
+            actions.Controls.Add(toggle);
+            Controls.Add(hint);
+            Controls.Add(identity);
+            Controls.Add(files);
+            Controls.Add(actions);
+            toggle.Click+=(_,_)=>SetCompact(!compact);
+        }
+
+        internal void SetAudio(bool on){
+            audio=on;
+            Text=Program.AppName+" • "+(compact?"Ενεργή σύνδεση":"Εισερχόμενη σύνδεση")+(audio?" · Ήχος":"");
+        }
+
+        internal void ExpandNotice()=>SetCompact(false);
+
+        // Keep one live window and the same stop button. No taskbar window,
+        // minimize/restore loop, or changes to the host session's lifetime.
+        void SetCompact(bool value)
+        {
+            if(compact==value||IsDisposed||Disposing)return;
+            compact=value;
+            if(compact&&reviewTimer?.Enabled!=true)expandedSize=ClientSize;
+            SuspendLayout();
+            try{
+                foreach(Control control in Controls)
+                    if(control!=actions)control.Visible=!compact;
+                toggle.Text=compact?"Επέκταση":"Σύμπτυξη";
+                stop.Text=compact?"ΔΙΑΚΟΠΗ":"ΔΙΑΚΟΠΗ ΠΡΟΣΒΑΣΗΣ";
+                SetAudio(audio);
+                FitNotice();
+            }finally{ResumeLayout(true);}
+        }
+
+        void FitNotice()
+        {
+            var area=Screen.FromControl(this).WorkingArea;
+            int right=Right;
+            ClientSize=compact?new Size(LogicalToDeviceUnits(246),actions.Height)
+                :new Size(expandedSize.Width,expandedSize.Height+
+                    (reviewTimer?.Enabled==true?LogicalToDeviceUnits(75):0));
+            Location=new Point(Math.Clamp(right-Width,area.Left,Math.Max(area.Left,area.Right-Width)),
+                Math.Clamp(Top,area.Top,Math.Max(area.Top,area.Bottom-Height)));
+        }
+
         internal void ShowReview(Label hint)
         {
-            // A new local review needs a visible notice before we acknowledge it.
-            if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+            ExpandNotice();
             if(reviewTimer==null){
-                originalHeight=ClientSize.Height;
+                expandedSize=ClientSize;
                 reviewTimer=new System.Windows.Forms.Timer{Interval=LocalReviewNotice.CooldownMs};
                 reviewTimer.Tick+=(_,_)=>{
                     reviewTimer.Stop();
                     hint.Text=DisconnectHint;
                     hint.BackColor=Color.Transparent;
-                    ClientSize=new Size(ClientSize.Width,originalHeight);
+                    if(!compact)FitNotice();
                 };
             }
             reviewTimer.Stop();
             hint.Text=LocalReviewNotice.Body;
             hint.BackColor=Color.FromArgb(86,24,41);
-            ClientSize=new Size(ClientSize.Width,originalHeight+LogicalToDeviceUnits(75));
             reviewTimer.Start();
+            FitNotice();
         }
         protected override void Dispose(bool disposing){
             if(disposing)reviewTimer?.Dispose();
             base.Dispose(disposing);
         }
         protected override bool ShowWithoutActivation => true;
-
-        protected override void OnHandleCreated(EventArgs e)
-        {
-            base.OnHandleCreated(e);
-            taskbarIdentitySet=WindowChrome.SetTaskbarIdentity(Handle,Program.AppName+".IncomingSession");
-        }
-
-        protected override void OnHandleDestroyed(EventArgs e)
-        {
-            if(taskbarIdentitySet&&IsHandleCreated)WindowChrome.SetTaskbarIdentity(Handle,null);
-            taskbarIdentitySet=false;
-            base.OnHandleDestroyed(e);
-        }
     }
 }

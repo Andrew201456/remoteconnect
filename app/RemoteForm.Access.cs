@@ -76,9 +76,9 @@ internal sealed partial class RemoteForm
     void RestoreApp(){if(closing||IsDisposed)return;Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
     void RestoreAccessNotice()
     {
-        if(!accepted||session is not {Host:true}||accessNotice is not {IsDisposed:false} notice)return;
+        if(!accepted||session is not {Host:true}||accessNotice is not AccessNoticeForm {IsDisposed:false} notice)return;
+        notice.ExpandNotice();
         notice.Show();
-        notice.WindowState=FormWindowState.Normal;
         notice.Activate();
     }
 
@@ -629,8 +629,8 @@ internal sealed partial class RemoteForm
         if(!accepted||session is not {Host:true} active)return;
         HideAccessNotice();
         var notice = new AccessNoticeForm {
-            Text = $"{Program.AppName} • Εισερχόμενη σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
-            ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
+            Text = $"{Program.AppName} • Εισερχόμενη σύνδεση", FormBorderStyle = FormBorderStyle.FixedToolWindow,
+            ControlBox = true, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, TopMost = true, StartPosition = FormStartPosition.Manual,
             Icon=FlameMark.AppIcon,
             BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,161),
             Font = new Font("Segoe UI",10,FontStyle.Bold)
@@ -639,7 +639,7 @@ internal sealed partial class RemoteForm
             Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
         var closeHint=new Label{Name="IncomingReview",Text=DisconnectHint,Dock=DockStyle.Fill,
             TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",9)};
-        var disconnect = new Button { Name="IncomingStop",Text = "ΔΙΑΚΟΠΗ ΠΡΟΣΒΑΣΗΣ", Dock = DockStyle.Bottom, Height = 38,
+        var disconnect = new Button { Name="IncomingStop",Text = "ΔΙΑΚΟΠΗ ΠΡΟΣΒΑΣΗΣ", Dock = DockStyle.Fill, Height = 38,
             BackColor = Color.White, ForeColor = Color.FromArgb(140,25,35), FlatStyle = FlatStyle.Flat };
         var files=new Button{Name="IncomingClipboardFiles",Dock=DockStyle.Bottom,Height=35,
             BackColor=Color.FromArgb(116,28,37),ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
@@ -655,8 +655,7 @@ internal sealed partial class RemoteForm
         };
         accessNoticeText=label;
         accessNoticeFiles=files;
-        notice.Controls.Add(closeHint);
-        notice.Controls.Add(label);notice.Controls.Add(files);notice.Controls.Add(disconnect);
+        notice.BuildNotice(label,closeHint,files,disconnect);
         var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromControl(this).WorkingArea;
         notice.Location = new Point(area.Right - notice.Width - 12, area.Top + 12);
         accessNotice = notice;
@@ -669,6 +668,7 @@ internal sealed partial class RemoteForm
     Task SetAudioNoticeAsync(Session active,bool on)=>InvokeAsync(()=>{
         if(session!=active||!accepted||accessNotice is not {IsDisposed:false}||accessNoticeText==null)return;
         accessNoticeAudio=on;
+        if(accessNotice is AccessNoticeForm notice)notice.SetAudio(on);
         accessNoticeText.Text="Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: "+DeviceDirectory.Format(active.PeerId!) +
             (on?" · Μετάδοση ήχου":"");
         RefreshTray();
