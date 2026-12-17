@@ -495,7 +495,10 @@ internal sealed partial class RemoteForm
         viewerAudio?.SetEnabled(false);viewerAudio=null;
         keyboardSend=Task.CompletedTask;
         ResetKeyboardLayoutSync();
+        moveOwner=null;
         pointerSend=Task.CompletedTask;
+        presentationYield.Stop();
+        Interlocked.Exchange(ref presentationPosted,0);
         lastInputProbe=0;
         lastHostInputRejected=0;
         lastViewerInputEvent=lastViewerInputBlocked=lastViewerInputSent=0;

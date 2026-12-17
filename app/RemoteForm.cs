@@ -51,7 +51,9 @@ internal sealed partial class RemoteForm : Form
     bool minimizing;
     volatile bool presentationSuspended;
     Session? session;
-    bool accepted, moving, busy, listening, paused, closing;
+    bool accepted, busy, listening, paused, closing;
+    Session? moveOwner;
+    readonly System.Windows.Forms.Timer presentationYield=new(){Interval=1};
     long nextListenAt,nextJoinAt,nextLogonRegistration=-1;
     int hostFailures;
     Task disconnecting=Task.CompletedTask;
@@ -210,6 +212,10 @@ internal sealed partial class RemoteForm : Form
                 await RegisterAsync(afterUpdate:true);
             }else await ListenAsync();
         };
+        presentationYield.Tick+=(_,_)=>{
+            presentationYield.Stop();
+            CompletePresentation();
+        };
         timer.Tick+=(_,_)=>{
             if(!CanControl||!Visible||WindowState==FormWindowState.Minimized)return;
             // A desktop transition can be the last message before a long pause.
@@ -224,14 +230,15 @@ internal sealed partial class RemoteForm : Form
             TraceViewerInputEvent();
             if(!TryDesktopInputEpoch(out int epoch))return;
             latestMove=(e,epoch);
-            if(moving)return;
-            moving=true;
+            var owner=session;
+            if(owner==null||moveOwner==owner)return;
+            moveOwner=owner;
             try{
-                while(CanControl && latestMove is { } next){
+                while(session==owner&&CanControl&&latestMove is { } next){
                     latestMove=null;
                     await Pointer(next.Event,"move",next.DesktopEpoch);
                 }
-            }finally{moving=false;}
+            }finally{if(moveOwner==owner)moveOwner=null;}
         };
         screen.MouseDown += async (_,e)=>{latestMove=null;screen.Focus();await Pointer(e,"down");};
         screen.MouseUp += async (_,e)=>{latestMove=null;await Pointer(e,"up");};
@@ -296,12 +303,27 @@ internal sealed partial class RemoteForm : Form
         const int WmSizing=0x0214, WmExitSizeMove=0x0232;
         if(m.Msg==WmSizing)BeginHomeResize();
         if(m.Msg==PresentFrameMessage){
-            Interlocked.Exchange(ref presentationPosted,0);
-            if(!presentationSuspended)PresentLatestDesktop();
+            // Posted video messages take priority over hardware mouse messages.
+            // Keep coalescing frames while input drains. A low-priority timer
+            // consumes the newest frame, even when it is the last in the stream.
+            if(!presentationSuspended&&CanControl&&screen.Image!=null&&MouseQueued(GetQueueStatus(MouseQueue))){
+                presentationYield.Start();
+                return;
+            }
+            CompletePresentation();
             return;
         }
         base.WndProc(ref m);
         if(m.Msg==WmExitSizeMove)EndHomeResize();
+    }
+    const uint MouseQueue=0x0002|0x0004; // QS_MOUSEMOVE | QS_MOUSEBUTTON
+    internal static bool MouseQueued(uint status)=>((status>>16)&MouseQueue)!=0;
+    [System.Runtime.InteropServices.DllImport("user32.dll",ExactSpelling=true)]
+    static extern uint GetQueueStatus(uint flags);
+
+    void CompletePresentation(){
+        Interlocked.Exchange(ref presentationPosted,0);
+        if(!presentationSuspended&&!IsDisposed&&!Disposing)PresentLatestDesktop();
     }
     [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="PostMessageW")]
     [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
@@ -316,6 +338,7 @@ internal sealed partial class RemoteForm : Form
 
     protected override void OnHandleDestroyed(EventArgs e)
     {
+        if(!Disposing&&!IsDisposed)presentationYield.Stop();
         Volatile.Write(ref presentationWindow,0);
         Interlocked.Exchange(ref presentationPosted,0);
         base.OnHandleDestroyed(e);
@@ -336,7 +359,7 @@ internal sealed partial class RemoteForm : Form
     protected override void Dispose(bool disposing)
     {
         // WinForms still uses the menu handle after Closed returns on an item click.
-        if(disposing){listenerRetry.Dispose();CloseWpfHistory();wpfHome?.Dispose();wpfTray?.Dispose();windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();updateResultTimer.Dispose();fullscreenBarTimer.Dispose();}
+        if(disposing){presentationYield.Dispose();listenerRetry.Dispose();CloseWpfHistory();wpfHome?.Dispose();wpfTray?.Dispose();windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();updateResultTimer.Dispose();fullscreenBarTimer.Dispose();}
         base.Dispose(disposing);
     }
 }

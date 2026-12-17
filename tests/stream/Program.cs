@@ -207,6 +207,10 @@ Check(RemoteForm.MouseButtonEvent(4,false)==(0x0080u,1)&&RemoteForm.MouseButtonE
 Check(RemoteForm.MouseButtonEvent(5,false)==(0x0080u,2)&&RemoteForm.MouseButtonEvent(5,true)==(0x0100u,2),"forward button press and release");
 Check(RemoteForm.MouseButtonEvent(1,false)==(2u,0)&&RemoteForm.MouseButtonEvent(1,true)==(4u,0),"left button unchanged");
 var virtualScreen=new Rectangle(-1920,-240,4480,1680);
+Check(RemoteForm.MouseQueued(0x00020000)&&RemoteForm.MouseQueued(0x00040000)&&
+    !RemoteForm.MouseQueued(0x00000006)&&!RemoteForm.MouseQueued(0x00080000),
+    "queued mouse movement and clicks take precedence over video, stale queue flags do not");
+Check(!RemotePointer.Send(new Point(virtualScreen.Right,0),virtualScreen),"invalid pointer destination is rejected before native dispatch");
 var pointerPositions=new[]{virtualScreen.Location,new Point(-1600,100),new Point(0,0),
     new Point(virtualScreen.Right-1,virtualScreen.Bottom-1)};
 foreach(var point in pointerPositions){
@@ -1280,23 +1284,40 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         // SendInput's return count or manually raised WinForms events.
         using var pointerTarget=new Button{Text="Pointer test",Bounds=new Rectangle(20,20,160,50)};
         form.Controls.Add(pointerTarget);pointerTarget.BringToFront();
+        using var inputPeer=new Session("native-input-test",true){Authenticated=true};
+        const System.Reflection.BindingFlags inputFlags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        var activeInput=typeof(RemoteForm).GetField("inputSession",inputFlags)!;
+        var dispatch=typeof(RemoteForm).GetMethod("DispatchDesktopInputAsync",inputFlags)!;
+        var inputPrior=activeInput.GetValue(form);
         int clicks=0,enters=0;pointerTarget.Click+=(_,_)=>clicks++;pointerTarget.MouseEnter+=(_,_)=>enters++;
         Application.DoEvents();
         Point saved=RemotePointer.TryGetPosition(out var currentPosition)?currentPosition:Cursor.Position;
         Point target=pointerTarget.PointToScreen(new Point(pointerTarget.Width/2,pointerTarget.Height/2));
+        // Use the same transport-worker -> WinForms dispatch as an approved session.
+        bool Deliver(string kind,int button=0){
+            var record=new Packet(kind,X:5000,Y:5000,Button:button,DesktopEpoch:1);
+            var display=new Rectangle(target.X-80,target.Y-45,161,91);
+            Func<bool> current=()=>true;
+            var submitted=Task.Run(async ()=>await (Task<bool>)dispatch.Invoke(form,[inputPeer,record,display,current])!);
+            long until=Environment.TickCount64+2500;
+            while(!submitted.IsCompleted&&Environment.TickCount64<until){Application.DoEvents();Thread.Sleep(2);}
+            return submitted.IsCompleted&&submitted.GetAwaiter().GetResult();
+        }
         try{
+            activeInput.SetValue(form,inputPeer);
             Check(RemotePointer.Send(pointerTarget.PointToScreen(new Point(pointerTarget.Width+15,pointerTarget.Height+15)),nativeBounds),"pointer can move away from the test target");
             Application.DoEvents();
-            Check(RemotePointer.Send(target,nativeBounds),"physical pointer positioning succeeds");
+            Check(Deliver("move"),"ordinary desktop motion reaches the host UI from the transport thread");
             long deadline=Environment.TickCount64+1000;
             while(enters==0&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
             Check(RemotePointer.TryGetPosition(out var observed)&&RemotePointer.Near(observed,target)&&enters>0,"pointer positioning produces native hover on the target");
-            Check(RemotePointer.Send(target,nativeBounds,2),"native left-button press submitted");
-            Check(RemotePointer.Send(target,nativeBounds,4),"native left-button release submitted");
+            Check(Deliver("down",1),"native left-button press submitted");
+            Check(Deliver("up",1),"native left-button release submitted");
             deadline=Environment.TickCount64+1000;
             while(clicks==0&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
             Check(clicks==1,"native mouse input delivers exactly one click");
         }finally{
+            activeInput.SetValue(form,inputPrior);
             RemotePointer.Send(target,nativeBounds,4);RemotePointer.Send(saved,nativeBounds);form.Controls.Remove(pointerTarget);Application.DoEvents();
         }
     }else Console.WriteLine("SKIP native hover/click: no interactive input desktop");
@@ -1922,6 +1943,27 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         present.Invoke(form,null);
         Check(!waitSurface.Visible&&updateButton.Enabled&&ReferenceEquals(formType.GetField("session",ports)!.GetValue(form),viewer),
             "first fresh frame resumes the same viewer without reconnecting or opening another client");
+        // Verify actual viewer events and encrypted transport after unlock and
+        // repeated monitor switching. Use the center of the presented frame.
+        var viewBox=(ViewerBox)formType.GetField("screen",ports)!.GetValue(form)!;
+        // The simulated connection bypasses the real Show step. Give the
+        // hidden viewer a viewport without generating incidental OS mouse events.
+        viewBox.ClientSize=new Size(640,360);
+        var imageBounds=ViewerBox.ImageBounds(viewBox.ClientSize,viewBox.Image!.Size,viewBox.ViewMode);
+        Check(imageBounds.Width>0&&imageBounds.Height>0,"restored viewer has a nonempty mouse target");
+        foreach(var (eventName,expectedType,mouseButton) in new[]{
+            ("OnMouseMove","move",MouseButtons.None),("OnMouseDown","down",MouseButtons.Left),("OnMouseUp","up",MouseButtons.Left)}){
+            var argsMouse=new MouseEventArgs(mouseButton,1,imageBounds.Left+imageBounds.Width/2,imageBounds.Top+imageBounds.Height/2,0);
+            typeof(Control).GetMethod(eventName,ports)!.Invoke(viewBox,[argsMouse]);
+            Packet pointerPacket;
+            do{
+                var messageIn=Pump(host.ReceiveAsync(timeout.Token));
+                pointerPacket=host.Open(messageIn!.Value.Data);
+            }while(pointerPacket.Type=="release");
+            Check(pointerPacket.Type==expectedType&&pointerPacket.DesktopEpoch==2&&pointerPacket.MonitorEpoch==5&&
+                pointerPacket.X==5000&&pointerPacket.Y==5000&&pointerPacket.Button==(mouseButton==MouseButtons.Left?1:0),
+                "restored viewer sends ordered "+expectedType+" on the active monitor and desktop");
+        }
         updateButton.PerformClick();
         Packet request;
         do{request=ReadMonitor();}while(request.Type=="release");

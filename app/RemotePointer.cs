@@ -21,19 +21,20 @@ internal static class RemotePointer
 
     internal static unsafe bool Send(Point point,Rectangle desktop,uint action=0,int data=0)
     {
-        if(desktop.Width<1||desktop.Height<1)return false;
-        // Position the physical cursor explicitly before queuing the mouse
-        // action. SendInput's inserted count alone does not establish that its
-        // synthetic absolute move actually reached the interactive pointer.
-        if(!SetPhysicalCursorPos(point.X,point.Y)){
-            TraceFailure($"native pointer positioning rejected win32={Marshal.GetLastWin32Error()}");
-            return false;
-        }
-        if(!TryGetPosition(out var actual)||!Near(actual,point)){
-            // Never click at a stale/clipped position. Do not remove another
-            // application's cursor constraints or change Windows desktops.
-            TraceFailure("native pointer positioning not confirmed; action withheld");
-            return false;
+        if(!desktop.Contains(point))return false;
+        // Submit motion once. A synchronous physical warp + readback for every
+        // move could discard the event before Windows even got a mouse message.
+        // On button/wheel packets still require a verified destination; a
+        // clipped cursor must never turn a remote click into a click elsewhere.
+        if(action!=0&&(!TryGetPosition(out var actual)||actual!=point)){
+            if(!SetPhysicalCursorPos(point.X,point.Y)){
+                TraceFailure($"native pointer positioning rejected win32={Marshal.GetLastWin32Error()}");
+                return false;
+            }
+            if(!TryGetPosition(out actual)||!Near(actual,point)){
+                TraceFailure("native pointer positioning not confirmed; action withheld");
+                return false;
+            }
         }
         Point normalized=ToAbsolute(point,desktop);
         Input* events=stackalloc Input[2];

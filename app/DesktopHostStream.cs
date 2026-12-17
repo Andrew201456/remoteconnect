@@ -181,7 +181,7 @@ internal static class DesktopHostStream
                         if(lastInputRejected==0||now-lastInputRejected>=2000){
                             lastInputRejected=now;
                             var state=desktopGate.State;
-                            StreamTrace.Write($"host input rejected by stream gate available={state.Available} desktop_epoch={state.Epoch}/{packet.DesktopEpoch} monitor_epoch={current.Epoch}/{packet.MonitorEpoch}");
+                            StreamTrace.Write($"host input rejected by stream gate available={state.Available} frame_ready={desktopGate.AllowsInput(state.Epoch,true)} desktop_epoch={state.Epoch}/{packet.DesktopEpoch} monitor_epoch={current.Epoch}/{packet.MonitorEpoch}");
                         }
                     }
                 }
@@ -499,7 +499,9 @@ internal static class DesktopHostStream
                     continue;
                 }
                 sourceRetries=0;
-                if(switched&&!frames[0].IsTilePatch)desktopGate.FrameReady(desktopGate.State.Epoch);
+                // Monitor selection and desktop readiness have independent epochs.
+                // A later full batch must also recover readiness after a patch-only batch.
+                if(!frames[0].IsTilePatch)desktopGate.FrameReady(desktopGate.State.Epoch);
                 int size=frames.Sum(f=>f.Bytes.Length);
                 long sendStarted=Stopwatch.GetTimestamp();
                 lastVideo=Environment.TickCount64;
