@@ -29,6 +29,11 @@ internal sealed partial class RemoteForm
             !ready?"Περίμενε να εμφανιστεί η επιφάνεια εργασίας.":
             cooling?"Μπορείς να στείλεις μία ειδοποίηση ανά λεπτό.":
             "Στέλνει αίτημα τοπικής έγκρισης. Δεν εκχωρεί δικαιώματα διαχειριστή. Η απόφαση γίνεται στα Windows του άλλου PC.";
+        streamMenu?.ConfigureLocalReview(ready&&!cooling,detail,
+            !supported?"Απαιτείται ενημέρωση και έγκριση του ID στο άλλο PC.":
+            !ready?"Περίμενε να εμφανιστεί η επιφάνεια εργασίας.":
+            cooling?"Νέο αίτημα σε ένα λεπτό.":
+            "Απαιτείται τοπική έγκριση στα Windows του άλλου PC.");
         if(reviewButton.AccessibleDescription==detail)return;
         reviewButton.AccessibleDescription=detail;
         reviewButton.ToolTipText=detail;

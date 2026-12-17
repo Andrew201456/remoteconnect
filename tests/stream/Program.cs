@@ -1472,6 +1472,15 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
             "visible settings actions fit entirely inside the popup");
     }
     CheckPopupGeometry();
+    var permissionRequest=buttons.Single(x=>x.Name=="SessionPermissionRequest");
+    Check(permissionRequest.Visible&&!permissionRequest.Enabled&&permissionRequest.Text=="Αίτηση διευρυμένων δικαιωμάτων",
+        "permission request is visible in settings even while unavailable");
+    int permissionRequests=0;
+    streamMenu.LocalReviewRequested+=()=>permissionRequests++;
+    streamMenu.ConfigureLocalReview(true,"Local approval only","Απαιτείται τοπική έγκριση");
+    permissionRequest.PerformClick();Application.DoEvents();
+    Check(permissionRequests==1&&!streamMenu.Visible,"permission action dispatches once and closes settings");
+    streamMenu.Show(form,new Point(20,35));Application.DoEvents();
     Check(new[]{"ΠΡΟΦΙΛ ΡΟΗΣ","ΟΘΟΝΗ & ΠΡΟΒΟΛΗ","Ήχος","Μεταφορά αρχείων"}.All(title=>Children(panel).OfType<Label>().Any(l=>l.Text==title)),
         "settings separate stream, display, sound and files");
     int audioHeight=panel.Height;
