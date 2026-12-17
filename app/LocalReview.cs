@@ -1,9 +1,9 @@
-// The only request is a fixed local reminder. It carries no program, command,
-// or decision. A receipt only confirms delivery to the local UI.
+// A fixed informational request. It cannot grant privileges, approve a Windows
+// security prompt, or move remote input to the secure desktop.
 internal static class LocalReviewNotice
 {
     internal const int CooldownMs=60_000;
-    internal const string Body="Αίτημα τοπικού ελέγχου UAC\nΑν εμφανιστεί προτροπή των Windows, έλεγξε την εφαρμογή και τον εκδότη. Εσύ αποφασίζεις εδώ.";
+    internal const string Body="Ο απομακρυσμένος χρήστης ζητά έλεγχο UAC.\n\nΘέλεις να ελέγξεις το αίτημα τοπικά;\nΗ επιλογή «Ναι» ΔΕΝ εγκρίνει το UAC των Windows. Εάν εμφανιστεί προτροπή των Windows, πρέπει να την εγκρίνεις εσύ στον υπολογιστή σου.";
 }
 
 internal sealed partial class RemoteForm
@@ -16,12 +16,19 @@ internal sealed partial class RemoteForm
 
     Task<bool> ShowLocalReviewAsync(Session active,Func<bool> current)=>InvokeAsync(()=>{
         if(session!=active||!accepted||!active.Authenticated||!active.LocalReview||!IsReviewPeer(active)||
-            accessNotice is not AccessNoticeForm {IsDisposed:false,Visible:true} notice||
-            notice.Controls["IncomingReview"] is not Label hint||!current())return false;
-        notice.ShowReview(hint);
+            accessNotice is not AccessNoticeForm {IsDisposed:false} notice||!current())return false;
+        // The confirmation is only shown on the local, interactive desktop.
+        // Never reinterpret it as permission for remote secure-desktop input.
         AccessAudit.Record(active.PeerId,"UAC · Παραλαβή αιτήματος για τοπικό έλεγχο");
-        try{appTray?.ShowBalloonTip(5000,ReviewLabel,LocalReviewNotice.Body,ToolTipIcon.Info);}
-        catch(Exception ex){StreamTrace.Write("review notification unavailable: "+ex.GetType().Name);}
-        return true;
+        if(notice.WindowState==FormWindowState.Minimized)notice.WindowState=FormWindowState.Normal;
+        if(!notice.Visible)notice.Show();
+        notice.Activate();
+        var decision=MessageBox.Show(notice,LocalReviewNotice.Body,ReviewLabel,
+            MessageBoxButtons.YesNo,MessageBoxIcon.Shield,MessageBoxDefaultButton.Button2);
+        // A no answer is not an approval or a delivery success.
+        AccessAudit.Record(active.PeerId,decision==DialogResult.Yes?
+            "UAC · Ο τοπικός χρήστης επέλεξε να ελέγξει την προτροπή":
+            "UAC · Ο τοπικός χρήστης αρνήθηκε τον έλεγχο");
+        return decision==DialogResult.Yes;
     },active.Token);
 }
