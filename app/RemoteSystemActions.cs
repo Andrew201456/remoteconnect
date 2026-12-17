@@ -28,10 +28,6 @@ internal sealed partial class RemoteForm
         Theme.StyleMenu(systemActionsMenu);
         systemActionsMenu.ShowItemToolTips=true;
         AddSystemActions(systemActionsMenu.Items);
-        systemActionsMenu.Items.Add(new ToolStripSeparator());
-        systemActionsMenu.Items.Add(reviewButton);
-        reviewButton.Click+=async (_,_)=>await RequestLocalReviewAsync();
-        systemActionsMenu.Opening+=(_,_)=>RefreshReviewButton();
         systemActionsMenu.Closed+=(_,_)=>RestoreViewerFocus();
         systemActionsButton.ContextMenuStrip=systemActionsMenu;
         systemActionsButton.Click+=(_,_)=>systemActionsMenu.Show(systemActionsButton,new Point(0,systemActionsButton.Height));

@@ -72,7 +72,7 @@ internal sealed partial class RemoteForm : Form
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
     WindowsKeyCapture? windowsKeyCapture;
-    readonly ActionButton systemActionsButton=new(){Name="SessionSystemActions",Text="Τροφοδοσία",AccessibleName="Ενέργειες απομακρυσμένου PC και αίτημα δικαιωμάτων",AutoSize=false,Glyph=ButtonGlyph.PowerMenu};
+    readonly ActionButton systemActionsButton=new(){Name="SessionSystemActions",Text="Τροφοδοσία",AccessibleName="Επανεκκίνηση ή τερματισμός απομακρυσμένου PC",AutoSize=false,Glyph=ButtonGlyph.PowerMenu};
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly BufferedLayoutPanel sessionBar=new(){
@@ -141,13 +141,11 @@ internal sealed partial class RemoteForm : Form
         homeRoot=BuildHomeView(nativeHome);
         wpfHome?.InstallWindowActions(this);
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
-        streamMenu.LocalReviewRequested+=async ()=>await RequestLocalReviewAsync();
         sessionRoot=BuildSessionView();
         streamMenu.Closed+=(_,_)=>RestoreViewerFocus();
         streamOptionsButton.ContextMenuStrip=streamMenu;
         streamOptionsButton.Click+=(_,_)=>OpenStreamSettings();
         streamMenu.Opening+=(_,_)=>{
-            RefreshReviewButton();
             if(CanControl&&session is { } active)
                 RefreshClipboardFilePermission(active,notify:false);
         };

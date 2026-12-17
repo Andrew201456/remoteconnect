@@ -489,7 +489,7 @@ internal sealed partial class RemoteForm
             if(!IsReconnectingAfterUpdate)updateReconnect!.Begin();
         }else updateReconnect=null;
         remoteUpdatePending=0;remoteUpdatePercent=null;remoteInstalling=false;remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
-        nextLocalReview=0;sessionNotice=null;sessionNoticeUntil=0;sessionConnectedAt=0;
+        sessionNotice=null;sessionNoticeUntil=0;sessionConnectedAt=0;
         if(clipboardNoticeItem!=null)clipboardNoticeItem.Available=false;
         if(accepted&&session is {Host:true,Authenticated:true} ended)
             AccessAudit.Record(ended.PeerId,"Λήξη εισερχόμενης σύνδεσης");

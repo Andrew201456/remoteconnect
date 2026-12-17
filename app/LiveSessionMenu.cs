@@ -9,7 +9,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly Action<int> volumeChanged;
     readonly Dictionary<int,ActionButton> profileButtons=[];
     // Static row heights plus the outer padding; monitor and volume rows are dynamic.
-    const int BaseHeight=414,DisplayActionsWidth=170;
+    const int BaseHeight=340,DisplayActionsWidth=170;
     static readonly Color PanelBackground=Theme.GraphitePanel,OptionBackground=Theme.GraphiteButton;
     readonly RowStyle volumeRow=new(SizeType.Absolute,0);
     readonly TableLayoutPanel volumeControls;
@@ -23,9 +23,6 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly ActionButton copyId=Button("");
     string peerId=string.Empty;
     readonly ActionButton filePermission=Button("Ενεργοποίηση αρχείων σε αυτό το PC");
-    readonly ActionButton permissionReview=Button("Αίτηση διευρυμένων δικαιωμάτων");
-    readonly Label permissionHint=Theme.Caption("Απαιτείται τοπική έγκριση στα Windows.",9);
-    internal event Action? LocalReviewRequested;
     readonly ToolTip hints=new(){AutoPopDelay=8000};
     readonly TableLayoutPanel panel;
     readonly SettingsHost host;
@@ -52,15 +49,13 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         AutoSize=false;
         if(!SystemInformation.HighContrast)Renderer=new SettingsRenderer();
         panel=new BufferedLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(ContentWidth,BaseHeight+36),BackColor=PanelBackground,
-            ColumnCount=1,RowCount=15,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
+            ColumnCount=1,RowCount=13,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         foreach(int h in new[]{36,9,20,94,23,9,23})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(monitorRow);
         foreach(int h in new[]{9,25,34})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(volumeRow);
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute,36));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute,38));
         var header=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -144,16 +139,6 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         filePermission.Name="SessionClipboardFiles";
         filePermission.Enabled=false;
         panel.Controls.Add(SettingRow("Μεταφορά αρχείων",filePermission,MenuSymbol.Folder),0,12);
-        permissionReview.Name="SessionPermissionRequest";
-        permissionReview.LeadingSymbol=MenuSymbol.Shield;
-        permissionReview.Enabled=false;
-        permissionReview.Click+=(_,_)=>{Close();LocalReviewRequested?.Invoke();};
-        panel.Controls.Add(permissionReview,0,13);
-        permissionHint.Name="SessionPermissionHint";
-        permissionHint.AutoSize=false;permissionHint.Dock=DockStyle.Fill;
-        permissionHint.Margin=new Padding(4,1,4,0);permissionHint.ForeColor=Theme.GraphiteMuted;
-        permissionHint.TextAlign=ContentAlignment.TopLeft;
-        panel.Controls.Add(permissionHint,0,14);
         filePermission.Click+=(_,_)=>{
             if(enableFiles is not { } enable)return;
             if(!enable())MessageBox.Show("Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.",Program.AppName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -284,14 +269,6 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         if(Visible&&!menuArea.IsEmpty){
             var point=ClampMenuLocation(Bounds,menuArea);
             if(Location!=point)Location=point;
-        }
-    }
-    internal void ConfigureLocalReview(bool enabled,string detail,string summary){
-        permissionReview.Enabled=enabled;
-        if(permissionHint.Text!=summary)permissionHint.Text=summary;
-        if(permissionReview.AccessibleDescription!=detail){
-            permissionReview.AccessibleDescription=detail;
-            hints.SetToolTip(permissionReview,detail);
         }
     }
     internal void SetDiagnostics(string? text){diagnostics=text;copyMetrics.Enabled=text!=null;if(text==null)copyMetrics.Glyph=ButtonGlyph.Copy;}

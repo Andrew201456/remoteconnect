@@ -191,7 +191,7 @@ internal sealed partial class RemoteForm
                 desktopPaused.ShowDesktopState(desktop);
                 status.Text=desktopPaused.Title;
                 SetSessionDot(Color.FromArgb(237,185,104));
-                RefreshRemoteUpdateButton();RefreshReviewButton();
+                RefreshRemoteUpdateButton();
                 if(!desktopPaused.Visible){desktopPaused.BringToFront();desktopPaused.Show();}
             }
         }
@@ -207,7 +207,7 @@ internal sealed partial class RemoteForm
             SetSessionDot(Theme.Ready);
             screen.Focus();
         }
-        if(firstFrame){RefreshRemoteUpdateButton();RefreshReviewButton();}
+        if(firstFrame){RefreshRemoteUpdateButton();}
         var previous=screen.Image;bool changedSize=previous?.Size!=next.Image.Size;
         screen.FrameReadyAt=next.ReadyAt;
         screen.Image=next.Image;previous?.Dispose();
@@ -490,7 +490,7 @@ internal sealed partial class RemoteForm
         fullScreenButton.Click+=(_,_)=>ToggleFullscreen();
         monitorTips.SetToolTip(fullScreenButton,"Πλήρης οθόνη (F11)");
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις σύνδεσης και διαγνωστικά (F9)");
-        monitorTips.SetToolTip(systemActionsButton,"Ενέργειες και αίτημα δικαιωμάτων");
+        monitorTips.SetToolTip(systemActionsButton,"Επανεκκίνηση / Τερματισμός");
         monitorTips.SetToolTip(remoteStop,"Αποσύνδεση");
         ConfigureSystemActions();
         remoteUpdateButton.Click+=async (_,_)=>await RequestRemoteUpdateAsync();
@@ -516,8 +516,7 @@ internal sealed partial class RemoteForm
         var audioGlyph=streamOptions.Audio?ButtonGlyph.Audio:ButtonGlyph.AudioMuted;
         if(toolbarAudio.Glyph!=audioGlyph)toolbarAudio.Glyph=audioGlyph;
         monitorTips.SetToolTip(toolbarAudio,streamOptions.Audio?"Απενεργοποίηση ήχου":"Ενεργοποίηση ήχου");
-        systemActionsButton.Enabled=active&&(session?.SystemActions==true||session is {LocalReview:true,DesktopStatus:true});
-        RefreshReviewButton();
+        systemActionsButton.Enabled=active&&session?.SystemActions==true;
     }
 
     static void CheckMenuSelection(ToolStripItemCollection items,int selected)

@@ -1472,15 +1472,7 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
             "visible settings actions fit entirely inside the popup");
     }
     CheckPopupGeometry();
-    var permissionRequest=buttons.Single(x=>x.Name=="SessionPermissionRequest");
-    Check(permissionRequest.Visible&&!permissionRequest.Enabled&&permissionRequest.Text=="Αίτηση διευρυμένων δικαιωμάτων",
-        "permission request is visible in settings even while unavailable");
-    int permissionRequests=0;
-    streamMenu.LocalReviewRequested+=()=>permissionRequests++;
-    streamMenu.ConfigureLocalReview(true,"Local approval only","Απαιτείται τοπική έγκριση");
-    permissionRequest.PerformClick();Application.DoEvents();
-    Check(permissionRequests==1&&!streamMenu.Visible,"permission action dispatches once and closes settings");
-    streamMenu.Show(form,new Point(20,35));Application.DoEvents();
+    Check(!buttons.Any(x=>x.Name=="SessionPermissionRequest"),"settings do not advertise unsupported privilege elevation");
     Check(new[]{"ΠΡΟΦΙΛ ΡΟΗΣ","ΟΘΟΝΗ & ΠΡΟΒΟΛΗ","Ήχος","Μεταφορά αρχείων"}.All(title=>Children(panel).OfType<Label>().Any(l=>l.Text==title)),
         "settings separate stream, display, sound and files");
     int audioHeight=panel.Height;
@@ -1703,7 +1695,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var toolbarMonitors=controls.OfType<MonitorPicker>().Single(c=>c.Name=="SessionMonitors");
     var sessionPeer=controls.OfType<Label>().Single(label=>label.Name=="SessionPeer");
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
-    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός",RemoteForm.ReviewLabel}),"system actions are on the top toolbar");
+    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός"}),"system actions are on the top toolbar");
     Check(sessionToolbar is BufferedLayoutPanel {SessionGlass:true}&&
         remoteUpdate.SessionGlass&&remoteUpdate.SessionBareIcon&&
         sessionToolbar.BackColor==Theme.SessionRail&&((ActionButton)disconnectButton).SessionDanger,
@@ -1909,7 +1901,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
                 $"default connected window exposes the rebuilt toolbar shortcuts without clipping (rail={sessionToolbar.ClientSize}, system={systemButton.Visible}, shortcuts={string.Join(", ",expanded.Select(b=>$"{b.Name}:{b.Visible}:{b.Bounds}"))})");
             Check(disconnectButton.Width>=sessionToolbar.LogicalToDeviceUnits(110)&&
                 systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text)
-                    .SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός",RemoteForm.ReviewLabel}),
+                    .SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός"}),
                 "wide toolbar keeps one power dropdown and the full disconnect label");
             var laidOut=sessionToolbar.Controls.Cast<Control>().Where(c=>c.Visible&&c.Width>0).OrderBy(c=>c.Left).ToArray();
             Check(laidOut.Zip(laidOut.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
@@ -1991,8 +1983,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             "leaving fullscreen restores the normal toolbar layout");
         var updateButton=Children(form).OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
-        var review=Children(form).OfType<Button>().Single(b=>b.Name=="SessionSystemActions").ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(b=>b.Name=="SessionLocalReview");
-        Check(!review.Enabled&&!updateButton.Enabled,"older peers cannot receive review or update requests");
+        Check(!updateButton.Enabled,"older peers cannot receive update requests");
         var slot=new LatestDesktopFrame();
         formType.GetField("latestDesktop",ports)!.SetValue(form,slot);
         viewer.PeerKey="test-pinned-key";
@@ -2002,7 +1993,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         var present=formType.GetMethod("PresentLatestDesktop",ports)!;
         slot.SetDesktop(new DesktopControlState(1,false,DesktopPauseReason.Locked));
         present.Invoke(form,null);
-        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Locked&&!review.Enabled&&!updateButton.Enabled,
+        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Locked&&!updateButton.Enabled,
             "a viewer joining an already locked host stays connected with protected actions disabled");
         slot.SetDesktop(new DesktopControlState(1,false,DesktopPauseReason.SystemPrompt));
         present.Invoke(form,null);
@@ -2010,7 +2001,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             "a pause hint change refreshes the view and leaves actions disabled");
         slot.SetDesktop(new DesktopControlState(2,true));
         present.Invoke(form,null);
-        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Restoring&&!review.Enabled&&!updateButton.Enabled,
+        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Restoring&&!updateButton.Enabled,
             "unlock waits for a new frame before allowing remote actions");
         slot.Publish(new Bitmap(16,16),42,5);
         present.Invoke(form,null);
@@ -2037,13 +2028,6 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
                 pointerPacket.X==5000&&pointerPacket.Y==5000&&pointerPacket.Button==(mouseButton==MouseButtons.Left?1:0),
                 "restored viewer sends ordered "+expectedType+" on the active monitor and desktop");
         }
-        Check(review.Enabled,"a fresh frame enables local review for supported peers");
-        review.PerformClick();
-        Packet reminder;
-        do{reminder=ReadMonitor();}while(reminder.Type=="release");
-        Check(reminder is {Type:"localReviewRequest",DesktopEpoch:2}&&!review.Enabled,
-            "a single local review reminder is sent against the presented desktop");
-        review.PerformClick();
         updateButton.PerformClick();
         Packet request;
         do{request=ReadMonitor();}while(request.Type=="release");
