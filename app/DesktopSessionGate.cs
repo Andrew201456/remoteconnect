@@ -4,9 +4,14 @@ internal sealed record DesktopControlState(int Epoch, bool Available,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     DesktopPauseReason Reason=DesktopPauseReason.Unspecified)
 {
-    internal DesktopControlState DescribePause(DesktopAvailability probe, bool locked) =>
-        Available ? this : this with { Reason = locked ? DesktopPauseReason.Locked :
-            probe == DesktopAvailability.Protected ? DesktopPauseReason.SystemPrompt : DesktopPauseReason.Unavailable };
+    internal DesktopControlState DescribePause(DesktopAvailability probe, bool? locked) =>
+        Available ? this : this with { Reason = locked == true ? DesktopPauseReason.Locked :
+            locked == false && probe == DesktopAvailability.Protected ? DesktopPauseReason.SystemPrompt : DesktopPauseReason.Unavailable };
+
+    // Display metadata only: a correction cannot open the input gate or change epoch.
+    internal bool IsPauseCorrectionFor(DesktopControlState previous) =>
+        !Available && !previous.Available && Epoch > 0 && Epoch == previous.Epoch &&
+        Reason != previous.Reason && Reason is DesktopPauseReason.Locked or DesktopPauseReason.SystemPrompt or DesktopPauseReason.Unavailable;
 }
 
 internal sealed class DesktopSessionGate

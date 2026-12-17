@@ -300,7 +300,7 @@ internal sealed class DesktopWaitView : Control
         State=state;
         Detail=detail??state switch{
             DesktopWaitState.Locked=>"Μόλις γίνει είσοδος στο άλλο PC, η σύνδεση συνεχίζεται αυτόματα.",
-            DesktopWaitState.Protected=>"Ολοκλήρωσε την ενέργεια των Windows τοπικά. Η εικόνα θα επανέλθει αυτόματα.",
+            DesktopWaitState.Protected=>"Αν εμφανίζεται αίτημα UAC, ο χρήστης πρέπει να απαντήσει τοπικά στο άλλο PC.",
             DesktopWaitState.Unavailable=>"Το FlameDesk ελέγχει ξανά αν είναι διαθέσιμη η επιφάνεια εργασίας.",
             _=>"Η εικόνα θα επανέλθει αυτόματα."
         };

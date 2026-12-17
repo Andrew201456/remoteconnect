@@ -104,16 +104,18 @@ internal static class WindowsSessionLock
         [FieldOffset(16)] internal int SessionFlags;
     }
 
-    internal static bool IsLocked()
+    // Failure to obtain a lock hint is not confirmation of an unlocked session.
+    internal static bool? IsLocked()
     {
         if (!OperatingSystem.IsWindows() ||
             !WTSQuerySessionInformationW(0, CurrentSession, WTSSessionInfoEx, out var buffer, out uint size))
-            return false;
+            return null;
         try
         {
-            if (buffer == 0 || size < Marshal.SizeOf<InfoHeader>()) return false;
+            if (buffer == 0 || size < Marshal.SizeOf<InfoHeader>()) return null;
             var info = Marshal.PtrToStructure<InfoHeader>(buffer);
-            return info is { Level: 1, SessionState: 0, SessionFlags: 0 };
+            if (info.Level != 1 || info.SessionState != 0) return null;
+            return info.SessionFlags switch { 0 => true, 1 => false, _ => null };
         }
         finally
         {

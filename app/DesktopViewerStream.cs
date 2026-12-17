@@ -64,6 +64,9 @@ internal static class DesktopViewerStream
                         missingVideo=0;retriedVideo=retriedDefaults=false;rejectedGeneration=-1;
                         lastArrival=0;
                         slot.SetDesktop(state);
+                    }else if(packet.Type=="desktopState"&&s.DesktopStatus&&s.PauseNoticeUpdates&&
+                        packet.DesktopState is { } correction&&correction.IsPauseCorrectionFor(slot.Desktop)){
+                        slot.SetDesktop(correction);
                     }else if(packet.Type=="keyboardLayoutState"&&s.KeyboardLayoutSync){
                         if(KeyboardLayouts.Valid(packet.KeyboardLayout)&&slot.Desktop.Available&&
                             packet.DesktopEpoch==slot.Desktop.Epoch)

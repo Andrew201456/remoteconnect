@@ -93,6 +93,13 @@ Check(restoredDesktop is {Epoch:3,Available:true}&&!desktopGate.AllowsInput(1,tr
 var lockedDesktop=pausedDesktop!.DescribePause(DesktopAvailability.Protected,true);
 var windowsPrompt=pausedDesktop.DescribePause(DesktopAvailability.Protected,false);
 var missingDesktop=pausedDesktop.DescribePause(DesktopAvailability.Unknown,false);
+Check(pausedDesktop.DescribePause(DesktopAvailability.Protected,null).Reason==DesktopPauseReason.Unavailable,
+    "missing session information does not identify a UAC prompt");
+Check(lockedDesktop.IsPauseCorrectionFor(windowsPrompt)&&windowsPrompt.IsPauseCorrectionFor(lockedDesktop)&&
+    !lockedDesktop.IsPauseCorrectionFor(lockedDesktop)&&!lockedDesktop.IsPauseCorrectionFor(restoredDesktop!)&&
+    !(lockedDesktop with {Available=true}).IsPauseCorrectionFor(windowsPrompt)&&
+    !(lockedDesktop with {Epoch=999}).IsPauseCorrectionFor(windowsPrompt),
+    "pause text corrections cannot reopen control, duplicate state or change the desktop epoch");
 Check(lockedDesktop is {Available:false,Reason:DesktopPauseReason.Locked}&&
     windowsPrompt.Reason==DesktopPauseReason.SystemPrompt&&missingDesktop.Reason==DesktopPauseReason.Unavailable&&
     restoredDesktop!.DescribePause(DesktopAvailability.Protected,true)==restoredDesktop,
@@ -104,7 +111,7 @@ Check(System.Text.Json.JsonSerializer.Deserialize<DesktopControlState>("{\"Epoch
     "Windows lock status roundtrips and older hosts can omit the hint");
 var statusPacket=new Packet("desktopState",DesktopStatus:true,DesktopState:restoredDesktop,DesktopEpoch:3);
 Check(System.Text.Json.JsonSerializer.Deserialize<Packet>(System.Text.Json.JsonSerializer.Serialize(statusPacket))==statusPacket&&
-    System.Text.Json.JsonSerializer.Deserialize<Packet>("{\"Type\":\"auth\"}") is {DesktopStatus:false,DesktopEpoch:0},
+    System.Text.Json.JsonSerializer.Deserialize<Packet>("{\"Type\":\"auth\"}") is {DesktopStatus:false,DesktopEpoch:0,PauseNoticeUpdates:false},
     "desktop state packet roundtrips and legacy peers can omit it");
 using(var desktopFrames=new LatestDesktopFrame()){
     desktopFrames.SetDesktop(firstDesktop!);
@@ -138,7 +145,7 @@ Task.Run(async ()=>{
     using var client=new System.Net.Sockets.TcpClient();
     await client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint,deadline.Token);
     using var receiver=await pending;
-    using var host=new Session("protected-desktop-test",true){Authenticated=true,DesktopStatus=true,RemoteUpdates=true};
+    using var host=new Session("protected-desktop-test",true){Authenticated=true,DesktopStatus=true,RemoteUpdates=true,PauseNoticeUpdates=true};
     using var viewer=new Session("protected-desktop-test",false){Authenticated=true,DesktopStatus=true};
     const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
     typeof(Session).GetField("directClient",ports)!.SetValue(host,client);
@@ -150,7 +157,7 @@ Task.Run(async ()=>{
     typeof(Session).GetField("sendKey",ports)!.SetValue(viewer,returnKey);
     typeof(Session).GetField("receiveKey",ports)!.SetValue(host,(byte[])returnKey.Clone());
     var updateAllowed=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-    int failProbe=0;
+    int failProbe=0,lockReported=0;
     var error=new IOException("Simulated desktop capture failure.");
     var run=DesktopHostStream.RunAsync(host,[new Rectangle(0,0,640,480)],0,
         (_,_,_)=>throw new Exception("Protected desktop accepted input."),
@@ -159,10 +166,14 @@ Task.Run(async ()=>{
         (packet,current)=>{
             if(packet.Type=="appUpdateRequest"&&packet.UpdateRequestId==1)updateAllowed.TrySetResult(current());
             return Task.CompletedTask;
-        });
+        },lockHint:()=>Volatile.Read(ref lockReported)!=0);
     var received=await viewer.ReceiveAsync(deadline.Token);
     Check(viewer.Open(received!.Value.Data) is {Type:"desktopState",DesktopState:{Available:false,Epoch:1}}&&
         !run.IsCompleted,"host announces protected desktop and keeps the direct session open");
+    Volatile.Write(ref lockReported,1);
+    var corrected=await viewer.ReceiveAsync(deadline.Token);
+    Check(viewer.Open(corrected!.Value.Data) is {Type:"desktopState",DesktopState:{Available:false,Epoch:1,Reason:DesktopPauseReason.Locked}},
+        "a late lock hint refreshes the paused viewer without advancing the epoch");
     await viewer.SendAsync(new Packet("appUpdateRequest",DesktopEpoch:1,UpdateRequestId:1));
     Check(!await updateAllowed.Task.WaitAsync(deadline.Token),"protected desktop blocks remote application update");
     Volatile.Write(ref failProbe,1);
@@ -1935,6 +1946,10 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         present.Invoke(form,null);
         Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Locked&&!updateButton.Enabled,
             "a viewer joining an already locked host stays connected with protected actions disabled");
+        slot.SetDesktop(new DesktopControlState(1,false,DesktopPauseReason.SystemPrompt));
+        present.Invoke(form,null);
+        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Protected&&waitSurface.Detail.Contains("UAC")&&!updateButton.Enabled,
+            "a pause hint change refreshes the view and leaves actions disabled");
         slot.SetDesktop(new DesktopControlState(2,true));
         present.Invoke(form,null);
         Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Restoring&&!updateButton.Enabled,

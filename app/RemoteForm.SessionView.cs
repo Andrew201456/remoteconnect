@@ -160,6 +160,7 @@ internal sealed partial class RemoteForm
         displayedCursor=state.Kind;screen.Cursor=RemoteCursor.Resolve(state.Kind);
     }
 
+    DesktopPauseReason shownPauseReason;
     void PresentLatestDesktop()
     {
         if(!CanControl||!Visible||WindowState==FormWindowState.Minimized||latestDesktop is not { } slot)return;
@@ -168,7 +169,14 @@ internal sealed partial class RemoteForm
         }
         bool tracksDesktop=session?.DesktopStatus==true;
         var pending=slot.Take(out var desktop);
+        if(tracksDesktop&&desktop.Epoch>0&&!desktop.Available&&desktop.Epoch==shownDesktopStateEpoch&&
+            desktop.Reason!=shownPauseReason){
+            shownPauseReason=desktop.Reason;
+            desktopPaused.ShowDesktopState(desktop);
+            status.Text=desktopPaused.Title;
+        }
         if(tracksDesktop&&desktop.Epoch>0&&desktop.Epoch!=shownDesktopStateEpoch){
+            shownPauseReason=desktop.Reason;
             CancelClipboardImagePaste();
             shownDesktopStateEpoch=desktop.Epoch;
             lastReceivedAt=lastStatsAt=Environment.TickCount64;

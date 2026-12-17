@@ -8,11 +8,13 @@ internal static class DesktopHostStream
     internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Func<bool>,Task<bool>> input,
         Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,
         Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<bool,Task> audioStatus,
-        Func<DesktopAvailability>? probeDesktop=null,Func<Packet,Func<bool>,Task>? updateApp=null,Func<Task>? filePermissionChanged=null)
+        Func<DesktopAvailability>? probeDesktop=null,Func<Packet,Func<bool>,Task>? updateApp=null,Func<Task>? filePermissionChanged=null,
+        Func<bool?>? lockHint=null)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
         probeDesktop??=DesktopAvailabilityCheck.Read;
+        lockHint??=WindowsSessionLock.IsLocked;
         var flow=new DesktopFrameWindow();
         var upload=new ScreenUploadBudget(s.IsDirectLan);
         var engine=s.HasRtcVideoLane?new DesktopStreamEngine():null;
@@ -250,9 +252,28 @@ internal static class DesktopHostStream
             long lastLayoutPoll=0,lastLayoutReport=0;
             LiveHostStats? latestStats=null;
             Task? statsOutgoing=null;
+            DesktopControlState? lastNotice=null;
+            long nextNoticeCheck=0;
+            async Task SendNotice(DesktopControlState notice,long now){
+                await s.SendAsync(new Packet("desktopState",DesktopState:notice))
+                    .WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
+                lastNotice=notice;
+                nextNoticeCheck=now+600;
+            }
             async Task ObserveDesktop(DesktopAvailability availability,long now){
                 nextDesktopProbe=now+120;
-                if(desktopGate.Observe(availability,now) is not { } desktopState)return;
+                if(desktopGate.Observe(availability,now) is not { } desktopState){
+                    // Lock notifications may lag the first pause. Only update the
+                    // viewer's text. Never reset video or mutate desktop readiness.
+                    if(s.PauseNoticeUpdates&&lastNotice is {Available:false} previous&&
+                        availability!=DesktopAvailability.Interactive&&now>=nextNoticeCheck){
+                        nextNoticeCheck=now+600;
+                        var correction=previous.DescribePause(availability,lockHint());
+                        if(correction.IsPauseCorrectionFor(previous))
+                            await SendNotice(correction,now).ConfigureAwait(false);
+                    }
+                    return;
+                }
                 flow.SetDesktopAvailable(desktopState.Available,now);
                 if(availability==DesktopAvailability.Protected)sourceRetries=0;
                 if(outgoing!=null){await outgoing.ConfigureAwait(false);outgoing=null;}
@@ -274,9 +295,8 @@ internal static class DesktopHostStream
                     audioWanted=false;
                 }
                 if(s.DesktopStatus){
-                    var notice=desktopState.Available?desktopState:desktopState.DescribePause(availability,WindowsSessionLock.IsLocked());
-                    await s.SendAsync(new Packet("desktopState",DesktopState:notice))
-                        .WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
+                    var notice=desktopState.Available?desktopState:desktopState.DescribePause(availability,lockHint());
+                    await SendNotice(notice,now).ConfigureAwait(false);
                 }
                 if(!desktopState.Available&&audioActive){
                     audioActive=false;
