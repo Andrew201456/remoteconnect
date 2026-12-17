@@ -304,7 +304,7 @@ internal static class DesktopHostStream
                 }
                 StreamTrace.Write($"host desktop available={desktopState.Available} epoch={desktopState.Epoch} probe={availability}");
             }
-            StreamTrace.Write($"host started path={s.TransportLabel} engine={(engine!=null?DesktopStreamEngine.Name:"legacy")} split_video={s.HasRtcVideoLane}");
+            StreamTrace.Write($"host started path={s.TransportLabel} engine={(engine!=null?DesktopStreamEngine.Name:"legacy")} split_video={s.HasRtcVideoLane} version={Updater.Current.ToString(3)}");
             while(!token.IsCancellationRequested){
                 if(outgoing is {IsCompleted:true}){await outgoing.ConfigureAwait(false);outgoing=null;}
                 if(cursorOutgoing is {IsCompleted:true}){await cursorOutgoing.ConfigureAwait(false);cursorOutgoing=null;}

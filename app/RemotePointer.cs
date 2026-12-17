@@ -22,20 +22,10 @@ internal static class RemotePointer
     internal static unsafe bool Send(Point point,Rectangle desktop,uint action=0,int data=0)
     {
         if(!desktop.Contains(point))return false;
-        // Submit motion once. A synchronous physical warp + readback for every
-        // move could discard the event before Windows even got a mouse message.
-        // On button/wheel packets still require a verified destination; a
-        // clipped cursor must never turn a remote click into a click elsewhere.
-        if(action!=0&&(!TryGetPosition(out var actual)||actual!=point)){
-            if(!SetPhysicalCursorPos(point.X,point.Y)){
-                TraceFailure($"native pointer positioning rejected win32={Marshal.GetLastWin32Error()}");
-                return false;
-            }
-            if(!TryGetPosition(out actual)||!Near(actual,point)){
-                TraceFailure("native pointer positioning not confirmed; action withheld");
-                return false;
-            }
-        }
+        // Motion is one queued event. For clicks and scrolling use the same
+        // screen coordinate space as WinForms and SystemInformation.VirtualScreen.
+        // A click can arrive without a prior move (e.g. after coalescing).
+        if(action!=0&&!ConfirmDestination(point))return false;
         Point normalized=ToAbsolute(point,desktop);
         Input* events=stackalloc Input[2];
         events[0]=new Input{Mouse=new MouseInput{X=normalized.X,Y=normalized.Y,Flags=Move|Absolute|VirtualDesk}};
@@ -52,10 +42,28 @@ internal static class RemotePointer
         return false;
     }
 
+    static bool ConfirmDestination(Point target)
+    {
+        if(TryGetPosition(out var actual)&&actual==target)return true;
+        if(!SetCursorPos(target.X,target.Y)){
+            TraceFailure($"cursor move failed win32={Marshal.GetLastWin32Error()}");
+            return false;
+        }
+        // Windows may clip an otherwise successful move. Never act at
+        // a different position or relax another application's cursor clip.
+        if(!TryGetPosition(out actual)){
+            TraceFailure($"cursor check failed win32={Marshal.GetLastWin32Error()}");
+            return false;
+        }
+        if(actual==target)return true;
+        TraceFailure("cursor destination mismatch; mouse action withheld");
+        return false;
+    }
+
     internal static bool Near(Point actual,Point target)=>
         Math.Abs((long)actual.X-target.X)<=2&&Math.Abs((long)actual.Y-target.Y)<=2;
 
-    internal static bool TryGetPosition(out Point position)=>GetPhysicalCursorPos(out position);
+    internal static bool TryGetPosition(out Point position)=>GetCursorPos(out position);
 
     static void TraceFailure(string message){
         // Bounded diagnostics without pointer coordinates, keys or clipboard.
@@ -92,11 +100,11 @@ internal static class RemotePointer
 
     [DllImport("user32.dll",SetLastError=true)]
     [return:MarshalAs(UnmanagedType.Bool)]
-    static extern bool SetPhysicalCursorPos(int x,int y);
+    static extern bool SetCursorPos(int x,int y);
 
     [DllImport("user32.dll",SetLastError=true)]
     [return:MarshalAs(UnmanagedType.Bool)]
-    static extern bool GetPhysicalCursorPos(out Point point);
+    static extern bool GetCursorPos(out Point point);
 
     [DllImport("user32.dll",SetLastError=true)]
     static extern unsafe uint SendInput(uint count,Input* inputs,int size);

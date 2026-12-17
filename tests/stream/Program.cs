@@ -1327,6 +1327,19 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
             deadline=Environment.TickCount64+1000;
             while(clicks==0&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
             Check(clicks==1,"native mouse input delivers exactly one click");
+
+            // A stationary viewer can click immediately after the host has
+            // moved the cursor elsewhere. No preparatory viewer move is sent.
+            Point away=pointerTarget.PointToScreen(new Point(pointerTarget.Width+15,pointerTarget.Height+15));
+            Check(RemotePointer.Send(away,nativeBounds),"move outside before a direct click");
+            deadline=Environment.TickCount64+1000;
+            while(Cursor.Position!=away&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
+            Check(Cursor.Position==away,"host cursor starts outside the direct click target");
+            Check(Deliver("down",1)&&Deliver("up",1),"press and release without a prior viewer move");
+            deadline=Environment.TickCount64+1000;
+            while(clicks<2&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
+            Application.DoEvents();
+            Check(clicks==2&&Cursor.Position==target,"direct click reaches the requested button exactly once");
         }finally{
             activeInput.SetValue(form,inputPrior);
             RemotePointer.Send(target,nativeBounds,4);RemotePointer.Send(saved,nativeBounds);form.Controls.Remove(pointerTarget);Application.DoEvents();
