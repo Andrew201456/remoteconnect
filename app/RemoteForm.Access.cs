@@ -630,7 +630,7 @@ internal sealed partial class RemoteForm
         HideAccessNotice();
         var notice = new AccessNoticeForm {
             Text = $"{Program.AppName} • Εισερχόμενη σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
-            ControlBox = true, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
+            ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = true, StartPosition = FormStartPosition.Manual,
             Icon=FlameMark.AppIcon,
             BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(350,161),
             Font = new Font("Segoe UI",10,FontStyle.Bold)

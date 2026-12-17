@@ -20,7 +20,7 @@ internal static class DesktopHostStream
         var engine=s.HasRtcVideoLane?new DesktopStreamEngine():null;
         var desktopGate=new DesktopSessionGate();
         int mode=initialMode,videoRestart=0;
-        long lastInputAt=0,lastActionAt=0;
+        long lastInputAt=0,lastActionAt=0,lastMotionAt=0;
         var options=s.LiveTuning?LiveStreamOptions.ForProfile(initialMode):new LiveStreamOptions();
         var selection=new MonitorSelection(0,0);
         if(s.MultiMonitor)await s.SendAsync(new Packet("monitors",Monitors:displays.Select((r,i)=>new MonitorInfo(i,r.Width,r.Height)).ToArray())).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
@@ -186,6 +186,7 @@ internal static class DesktopHostStream
                             lastInputFailed=now;
                             StreamTrace.Write("host input dispatch rejected");
                         }
+                        if(applied&&packet.Type=="move")Interlocked.Exchange(ref lastMotionAt,now);
                         if(applied&&packet.Type=="move"&&packet.InputStamp>0&&inputEcho==null&&now-lastEcho>=150){
                             lastEcho=now;
                             inputEcho=s.SendAsync(new Packet("inputAck",InputStamp:packet.InputStamp));
@@ -290,6 +291,7 @@ internal static class DesktopHostStream
                 if(availability==DesktopAvailability.Protected)sourceRetries=0;
                 if(outgoing!=null){await outgoing.ConfigureAwait(false);outgoing=null;}
                 video.Reset();
+                Interlocked.Exchange(ref lastMotionAt,0);
                 Interlocked.Exchange(ref latestStats,null);
                 sentEpoch=-1;
                 lastVideo=lastIdle=lastSentAt=0;
@@ -433,6 +435,7 @@ internal static class DesktopHostStream
                 bool switched=current.Epoch!=sentEpoch;
                 long lastInput=Interlocked.Read(ref lastInputAt);
                 bool interacting=lastInput!=0&&now-lastInput<750;
+                video.VerifyHover(Interlocked.Read(ref lastMotionAt));
                 List<VideoFrame>? frames;
                 DesktopAvailability failedDesktop=DesktopAvailability.Interactive;
                 try{

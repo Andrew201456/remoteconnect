@@ -574,6 +574,8 @@ internal sealed partial class RemoteForm
         int originalHeight;
         internal void ShowReview(Label hint)
         {
+            // A new local review needs a visible notice before we acknowledge it.
+            if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
             if(reviewTimer==null){
                 originalHeight=ClientSize.Height;
                 reviewTimer=new System.Windows.Forms.Timer{Interval=LocalReviewNotice.CooldownMs};
@@ -595,11 +597,6 @@ internal sealed partial class RemoteForm
             base.Dispose(disposing);
         }
         protected override bool ShowWithoutActivation => true;
-        protected override void OnResize(EventArgs e){
-            base.OnResize(e);
-            if(Visible&&!Disposing&&WindowState==FormWindowState.Minimized)
-                WindowState=FormWindowState.Normal;
-        }
 
         protected override void OnHandleCreated(EventArgs e)
         {

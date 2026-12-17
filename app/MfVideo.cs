@@ -254,6 +254,10 @@ internal sealed class MfDesktopCapture:IDisposable
 
     long verifyUntil;
     internal void VerifyAfterResume(long now)=>verifyUntil=now+1500;
+    // Shell previews may open well after the last move. Only sample if
+    // DXGI is quiet and let the existing RGB comparison skip unchanged pixels.
+    internal static long HoverDeadline(long lastMotion)=>lastMotion>0?lastMotion+3000:0;
+    internal void VerifyHover(long lastMotion)=>verifyUntil=Math.Max(verifyUntil,HoverDeadline(lastMotion));
     internal static bool ShouldProbeGdi(bool active,long now,long lastDxgi,long lastProbe,long verifyUntil=0)=>
         (active&&now-lastDxgi>=32&&now-lastProbe>=16)||
         (now<verifyUntil&&now-lastDxgi>=150&&now-lastProbe>=150);

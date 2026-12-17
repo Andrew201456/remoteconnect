@@ -19,6 +19,18 @@ internal static class RemotePointer
         }
     }
 
+    internal static bool MoveForHover(Point point,Rectangle desktop)
+    {
+        if(!desktop.Contains(point))return false;
+        // A redraw can produce a viewer MouseMove with no physical movement.
+        // Leave a stationary pointer alone so shell hover timers can expire.
+        if(TryGetPosition(out var actual)&&actual==point)return true;
+        // Match the screen coordinates used by clicks, without sending a
+        // second mouse event. Preserve native queued motion as a fallback.
+        if(SetCursorPos(point.X,point.Y))return true;
+        return Send(point,desktop);
+    }
+
     internal static unsafe bool Send(Point point,Rectangle desktop,uint action=0,int data=0)
     {
         if(!desktop.Contains(point))return false;

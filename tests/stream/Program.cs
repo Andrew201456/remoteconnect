@@ -1300,6 +1300,10 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         // SendInput's return count or manually raised WinForms events.
         using var pointerTarget=new Button{Text="Pointer test",Bounds=new Rectangle(20,20,160,50)};
         form.Controls.Add(pointerTarget);pointerTarget.BringToFront();
+        using var previewPanel=new Panel{Bounds=new Rectangle(20,90,120,54),BackColor=Color.Lime,Visible=false};
+        form.Controls.Add(previewPanel);
+        previewPanel.BringToFront();
+        pointerTarget.MouseHover+=(_,_)=>previewPanel.Show();
         using var inputPeer=new Session("native-input-test",true){Authenticated=true};
         const System.Reflection.BindingFlags inputFlags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
         var activeInput=typeof(RemoteForm).GetField("inputSession",inputFlags)!;
@@ -1327,6 +1331,26 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
             long deadline=Environment.TickCount64+1000;
             while(enters==0&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
             Check(RemotePointer.TryGetPosition(out var observed)&&RemotePointer.Near(observed,target)&&enters>0,"pointer positioning produces native hover on the target");
+            // WM_MOUSEHOVER fires after the dwell time, unlike MouseEnter.
+            deadline=Environment.TickCount64+Math.Max(2500,SystemInformation.MouseHoverTime+1500);
+            while(!previewPanel.Visible&&Environment.TickCount64<deadline){
+                Application.DoEvents();Thread.Sleep(10);
+            }
+            Check(previewPanel.Visible&&clicks==0,"stationary pointer triggers a Windows MouseHover preview before any click");
+            previewPanel.Refresh();
+            using(var previewCapture=new NativeDesktopBuffer(8,8)){
+                var probe=previewPanel.PointToScreen(new Point(12,12));
+                bool seen=false;
+                deadline=Environment.TickCount64+1200;
+                do{
+                    Application.DoEvents();
+                    previewCapture.CopyDesktop(new Rectangle(probe,new Size(8,8)),new Rectangle(0,0,8,8),false);
+                    var pixel=previewCapture.Image.GetPixel(4,4);
+                    seen=pixel.G>200&&pixel.R<60&&pixel.B<60;
+                    if(!seen)Thread.Sleep(15);
+                }while(!seen&&Environment.TickCount64<deadline);
+                Check(seen,"desktop capture includes the delayed hover preview");
+            }
             Check(Deliver("down",1),"native left-button press submitted");
             Check(Deliver("up",1),"native left-button release submitted");
             deadline=Environment.TickCount64+1000;
@@ -1514,6 +1538,11 @@ Check(!MfDesktopCapture.BitrateRestartNeeded(3200000,3000000)&&MfDesktopCapture.
 Check(!MfDesktopCapture.ShouldProbeGdi(false,1000,0,0)&&!MfDesktopCapture.ShouldProbeGdi(true,1000,975,0)&&
     !MfDesktopCapture.ShouldProbeGdi(true,1000,800,990)&&MfDesktopCapture.ShouldProbeGdi(true,1000,965,980),
     "normal desktop verification probes are interaction-only and rate limited");
+Check(MfDesktopCapture.ShouldProbeGdi(false,2600,1000,2150,MfDesktopCapture.HoverDeadline(1000))&&
+    !MfDesktopCapture.ShouldProbeGdi(false,2600,2550,2150,MfDesktopCapture.HoverDeadline(1000))&&
+    !MfDesktopCapture.ShouldProbeGdi(false,4000,1000,2150,MfDesktopCapture.HoverDeadline(1000))&&
+    MfDesktopCapture.HoverDeadline(0)==0,
+    "late hover previews are checked only while DXGI is quiet and expire after three seconds");
 Check(MfDesktopCapture.ShouldProbeGdi(false,1000,800,850,1100)&&
     !MfDesktopCapture.ShouldProbeGdi(false,1000,880,800,1100)&&
     !MfDesktopCapture.ShouldProbeGdi(false,1000,800,851,1100)&&
@@ -2100,7 +2129,7 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var notice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
     Application.DoEvents();
-    Check(notice.Text.StartsWith("FlameDesk •")&&notice.Visible&&notice.WindowState==FormWindowState.Normal&&notice.TopMost&&!notice.MinimizeBox&&notice.ShowInTaskbar&&notice.Owner==null&&
+    Check(notice.Text.StartsWith("FlameDesk •")&&notice.Visible&&notice.WindowState==FormWindowState.Normal&&notice.TopMost&&notice.MinimizeBox&&notice.ShowInTaskbar&&notice.Owner==null&&
         notice.GetType().GetField("taskbarIdentitySet",ports)!.GetValue(notice) is true,
         "incoming connection has a visible topmost stop window");
     var audio=(Task)formType.GetMethod("SetAudioNoticeAsync",ports)!.Invoke(noticeOwner,[incoming,true])!;
@@ -2108,6 +2137,11 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     while(!audio.IsCompleted&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(10);}
     Check(audio.IsCompletedSuccessfully&&notice.WindowState==FormWindowState.Normal&&notice.TopMost,
         "audio status preserves the visible connection alert");
+    notice.WindowState=FormWindowState.Minimized;
+    Application.DoEvents();
+    Check(notice.WindowState==FormWindowState.Minimized&&notice.ShowInTaskbar&&!incoming.Token.IsCancellationRequested&&
+        ReferenceEquals(formType.GetField("session",ports)!.GetValue(noticeOwner),incoming),
+        "minimizing the incoming notice keeps the connection active on the taskbar");
     formType.GetMethod("RestoreAccessNotice",ports)!.Invoke(noticeOwner,null);
     Check(notice.Visible&&notice.WindowState==FormWindowState.Normal,"the connection window can be restored");
     var filePermission=Children(notice).OfType<Button>().Single(b=>b.Name=="IncomingClipboardFiles");
@@ -2129,7 +2163,9 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     Check(!ShowReview(true),"a different peer key cannot trigger local review");
     pins["123456789"]="key-A";
     Check(!ShowReview(false),"expired desktops cannot post local reminders");
-    Check(ShowReview(true)&&hint.Text==LocalReviewNotice.Body&&hint.Visible&&notice.TopMost&&
+    notice.WindowState=FormWindowState.Minimized;
+    Application.DoEvents();
+    Check(ShowReview(true)&&notice.WindowState==FormWindowState.Normal&&hint.Text==LocalReviewNotice.Body&&hint.Visible&&notice.TopMost&&
         Children(notice).OfType<Button>().Any(b=>b.Name=="IncomingStop"&&b.Visible&&b.Enabled&&notice.ClientRectangle.Contains(b.Bounds)),
         "a pinned peer can show a fixed reminder while the stop button remains visible");
     notice.Close();

@@ -199,7 +199,9 @@ internal sealed partial class RemoteForm
                 return true;
             }
         }else if(p.Type=="move"){
-            return RemotePointer.Send(point,virtualScreen);
+            return heldButtons.Count==0&&p.Button==0
+                ?RemotePointer.MoveForHover(point,virtualScreen)
+                :RemotePointer.Send(point,virtualScreen);
         }
         return false;
     }
