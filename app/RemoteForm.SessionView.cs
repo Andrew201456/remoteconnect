@@ -651,9 +651,18 @@ internal sealed partial class RemoteForm
             if(taskbarWindow!=0)WindowChrome.FlashTaskbar(taskbarWindow,false);
         }
 
+        void CloseArrival()
+        {
+            // Moving focus between the tip and notice can re-enter activation.
+            // Detach first, and never dispose the same HWND twice.
+            var tip=arrival;
+            arrival=null;
+            if(tip is {IsDisposed:false})tip.Dispose();
+        }
+
         protected override void OnActivated(EventArgs e)
         {
-            arrival?.Dispose();
+            CloseArrival();
             StopAttention();
             base.OnActivated(e);
         }
@@ -687,7 +696,7 @@ internal sealed partial class RemoteForm
             base.OnHandleDestroyed(e);
         }
         protected override void Dispose(bool disposing){
-            if(disposing){arrival?.Dispose();reviewTimer?.Dispose();}
+            if(disposing){CloseArrival();reviewTimer?.Dispose();}
             base.Dispose(disposing);
         }
     }

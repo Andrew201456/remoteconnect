@@ -14,7 +14,8 @@ permissions:
   contents: write
 concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'remoteconnect-stable' || github.ref }}
-  cancel-in-progress: false
+  # Only an explicitly marked superseding build may interrupt a running build.
+  cancel-in-progress: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[supersede-build]') }}
 jobs:
   build:
     runs-on: windows-latest
@@ -31,6 +32,7 @@ jobs:
       - name: Test relay and reconnection
         run: node --test tests/direct.mjs
       - name: Test screen updates and updater
+        timeout-minutes: 8
         env:
           FLAMESUPPORT_UI_PREVIEW: '1'
           FLAMESUPPORT_TEST_AVC444: '1'

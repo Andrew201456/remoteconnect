@@ -11,6 +11,11 @@ internal sealed partial class RemoteForm
     const string DisconnectHint="Κλείσε το παράθυρο για αποσύνδεση.";
     const string ReviewLabel="Αίτημα τοπικού ελέγχου UAC";
 
+    // Injectable presentation only: the response never grants elevated access.
+    internal Func<IWin32Window,DialogResult> LocalReviewDialog {get;set;}=static owner=>
+        MessageBox.Show(owner,LocalReviewNotice.Body,ReviewLabel,
+            MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+
     bool IsReviewPeer(Session active)=>active.Host&&active.PeerId is { } id&&
         active.PeerKey is {Length:>0} key&&allowedPeers.TryGetValue(id,out var pinned)&&pinned==key;
 
@@ -23,8 +28,7 @@ internal sealed partial class RemoteForm
         if(notice.WindowState==FormWindowState.Minimized)notice.WindowState=FormWindowState.Normal;
         if(!notice.Visible)notice.Show();
         notice.Activate();
-        var decision=MessageBox.Show(notice,LocalReviewNotice.Body,ReviewLabel,
-            MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+        var decision=LocalReviewDialog(notice);
         // This response acknowledges display only, not a UAC decision.
         AccessAudit.Record(active.PeerId,decision==DialogResult.Yes?
             "UAC · Ο τοπικός χρήστης επέλεξε να ελέγξει την προτροπή":

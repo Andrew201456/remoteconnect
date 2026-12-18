@@ -2174,6 +2174,13 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
         "the restored incoming window exposes local file permission");
     Check(Children(notice).OfType<Button>().Any(b=>b.Name=="IncomingStop"&&b.Visible&&b.Enabled&&notice.ClientRectangle.Contains(b.Bounds)),"active session stop is visible");
     var hint=Children(notice).OfType<Label>().Single(b=>b.Name=="IncomingReview");
+    int reviewDialogs=0;
+    noticeOwner.LocalReviewDialog=owner=>{
+        Check(ReferenceEquals(owner,notice)&&notice.Visible&&notice.WindowState==FormWindowState.Normal,
+            "the informational review dialog is owned by the restored local notice");
+        reviewDialogs++;
+        return DialogResult.No;
+    };
     var sendReview=formType.GetMethod("ShowLocalReviewAsync",ports)!;
     bool ShowReview(bool fresh){
         var sent=(Task<bool>)sendReview.Invoke(noticeOwner,[incoming,(Func<bool>)(()=>fresh)])!;
@@ -2185,16 +2192,16 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     incoming.PeerKey="key-A";
     var pins=new Dictionary<string,string>{{"123456789","key-B"}};
     formType.GetField("allowedPeers",ports)!.SetValue(noticeOwner,pins);
-    Check(!ShowReview(true),"a different peer key cannot trigger local review");
+    Check(!ShowReview(true)&&reviewDialogs==0,"a different peer key cannot trigger local review");
     pins["123456789"]="key-A";
-    Check(!ShowReview(false),"expired desktops cannot post local reminders");
+    Check(!ShowReview(false)&&reviewDialogs==0,"expired desktops cannot post local reminders");
     notice.WindowState=FormWindowState.Minimized;
     Application.DoEvents();
-    Check(ShowReview(true)&&NoticeConnected()&&hint.Text==LocalReviewNotice.Body&&FlashRequested()&&
-        notice.WindowState==FormWindowState.Minimized,"a new local reminder requests attention without opening the taskbar window");
-    RestoreNotice();
+    Check(ShowReview(true)&&reviewDialogs==1&&NoticeConnected()&&
+        notice.WindowState==FormWindowState.Normal,
+        "an informational review restores the notice and acknowledges display even when declined");
     Check(NoticeConnected()&&!FlashRequested()&&notice.ClientSize==noticeSize&&hint.Visible&&
-        notice.ClientRectangle.Contains(stopAccess.Bounds),"a review reminder stays visible alongside the stop button after restore");
+        notice.ClientRectangle.Contains(stopAccess.Bounds),"the stop button remains available after local review");
     stopAccess.PerformClick();
     Check(notice.IsDisposed&&formType.GetField("session",ports)!.GetValue(noticeOwner)==null&&
         formType.GetField("accepted",ports)!.GetValue(noticeOwner) is false&&incoming.Token.IsCancellationRequested,
@@ -2207,6 +2214,13 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     var nextNotice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
     Application.DoEvents();
     Check(Arrivals().Length==1&&nextNotice.WindowState==FormWindowState.Minimized,"another PC gets a fresh arrival hint and taskbar entry");
+    var liveTip=Arrivals().Single();
+    RestoreNotice();
+    Check(liveTip.IsDisposed&&nextNotice.WindowState==FormWindowState.Normal,"restoring while the arrival tip is live dismisses it once");
+    SendMessageW(nextNotice.Handle,0x0112,0xf020,0);
+    Application.DoEvents();
+    Check(nextNotice.WindowState==FormWindowState.Minimized&&!nextNotice.IsDisposed&&!next.Token.IsCancellationRequested,
+        "minimizing after a live arrival tip preserves the session");
     formType.GetMethod("End",ports)!.Invoke(noticeOwner,["Offline",false]);
     var retryTimer=(System.Windows.Forms.Timer)formType.GetField("listenerRetry",ports)!.GetValue(noticeOwner)!;
     Check(!retryTimer.Enabled,"preview host teardown does not schedule a listener after UI shutdown");
