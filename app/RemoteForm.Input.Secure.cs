@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 internal sealed partial class RemoteForm
 {
     // Secure-desktop input path used when OpenInputDesktop fails (UAC / Winlogon)
@@ -11,7 +9,6 @@ internal sealed partial class RemoteForm
 
         try
         {
-            // Confirm the helper still sees a desktop before spending time on coordinates.
             var probe = await SecureDesktopBridge.ProbeAsync(active.Token).ConfigureAwait(false);
             if (!probe.Available || !current()) return false;
 
@@ -33,7 +30,6 @@ internal sealed partial class RemoteForm
             if (packet.Type == "wheel")
             {
                 int delta = Math.Clamp(packet.Delta, -1200, 1200);
-                // MOUSEEVENTF_WHEEL = 0x0800
                 return await SecureDesktopBridge.ButtonAsync(0x0800, delta, point.X, point.Y, active.Token).ConfigureAwait(false);
             }
 
@@ -52,28 +48,5 @@ internal sealed partial class RemoteForm
             StreamTrace.Write("secure desktop input failed: " + ex.GetType().Name);
             return false;
         }
-    }
-
-    // Prefer the normal interactive path. Fall back to the helper only when
-    // Windows has switched away from Default and the helper answers.
-    async Task<bool> DispatchDesktopInputWithSecureFallbackAsync(Session active, Packet packet, Rectangle display, Func<bool> current)
-    {
-        var availability = DesktopAvailabilityCheck.Read();
-        if (availability == DesktopAvailability.Interactive)
-            return await DispatchDesktopInputAsync(active, packet, display, current).ConfigureAwait(false);
-
-        if (availability == DesktopAvailability.Protected &&
-            SecureDesktopBridge.RecentlyAvailable(Environment.TickCount64))
-            return await DispatchSecureDesktopInputAsync(active, packet, display, current).ConfigureAwait(false);
-
-        // One opportunistic probe so the first UAC frame can open the gate.
-        if (availability == DesktopAvailability.Protected)
-        {
-            var probe = await SecureDesktopBridge.ProbeAsync(active.Token).ConfigureAwait(false);
-            if (probe.Available)
-                return await DispatchSecureDesktopInputAsync(active, packet, display, current).ConfigureAwait(false);
-        }
-
-        return await DispatchDesktopInputAsync(active, packet, display, current).ConfigureAwait(false);
     }
 }
