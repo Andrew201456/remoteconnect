@@ -635,7 +635,7 @@ internal sealed partial class RemoteForm
         noticeSession=active;
         var notice = new AccessNoticeForm {
             Text = $"{Program.AppName} • Ενεργή σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
-            ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = false, StartPosition = FormStartPosition.CenterScreen,
+            ControlBox = true, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = true, TopMost = false, StartPosition = FormStartPosition.CenterScreen,
             Icon=FlameMark.AppIcon,
             BackColor = Color.FromArgb(155,35,45), ForeColor = Color.White, ClientSize = new Size(380,213),
             Font = new Font("Segoe UI",10,FontStyle.Bold)
