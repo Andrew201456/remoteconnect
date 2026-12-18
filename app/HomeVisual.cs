@@ -78,7 +78,6 @@ internal sealed class HomeNavigation : Panel
 }
 
 
-// Unknown-duration loading indicator: no invented completion percentage.
 internal sealed class ConnectionLoadingBar : Control
 {
     readonly System.Windows.Forms.Timer animation=new(){Interval=15};
@@ -134,8 +133,6 @@ internal sealed class ConnectionLoadingBar : Control
     }
 }
 
-// The animated artwork has its own opaque, buffered HWND. Never invalidate
-// the parent and its transparent labels/buttons on every animation tick.
 internal sealed class HomeHeroPanel : HomeBackgroundLayout
 {
     internal HomeHeroPanel(){
@@ -144,8 +141,6 @@ internal sealed class HomeHeroPanel : HomeBackgroundLayout
     }
 }
 
-// Real download progress, with interpolation between reports and a marquee
-// only during stages for which no completion percentage exists.
 internal sealed class UpdateProgressMotion : IDisposable
 {
     readonly Control owner;
@@ -206,11 +201,6 @@ internal sealed class UpdateProgressMotion : IDisposable
     public void Dispose()=>timer.Dispose();
 }
 
-// One continuous canvas in window coordinates. Its native window region
-// excludes the foreground controls, so animation never paints their HWNDs.
-
- // Static, window-relative gradient. It is rendered in each normal layout's
- // own paint pass, never in an overlay HWND or a cached full-window bitmap.
 internal class HomeBackgroundLayout : TableLayoutPanel
 {
     internal HomeBackgroundLayout(){
@@ -232,13 +222,11 @@ internal class HomeBackgroundLayout : TableLayoutPanel
             Colors=[Color.FromArgb(48,22,82),Color.FromArgb(19,15,39),Color.FromArgb(35,21,65)],
             Positions=[0f,.52f,1f]};
         g.FillRectangle(fill,owner.ClientRectangle);
-        // Static, window-aligned light ribbons; no animation or extra timers.
         var state=g.Save();
         try{
             g.TranslateTransform(-x,-y);
             g.SmoothingMode=SmoothingMode.AntiAlias;
             float w=root.Width,h=root.Height;
-            // Two tapered luminous ribbons, framing the dashboard rather than crossing its cards.
             void Ribbon(PointF start,PointF a,PointF b,PointF end,PointF c,PointF d){
                 using var contour=new GraphicsPath();
                 contour.AddBezier(start,a,b,end);
@@ -275,7 +263,7 @@ internal sealed class DesktopWaitView : Control
     internal DesktopWaitState State{get;private set;}
     internal string Title=>State switch{
         DesktopWaitState.Locked=>"Κλειδωμένα Windows",
-        DesktopWaitState.Protected=>"Προστατευμένη οθόνη Windows",
+        DesktopWaitState.Protected=>"Αίτημα διαχειριστή (UAC)",
         DesktopWaitState.Unavailable=>"Αναμονή εικόνας",
         DesktopWaitState.Restoring=>"Επαναφορά εικόνας",
         _=>"Επανασύνδεση"
@@ -287,14 +275,16 @@ internal sealed class DesktopWaitView : Control
         SetStyle(ControlStyles.Selectable,false);
         TabStop=false;BackColor=Theme.Viewer;ForeColor=Theme.Text;
         AccessibleRole=AccessibleRole.Pane;
-        SetState(DesktopWaitState.Protected);
+        SetState(DesktopWaitState.Restoring);
     }
 
     internal void ShowDesktopState(DesktopControlState desktop){
+        // Protected is no longer published by the host gate. Keep Locked for
+        // true lock-screen pauses only; everything else restores automatically.
         SetState(desktop.Available?DesktopWaitState.Restoring:desktop.Reason switch{
             DesktopPauseReason.Locked=>DesktopWaitState.Locked,
             DesktopPauseReason.Unavailable=>DesktopWaitState.Unavailable,
-            _=>DesktopWaitState.Protected
+            _=>DesktopWaitState.Restoring
         });
     }
 
@@ -302,7 +292,7 @@ internal sealed class DesktopWaitView : Control
         State=state;
         Detail=detail??state switch{
             DesktopWaitState.Locked=>"Μόλις γίνει είσοδος στο άλλο PC, η σύνδεση συνεχίζεται αυτόματα.",
-            DesktopWaitState.Protected=>"Αν εμφανίζεται αίτημα UAC, ο χρήστης πρέπει να απαντήσει τοπικά στο άλλο PC.",
+            DesktopWaitState.Protected=>"Το FlameDesk συνεχίζει την απομακρυσμένη σύνδεση στο UAC.",
             DesktopWaitState.Unavailable=>"Το FlameDesk ελέγχει ξανά αν είναι διαθέσιμη η επιφάνεια εργασίας.",
             _=>"Η εικόνα θα επανέλθει αυτόματα."
         };

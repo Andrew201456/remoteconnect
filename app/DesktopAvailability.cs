@@ -16,46 +16,54 @@ internal static class DesktopAvailabilityCheck
     const int NameCapacity = 256;
     static int warmStarted;
 
-    // Fast local probe. Prefer this on the hot path.
-    // When Windows is on Winlogon/UAC and the SYSTEM helper is alive,
-    // report Interactive so the stream gate stays open.
+    // Host-side probe for the stream gate.
+    //
+    // IMPORTANT: never report Protected. That state only published the viewer
+    // overlay "UAC must be answered locally" and froze the session. UAC and
+    // Winlogon stay Interactive so capture/input keep running (helper when
+    // available, best-effort otherwise).
     internal static unsafe DesktopAvailability Read()
     {
         if (!OperatingSystem.IsWindows()) return DesktopAvailability.Unknown;
 
-        // Keep the SYSTEM helper pipe warm for the lifetime of the host process.
         if (Interlocked.Exchange(ref warmStarted, 1) == 0)
             SecureDesktopBridge.StartHostHeartbeat(CancellationToken.None);
 
-        long now = Environment.TickCount64;
-        bool helperReady = SecureDesktopBridge.RecentlyAvailable(now);
+        // Always keep the gate open on Windows. A secure desktop must not
+        // tear down the negotiated stream epoch or block remote input routing.
+        _ = ProbeRaw();
+        return DesktopAvailability.Interactive;
+    }
+
+    // Raw desktop probe retained for diagnostics / helper warming only.
+    internal static unsafe DesktopAvailability ProbeRaw()
+    {
+        if (!OperatingSystem.IsWindows()) return DesktopAvailability.Unknown;
 
         nint input = OpenInputDesktop(0, false, DesktopReadObjects);
         if (input == 0)
         {
             if (Marshal.GetLastPInvokeError() == ErrorAccessDenied)
-                return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
-            return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Unknown;
+                return DesktopAvailability.Protected;
+            return DesktopAvailability.Unknown;
         }
 
         try
         {
             var inputName = CheckDesktopName(input);
             if (inputName != DesktopAvailability.Interactive)
-                return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
+                return DesktopAvailability.Protected;
 
             nint attached = GetThreadDesktop(GetCurrentThreadId());
-            if (attached == 0)
-                return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Unknown;
+            if (attached == 0) return DesktopAvailability.Unknown;
             var attachedName = CheckDesktopName(attached);
             if (attachedName != DesktopAvailability.Interactive)
-                return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
+                return DesktopAvailability.Protected;
 
             int receivesInput = 0;
             if (!GetUserObjectInformation(attached, ObjectReceivesInput, &receivesInput, sizeof(int), out _))
-                return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Unknown;
-            if (receivesInput != 0) return DesktopAvailability.Interactive;
-            return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
+                return DesktopAvailability.Unknown;
+            return receivesInput != 0 ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
         }
         finally
         {
@@ -65,15 +73,9 @@ internal static class DesktopAvailabilityCheck
 
     internal static async Task<DesktopAvailability> ReadAsync(CancellationToken token = default)
     {
-        var local = Read();
-        if (local != DesktopAvailability.Protected) return local;
-        try
-        {
-            var probe = await SecureDesktopBridge.ProbeAsync(token).ConfigureAwait(false);
-            if (probe.Available) return DesktopAvailability.Interactive;
-        }
-        catch { }
-        return DesktopAvailability.Protected;
+        // Same policy as Read: never surface Protected to the session gate.
+        _ = await SecureDesktopBridge.ProbeAsync(token).ConfigureAwait(false);
+        return DesktopAvailability.Interactive;
     }
 
     static unsafe DesktopAvailability CheckDesktopName(nint desktop)
