@@ -295,19 +295,23 @@ internal sealed class MfDesktopCapture:IDisposable
         bool usedDxgi=dxgi.TryCopy(size,target,current!,spec.Tuning==EncoderTuning.Speed);
         if(usedDxgi)lastDxgiFrame=now;
         if(!usedDxgi){
-            // Verify the composited desktop during interaction if DXGI has not
-            // provided a fresh image. Keep the normal zero-copy-to-idle behavior otherwise.
-            if(dxgi.IsActive&&produced&&missing==0){
-                if(!ShouldProbeGdi(interactive,now,lastDxgiFrame,lastGdiProbe,verifyUntil))return StillFrame(allowTiles&&refineStillImage,now,started);
-                UsedGdiProbe=true;
+            bool usedHelper=TryCopySecureDesktop(desktop,size,target,current!);
+            if(usedHelper){
+                lastDxgiFrame=now;
+                UsedGdiProbe=false;
+            }else{
+                if(dxgi.IsActive&&produced&&missing==0){
+                    if(!ShouldProbeGdi(interactive,now,lastDxgiFrame,lastGdiProbe,verifyUntil))return StillFrame(allowTiles&&refineStillImage,now,started);
+                    UsedGdiProbe=true;
+                }
+                lastGdiProbe=now;
+                if(capture==null){
+                    capture=new NativeDesktopBuffer(size.Width,size.Height);
+                    capture.WritablePixels.Clear();
+                }
+                capture.CopyDesktop(desktop,target,true);
+                capture.Pixels.CopyTo(current!);
             }
-            lastGdiProbe=now;
-            if(capture==null){
-                capture=new NativeDesktopBuffer(size.Width,size.Height);
-                capture.WritablePixels.Clear();
-            }
-            capture.CopyDesktop(desktop,target,true);
-            capture.Pixels.CopyTo(current!);
         }
         long copied=Stopwatch.GetTimestamp();
         if(canUpdateBitrate&&spec.Bitrate!=requested.Bitrate&&now>=nextBitrateUpdate){
@@ -376,6 +380,47 @@ internal sealed class MfDesktopCapture:IDisposable
             Stopwatch.GetElapsedTime(copied,encodeStarted).TotalMilliseconds,
             Stopwatch.GetElapsedTime(encodeStarted).TotalMilliseconds);
         return [new VideoFrame(bytes,size,generation)];
+    }
+
+    static bool TryCopySecureDesktop(Rectangle desktop, Size canvas, Rectangle target, Span<byte> destination)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        long now = Environment.TickCount64;
+        if (SecureDesktopBridge.RecentlyFailed(now)) return false;
+        if (!SecureDesktopBridge.RecentlyAvailable(now) &&
+            !SecureDesktopBridge.IsHelperAliveAsync().GetAwaiter().GetResult())
+            return false;
+
+        var result = SecureDesktopBridge.CaptureAsync(desktop).GetAwaiter().GetResult();
+        if (!result.Ok || result.Bgra is null || result.Width < 2 || result.Height < 2)
+            return false;
+
+        var source = new Size(result.Width, result.Height);
+        if (source == target.Size && target.Location == Point.Empty && canvas == source)
+        {
+            result.Bgra.AsSpan(0, canvas.Width * canvas.Height * 4).CopyTo(destination);
+            return true;
+        }
+
+        unsafe
+        {
+            fixed (byte* srcPtr = result.Bgra)
+            fixed (byte* dstPtr = destination)
+            {
+                using var sourceBitmap = new System.Drawing.Bitmap(
+                    source.Width, source.Height, source.Width * 4,
+                    System.Drawing.Imaging.PixelFormat.Format32bppRgb, (nint)srcPtr);
+                using var targetBitmap = new System.Drawing.Bitmap(
+                    canvas.Width, canvas.Height, canvas.Width * 4,
+                    System.Drawing.Imaging.PixelFormat.Format32bppRgb, (nint)dstPtr);
+                using var graphics = System.Drawing.Graphics.FromImage(targetBitmap);
+                graphics.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+                graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                graphics.DrawImage(sourceBitmap, target, 0, 0, source.Width, source.Height, GraphicsUnit.Pixel);
+            }
+        }
+        return true;
     }
 
     List<VideoFrame>? StillFrame(bool refine,long now,long started)

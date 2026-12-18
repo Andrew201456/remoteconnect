@@ -445,13 +445,16 @@ internal static class DesktopHostStream
                     await ObserveDesktop(failedDesktop,Environment.TickCount64).ConfigureAwait(false);
                     continue;
                 }catch(DesktopSourceException ex){
-                    // The desktop name can already be interactive while GDI still
-                    // has no readable surface. Drop both capture paths and wait
-                    // for the normal stable-desktop gate instead of demoting H.264.
-                    await ObserveDesktop(DesktopAvailability.Unknown,Environment.TickCount64).ConfigureAwait(false);
-                    if(++sourceRetries>MaxSourceRetries)
-                        throw new IOException("Δεν επανήλθε η λήψη εικόνας της επιφάνειας εργασίας.",ex);
+                    video.Reset();
+                    sourceRetries++;
+                    long waitMs = Math.Min(80 + sourceRetries * 40, 400);
                     StreamTrace.Write($"desktop source retry {sourceRetries}/{MaxSourceRetries}: {ex.Message}");
+                    if(sourceRetries>MaxSourceRetries*3){
+                        if(sourceRetries>MaxSourceRetries*12)
+                            throw new IOException("Δεν επανήλθε η λήψη εικόνας της επιφάνειας εργασίας.",ex);
+                        sourceRetries=MaxSourceRetries;
+                    }
+                    try{ await Task.Delay(waitMs, token).ConfigureAwait(false); }catch(OperationCanceledException){ throw; }
                     continue;
                 }catch(Exception ex) when(videoSpec.Fps>VideoWire.RetryFps){
                     StreamTrace.Write("H264 retry at 30 FPS: "+ex.GetType().Name+" "+ex.Message);
