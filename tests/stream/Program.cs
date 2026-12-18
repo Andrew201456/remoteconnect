@@ -111,28 +111,8 @@ Check(System.Text.Json.JsonSerializer.Deserialize<DesktopControlState>("{\"Epoch
     "Windows lock status roundtrips and older hosts can omit the hint");
 var statusPacket=new Packet("desktopState",DesktopStatus:true,DesktopState:restoredDesktop,DesktopEpoch:3);
 Check(System.Text.Json.JsonSerializer.Deserialize<Packet>(System.Text.Json.JsonSerializer.Serialize(statusPacket))==statusPacket&&
-    System.Text.Json.JsonSerializer.Deserialize<Packet>("{\"Type\":\"auth\"}") is {DesktopStatus:false,DesktopEpoch:0,PauseNoticeUpdates:false,LocalReview:false,WindowsChecks:false,CheckReport:null},
+    System.Text.Json.JsonSerializer.Deserialize<Packet>("{\"Type\":\"auth\"}") is {DesktopStatus:false,DesktopEpoch:0,PauseNoticeUpdates:false},
     "desktop state packet roundtrips and legacy peers can omit it");
-{
-    var checkPacket=new Packet("windowsCheckResult",CheckReport:new WindowsCheckReport(CheckOutcome.Report,true,false,
-        new ServiceSummary(8,3,null,null,null,null,null),new(ToolOutcome.Cancelled),new(ToolOutcome.Exited,0)));
-    var checkJson=System.Text.Json.JsonSerializer.Serialize(checkPacket);
-    Check(System.Text.Json.JsonSerializer.Deserialize<Packet>(checkJson)==checkPacket&&
-        !checkJson.Contains("Details")&&!checkJson.Contains("Summary")&&
-        checkPacket.CheckReport!.Details().Contains("3 / 8"),"Windows check report carries structured results only");
-    var health=WindowsChecks.Verification(DiagnosticTool.Dism);
-    var verify=WindowsChecks.Verification(DiagnosticTool.Sfc);
-    Check(health.FileName==Path.Combine(Environment.SystemDirectory,"Dism.exe")&&health.Arguments=="/Online /Cleanup-Image /CheckHealth"&&
-        verify.FileName==Path.Combine(Environment.SystemDirectory,"sfc.exe")&&verify.Arguments=="/verifyonly"&&
-        new[]{health,verify}.All(info=>info.Verb=="runas"&&info.UseShellExecute&&info.WorkingDirectory==Environment.SystemDirectory),
-        "only fixed inbox verification commands use native local consent");
-    bool rejectedTool=false;
-    try{WindowsChecks.Verification((DiagnosticTool)1234);}catch(ArgumentOutOfRangeException){rejectedTool=true;}
-    Check(rejectedTool,"unknown diagnostic cannot resolve an executable");
-    var skipped=WindowsChecks.VerifyAsync(DiagnosticTool.Dism,()=>false,()=>throw new Exception("Stale check started"),CancellationToken.None)
-        .GetAwaiter().GetResult();
-    Check(skipped.Outcome==ToolOutcome.Failed,"a stale local approval cannot start a tool");
-}
 using(var desktopFrames=new LatestDesktopFrame()){
     desktopFrames.SetDesktop(firstDesktop!);
     desktopFrames.Publish(new Bitmap(2,2),5);
@@ -165,7 +145,7 @@ Task.Run(async ()=>{
     using var client=new System.Net.Sockets.TcpClient();
     await client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint,deadline.Token);
     using var receiver=await pending;
-    using var host=new Session("protected-desktop-test",true){Authenticated=true,DesktopStatus=true,RemoteUpdates=true,PauseNoticeUpdates=true,LocalReview=true,WindowsChecks=true};
+    using var host=new Session("protected-desktop-test",true){Authenticated=true,DesktopStatus=true,RemoteUpdates=true,PauseNoticeUpdates=true};
     using var viewer=new Session("protected-desktop-test",false){Authenticated=true,DesktopStatus=true};
     const System.Reflection.BindingFlags ports=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
     typeof(Session).GetField("directClient",ports)!.SetValue(host,client);
@@ -186,9 +166,7 @@ Task.Run(async ()=>{
         (packet,current)=>{
             if(packet.Type=="appUpdateRequest"&&packet.UpdateRequestId==1)updateAllowed.TrySetResult(current());
             return Task.CompletedTask;
-        },lockHint:()=>Volatile.Read(ref lockReported)!=0,
-        localReview:_=>throw new Exception("Displayed reminder on a paused desktop."),
-        windowsChecks:(_,_,_)=>throw new Exception("Displayed check request on a paused desktop."));
+        },lockHint:()=>Volatile.Read(ref lockReported)!=0);
     var received=await viewer.ReceiveAsync(deadline.Token);
     Check(viewer.Open(received!.Value.Data) is {Type:"desktopState",DesktopState:{Available:false,Epoch:1}}&&
         !run.IsCompleted,"host announces protected desktop and keeps the direct session open");
@@ -196,14 +174,8 @@ Task.Run(async ()=>{
     var corrected=await viewer.ReceiveAsync(deadline.Token);
     Check(viewer.Open(corrected!.Value.Data) is {Type:"desktopState",DesktopState:{Available:false,Epoch:1,Reason:DesktopPauseReason.Locked}},
         "a late lock hint refreshes the paused viewer without advancing the epoch");
-    await viewer.SendAsync(new Packet("windowsCheckRequest",DesktopEpoch:1));
-    var blockedCheck=await viewer.ReceiveAsync(deadline.Token);
-    Check(viewer.Open(blockedCheck!.Value.Data) is {Type:"windowsCheckResult",CheckReport:{Outcome:CheckOutcome.Unavailable}},
-        "protected desktop blocks Windows diagnostics and remote consent");
     await viewer.SendAsync(new Packet("localReviewRequest",DesktopEpoch:1));
-    var blockedReminder=await viewer.ReceiveAsync(deadline.Token);
-    Check(viewer.Open(blockedReminder!.Value.Data).Type=="localReviewUnavailable",
-        "a protected desktop rejects a review reminder without exposing the desktop");
+    await viewer.SendAsync(new Packet("windowsCheckRequest",DesktopEpoch:1));
     await viewer.SendAsync(new Packet("appUpdateRequest",DesktopEpoch:1,UpdateRequestId:1));
     Check(!await updateAllowed.Task.WaitAsync(deadline.Token),"protected desktop blocks remote application update");
     Volatile.Write(ref failProbe,1);
@@ -1723,7 +1695,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
     var settingsButton=controls.OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
     Check(!controls.Any(c=>c.Name=="SessionUac"),"viewer toolbar has no external RDP launcher");
-    Check(!controls.Any(c=>c.Name=="SessionLocalReview"),"local review is no longer a toolbar shortcut");
+    Check(!controls.Any(c=>c.Name=="SessionLocalReview"),"remote review is absent from the toolbar");
     var systemButton=controls.OfType<Button>().Single(b=>b.Name=="SessionSystemActions");
     var remoteUpdate=controls.OfType<ActionButton>().Single(b=>b.Name=="RemoteAppUpdate");
     var disconnectButton=controls.OfType<Button>().Single(b=>b.Name=="SessionDisconnect");
@@ -1731,7 +1703,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var toolbarMonitors=controls.OfType<MonitorPicker>().Single(c=>c.Name=="SessionMonitors");
     var sessionPeer=controls.OfType<Label>().Single(label=>label.Name=="SessionPeer");
     var sessionStatus=controls.OfType<Label>().Single(label=>label.Name=="SessionStatus");
-    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Έλεγχος Windows…","Αναφορά ελέγχου","Επανεκκίνηση","Τερματισμός"}),"system actions are on the top toolbar");
+    Check(systemButton.Name=="SessionSystemActions"&&systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text).SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός"}),"system actions are on the top toolbar");
     Check(sessionToolbar is BufferedLayoutPanel {SessionGlass:true}&&
         remoteUpdate.SessionGlass&&remoteUpdate.SessionBareIcon&&
         sessionToolbar.BackColor==Theme.SessionRail&&((ActionButton)disconnectButton).SessionDanger,
@@ -1937,7 +1909,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
                 $"default connected window exposes the rebuilt toolbar shortcuts without clipping (rail={sessionToolbar.ClientSize}, system={systemButton.Visible}, shortcuts={string.Join(", ",expanded.Select(b=>$"{b.Name}:{b.Visible}:{b.Bounds}"))})");
             Check(disconnectButton.Width>=sessionToolbar.LogicalToDeviceUnits(110)&&
                 systemButton.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Select(i=>i.Text)
-                    .SequenceEqual(new[]{"Έλεγχος Windows…","Αναφορά ελέγχου","Επανεκκίνηση","Τερματισμός"}),
+                    .SequenceEqual(new[]{"Επανεκκίνηση","Τερματισμός"}),
                 "wide toolbar keeps one power dropdown and the full disconnect label");
             var laidOut=sessionToolbar.Controls.Cast<Control>().Where(c=>c.Visible&&c.Width>0).OrderBy(c=>c.Left).ToArray();
             Check(laidOut.Zip(laidOut.Skip(1)).All(pair=>pair.First.Right<=pair.Second.Left),
@@ -2023,7 +1995,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         var slot=new LatestDesktopFrame();
         formType.GetField("latestDesktop",ports)!.SetValue(form,slot);
         viewer.PeerKey="test-pinned-key";
-        viewer.WindowsChecks=viewer.SystemActions=viewer.LocalReview=viewer.RemoteUpdates=viewer.DesktopStatus=true;
+        viewer.RemoteUpdates=viewer.DesktopStatus=true;
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
         var waitSurface=Children(form).OfType<DesktopWaitView>().Single();
         var present=formType.GetMethod("PresentLatestDesktop",ports)!;
@@ -2035,10 +2007,6 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         present.Invoke(form,null);
         Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Protected&&waitSurface.Detail.Contains("UAC")&&!updateButton.Enabled,
             "a pause hint change refreshes the view and leaves actions disabled");
-        slot.SetDesktop(new DesktopControlState(1,false,DesktopPauseReason.LocalApproval));
-        present.Invoke(form,null);
-        Check(waitSurface.State==DesktopWaitState.LocalApproval&&!updateButton.Enabled,
-            "a local Windows review has a distinct paused screen and cannot accept remote actions");
         slot.SetDesktop(new DesktopControlState(2,true));
         present.Invoke(form,null);
         Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Restoring&&!updateButton.Enabled,
@@ -2068,15 +2036,13 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
                 pointerPacket.X==5000&&pointerPacket.Y==5000&&pointerPacket.Button==(mouseButton==MouseButtons.Left?1:0),
                 "restored viewer sends ordered "+expectedType+" on the active monitor and desktop");
         }
-        var healthButton=Children(form).OfType<Button>().Single(b=>b.Name=="SessionSystemActions");
-        var checkItem=healthButton.ContextMenuStrip!.Items["RequestWindowsCheck"]!;
-        checkItem.PerformClick();
-        checkItem.PerformClick();
-        Packet checkRequest;
-        do{checkRequest=ReadMonitor();}while(checkRequest.Type=="release");
-        Check(checkRequest is {Type:"windowsCheckRequest",DesktopEpoch:2,CheckReport:null}&&slot.CheckPending==1,
-            "the toolbar requests one local decision for the current desktop without remote parameters");
+        var updateCard=Children(form).OfType<RemoteUpdatePanel>().Single();
+        var collapse=Children(updateCard).OfType<Button>().Single(b=>b.Name=="RemoteUpdateFold");
+        Children(form).Single(c=>c.Name=="SessionPeer").Text="PC 123 456 789";
         updateButton.PerformClick();
+        Check(updateCard.Visible&&updateCard.Stage==UpdatePanelStage.Checking&&updateCard.Percent==null&&
+            form.ClientRectangle.Contains(updateCard.Bounds)&&updateCard.Top>overlay.Bottom,
+            "remote update opens a separate card below the toolbar before a percentage is known");
         Packet request;
         do{request=ReadMonitor();}while(request.Type=="release");
         Check(request is {Type:"appUpdateRequest",DesktopEpoch:2,UpdateRequestId:>0}&&!updateButton.Enabled,
@@ -2086,11 +2052,6 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,unrelated])!),"unrelated restart notice cannot trigger reconnection");
         var pump=Task.Run(()=>DesktopViewerStream.RunAsync(viewer,slot,_=>Task.CompletedTask,(_,_)=>Task.FromResult(false),
             _=>Task.CompletedTask,null,progress=>(Task<bool>)receiveProgress.Invoke(form,[viewer,progress])!));
-        host.SendAsync(new Packet("windowsCheckResult",CheckReport:new(CheckOutcome.Declined))).GetAwaiter().GetResult();
-        long checkUntil=Environment.TickCount64+2500;
-        while(Volatile.Read(ref slot.CheckPending)!=0&&Environment.TickCount64<checkUntil){Application.DoEvents();Thread.Sleep(5);}
-        Check(slot.CheckPending==0&&slot.CheckReport?.Outcome==CheckOutcome.Declined,
-            "a refusal reaches the viewer over the encrypted stream without reconnecting");
         host.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(
             request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",42))).GetAwaiter().GetResult();
         long deadline=Environment.TickCount64+2000;
@@ -2099,6 +2060,28 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(updateButton.Text=="42%"&&!updateButton.Enabled&&updateStatus.Text.Contains("42%")&&
             updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:42},
             "authenticated download progress appears in the toolbar without enabling another request");
+        Check(updateCard.Stage==UpdatePanelStage.Downloading&&updateCard.Percent==42&&
+            updateCard.AccessibleDescription!.Contains("v1.0.125")&&updateCard.AccessibleDescription.Contains("42%"),
+            "remote card shows authenticated download version and percentage");
+        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+            long settleUntil=Environment.TickCount64+250;
+            while(Environment.TickCount64<settleUntil){Application.DoEvents();Thread.Sleep(10);}
+            using var cardImage=new Bitmap(updateCard.Width,updateCard.Height);
+            updateCard.DrawToBitmap(cardImage,new Rectangle(Point.Empty,cardImage.Size));
+            using var data=new MemoryStream();
+            cardImage.Save(data,ImageFormat.Png);
+            Directory.CreateDirectory("ui-previews");
+            File.WriteAllBytes("ui-previews/remote-update.png",data.ToArray());
+            string imageText=Convert.ToBase64String(data.ToArray());
+            for(int i=0;i<imageText.Length;i+=1000)
+                Console.WriteLine("UI_REMOTE_PROGRESS_PNG "+imageText.Substring(i,Math.Min(1000,imageText.Length-i)));
+        }
+        int fullCardHeight=updateCard.Height;
+        collapse.PerformClick();
+        Check(updateCard.Compact&&updateCard.Height<fullCardHeight/2&&updateCard.Percent==42&&!updateButton.Enabled,
+            "collapsing the remote update keeps the existing operation and percentage");
+        collapse.PerformClick();
+        Check(!updateCard.Compact&&updateCard.Height==fullCardHeight,"remote update expands without another request");
         var delayedProgress=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",21);
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,delayedProgress])!)&&updateButton.Text=="42%",
             "out-of-order updates cannot move the percentage backwards");
@@ -2112,6 +2095,9 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             "installation starts a separate determinate bar after download");
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,completedDownload])!)&&updateButton.Text=="Εγκατάσταση 35%",
             "late download progress does not overwrite installation");
+        Check(updateCard.Stage==UpdatePanelStage.Installing&&updateCard.Percent==35,
+            "remote card follows installation rather than the previous download");
+        collapse.PerformClick();
         var prepared=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Installing,"1.0.125",90);
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,prepared])!)&&updateButton.Text=="Εγκατάσταση 90%",
             "verified preparation waits for restart rather than claiming completion");
@@ -2133,8 +2119,13 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(form.Bounds==oldBounds&&form.FormBorderStyle==FormBorderStyle.None&&
             formType.GetProperty("IsReconnectingAfterUpdate",ports)!.GetValue(form) is true,
             "a planned interruption keeps the same viewer and fullscreen bounds");
+        Check(updateCard.Visible&&!updateCard.Compact&&updateCard.Stage==UpdatePanelStage.Reconnecting&&
+            !updateCard.Percent.HasValue&&Math.Abs(updateCard.Left*2+updateCard.Width-form.ClientSize.Width)<=1&&
+            Math.Abs(updateCard.Top*2+updateCard.Height-form.ClientSize.Height)<=1,
+            "automatic reconnect restores and centers the update card without reporting premature completion");
         Check(Press(Keys.Escape)&&formType.GetProperty("IsReconnectingAfterUpdate",ports)!.GetValue(form) is false,
             "Escape cancels an automatic reconnect without forwarding input to the host");
+        Check(!updateCard.Visible&&!updateCard.IsOpen,"returning home removes the remote progress panel");
         try{pump.WaitAsync(timeout.Token).GetAwaiter().GetResult();}
         catch(OperationCanceledException)when(viewer.Token.IsCancellationRequested){}
     }finally{
@@ -2226,86 +2217,9 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     Check(filePermission.Enabled&&filePermission.Visible&&notice.ClientRectangle.Contains(filePermission.Bounds),
         "the restored incoming window exposes local file permission");
     Check(Children(notice).OfType<Button>().Any(b=>b.Name=="IncomingStop"&&b.Visible&&b.Enabled&&notice.ClientRectangle.Contains(b.Bounds)),"active session stop is visible");
-    var hint=Children(notice).OfType<Label>().Single(b=>b.Name=="IncomingReview");
-    int reviewDialogs=0;
-    noticeOwner.LocalReviewDialog=owner=>{
-        Check(ReferenceEquals(owner,notice)&&notice.Visible&&notice.WindowState==FormWindowState.Normal,
-            "the informational review dialog is owned by the restored local notice");
-        reviewDialogs++;
-        return DialogResult.No;
-    };
-    var sendReview=formType.GetMethod("ShowLocalReviewAsync",ports)!;
-    bool ShowReview(bool fresh){
-        var sent=(Task<bool>)sendReview.Invoke(noticeOwner,[incoming,(Func<bool>)(()=>fresh)])!;
-        long end=Environment.TickCount64+2500;
-        while(!sent.IsCompleted&&Environment.TickCount64<end){Application.DoEvents();Thread.Sleep(5);}
-        return sent.IsCompletedSuccessfully&&sent.Result;
-    }
-    incoming.LocalReview=true;
-    incoming.PeerKey="key-A";
-    var pins=new Dictionary<string,string>{{"123456789","key-B"}};
-    formType.GetField("allowedPeers",ports)!.SetValue(noticeOwner,pins);
-    Check(!ShowReview(true)&&reviewDialogs==0,"a different peer key cannot trigger local review");
-    incoming.WindowsChecks=true;
-    var runChecks=formType.GetMethod("RunWindowsChecksAsync",ports)!;
-    var nativeCheckDialog=noticeOwner.WindowsCheckDialog;
-    int decisions=0;
-    bool validReview=true;
-    var decision=new CheckChoice(CheckOutcome.Declined);
-    noticeOwner.WindowsCheckDialog=(_,current)=>{
-        decisions++;
-        Check(current(),"local Windows review still belongs to this desktop");
-        return decision;
-    };
-    WindowsCheckReport CheckHost(){
-        var task=(Task<WindowsCheckReport>)runChecks.Invoke(noticeOwner,[incoming,(Func<bool>)(()=>validReview),
-            (Action)(()=>{}),incoming.Token])!;
-        long until=Environment.TickCount64+7000;
-        while(!task.IsCompleted&&Environment.TickCount64<until){Application.DoEvents();Thread.Sleep(5);}
-        return task.WaitAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
-    }
-    Check(CheckHost().Outcome==CheckOutcome.Unavailable&&decisions==0,"Windows checks require a matching pinned peer key");
-    pins["123456789"]="key-A";
-    Check(!ShowReview(false)&&reviewDialogs==0,"expired desktops cannot post local reminders");
-    validReview=false;
-    Check(CheckHost().Outcome==CheckOutcome.Unavailable&&decisions==0,"a stale Windows request cannot prompt");
-    validReview=true;
-    {
-        bool sawLocalPrompt=false;
-        using var dismiss=new System.Windows.Forms.Timer{Interval=80};
-        dismiss.Tick+=(_,_)=>{
-            var prompt=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Name=="LocalWindowsCheck");
-            if(prompt==null)return;
-            dismiss.Stop();
-            sawLocalPrompt=prompt.AcceptButton is Button {DialogResult:DialogResult.No}&&
-                prompt.CancelButton==prompt.AcceptButton&&prompt.Controls.OfType<CheckBox>().Count(c=>!c.Checked)==2;
-            prompt.Close();
-        };
-        dismiss.Start();
-        long expiresAt=Environment.TickCount64+2500;
-        var answer=nativeCheckDialog("123 456 789",()=>Environment.TickCount64<expiresAt);
-        Check(sawLocalPrompt&&answer is {Decision:CheckOutcome.Declined,Dism:false,Sfc:false},
-            "real Windows check dialog defaults to No and closing does not approve any tool");
-    }
-    Check(CheckHost() is {Outcome:CheckOutcome.Declined,Services:null,Dism:null,Sfc:null}&&decisions==1,
-        "declining shares no Windows check data");
-    decision=new(CheckOutcome.Expired);
-    Check(CheckHost() is {Outcome:CheckOutcome.Expired,Services:null,Dism:null,Sfc:null}&&decisions==2,
-        "an expired Windows request shares no data");
-    decision=new(CheckOutcome.Running);
-    var snapshotReport=CheckHost();
-    Check(snapshotReport is {Outcome:CheckOutcome.Report,Services:{Total:>0},Dism:null,Sfc:null}&&decisions==3,
-        "approved status snapshot reads Windows services without running either admin tool");
-    noticeOwner.WindowsCheckDialog=(_,_)=>{validReview=false;return new(CheckOutcome.Running,true,true);};
-    Check(CheckHost() is {Outcome:CheckOutcome.Unavailable,Services:null,Dism:null,Sfc:null}&&NoticeConnected(),
-        "a desktop change during consent invalidates both optional tools without closing the connection");
-    notice.WindowState=FormWindowState.Minimized;
-    Application.DoEvents();
-    Check(ShowReview(true)&&reviewDialogs==1&&NoticeConnected()&&
-        notice.WindowState==FormWindowState.Normal,
-        "an informational review restores the notice and acknowledges display even when declined");
-    Check(NoticeConnected()&&!FlashRequested()&&notice.ClientSize==noticeSize&&hint.Visible&&
-        notice.ClientRectangle.Contains(stopAccess.Bounds),"the stop button remains available after local review");
+    var hint=Children(notice).OfType<Label>().Single(b=>b.Name=="IncomingDisconnectHint");
+    Check(hint.Visible&&hint.Text.Contains("αποσύνδεση")&&!hint.Text.Contains("UAC")&&NoticeConnected(),
+        "the incoming notice offers disconnect without a diagnostics prompt");
     stopAccess.PerformClick();
     Check(notice.IsDisposed&&formType.GetField("session",ports)!.GetValue(noticeOwner)==null&&
         formType.GetField("accepted",ports)!.GetValue(noticeOwner) is false&&incoming.Token.IsCancellationRequested,

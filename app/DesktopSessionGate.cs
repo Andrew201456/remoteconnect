@@ -1,4 +1,4 @@
-internal enum DesktopPauseReason { Unspecified, Locked, SystemPrompt, Unavailable, LocalApproval }
+internal enum DesktopPauseReason { Unspecified, Locked, SystemPrompt, Unavailable }
 
 internal sealed record DesktopControlState(int Epoch, bool Available,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -11,7 +11,7 @@ internal sealed record DesktopControlState(int Epoch, bool Available,
     // Display metadata only: a correction cannot open the input gate or change epoch.
     internal bool IsPauseCorrectionFor(DesktopControlState previous) =>
         !Available && !previous.Available && Epoch > 0 && Epoch == previous.Epoch &&
-        Reason != previous.Reason && Reason is DesktopPauseReason.Locked or DesktopPauseReason.SystemPrompt or DesktopPauseReason.Unavailable or DesktopPauseReason.LocalApproval;
+        Reason != previous.Reason && Reason is DesktopPauseReason.Locked or DesktopPauseReason.SystemPrompt or DesktopPauseReason.Unavailable;
 }
 
 internal sealed class DesktopSessionGate

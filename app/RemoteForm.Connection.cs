@@ -213,7 +213,7 @@ internal sealed partial class RemoteForm
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,ClipboardImages:true,ClipboardFiles:allowClipboardFiles,ClipboardFileOptIn:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true,RtcVideoLane:!preferRelay,KeyboardLayoutSync:true,PauseNoticeUpdates:true,LocalReview:true,WindowsChecks:true));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true,RtcVideoLane:!preferRelay,KeyboardLayoutSync:true,PauseNoticeUpdates:true));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -269,8 +269,6 @@ internal sealed partial class RemoteForm
                 s.RemoteUpdates=s.DesktopStatus&&p.RemoteUpdates;
                 s.KeyboardLayoutSync=s.DesktopStatus&&p.KeyboardLayoutSync;
                 s.PauseNoticeUpdates=s.DesktopStatus&&p.PauseNoticeUpdates;
-                s.LocalReview=s.DesktopStatus&&p.LocalReview&&(!s.Host||IsReviewPeer(s));
-                s.WindowsChecks=p.WindowsChecks&&s.SystemActions&&s.LocalReview&&s.PauseNoticeUpdates;
                 s.LiveAudio=s.LiveTuning&&p.LiveAudio&&(!s.Host||allowSystemAudio);
                 s.FfmpegEncoder=s.LiveTuning&&(s.Host?s.UseFfmpeg:p.FfmpegEncoder);
                 s.WindowsEncoder=s.LiveTuning&&(s.Host?p.VideoH264&&await windowsProbe:p.WindowsEncoder);
@@ -285,7 +283,7 @@ internal sealed partial class RemoteForm
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates,ClipboardFileOptIn:s.ClipboardFileOptIn,RtcVideoLane:s.RtcVideoLane,KeyboardLayoutSync:s.KeyboardLayoutSync,PauseNoticeUpdates:s.PauseNoticeUpdates,LocalReview:s.LocalReview,WindowsChecks:s.WindowsChecks));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates,ClipboardFileOptIn:s.ClipboardFileOptIn,RtcVideoLane:s.RtcVideoLane,KeyboardLayoutSync:s.KeyboardLayoutSync,PauseNoticeUpdates:s.PauseNoticeUpdates));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?$"Απαιτείται ενημερωμένο {Program.AppName} και στα δύο PC για H.264."
@@ -325,9 +323,7 @@ internal sealed partial class RemoteForm
                             (paths,sequence)=>ReceiveClipboardFilesAsync(s,paths,sequence),
                             active=>SetAudioNoticeAsync(s,active),
                             updateApp:(packet,current)=>HandleHostUpdateAsync(s,packet,current),
-                            filePermissionChanged:()=>FilePermissionChangedAsync(s),
-                            localReview:current=>ShowLocalReviewAsync(s,current),
-                            windowsChecks:(current,resume,token)=>RunWindowsChecksAsync(s,current,resume,token)));
+                            filePermissionChanged:()=>FilePermissionChangedAsync(s)));
                         return;
                     }
                 }
@@ -351,9 +347,9 @@ internal sealed partial class RemoteForm
             monitorTips.SetToolTip(peerLabel,"Κρυπτογραφημένη σύνδεση · "+s.TransportLabel+"\r\n"+s.HostDescription);
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
             if(reconnect!=null){
-                FinishRemoteUpdate(installed!=null&&installed>=reconnect.Version
-                    ?$"Εγκατάσταση 100% · v{installed} · Η σύνδεση επανήλθε."
-                    :"Η σύνδεση επανήλθε. Η εγκατάσταση της νέας έκδοσης δεν επιβεβαιώθηκε.");
+                if(installed!=null&&installed>=reconnect.Version)
+                    FinishRemoteUpdate($"Εγκατάσταση 100% · v{installed} · Η σύνδεση επανήλθε.",UpdatePanelStage.Installed,installed);
+                else FinishRemoteUpdate("Η σύνδεση επανήλθε. Η εγκατάσταση της νέας έκδοσης δεν επιβεβαιώθηκε.",UpdatePanelStage.Unconfirmed);
             }
             StartClipboard(s);
             var slot=new LatestDesktopFrame(); latestDesktop=slot;
@@ -537,11 +533,14 @@ internal sealed partial class RemoteForm
         if(s!=null)disconnecting=Task.WhenAll(disconnecting,s.CloseGracefullyAsync());
         latestDesktop?.Dispose(); latestDesktop=null;
         HideAccessNotice();
+        desktopPaused.UpdateBackdrop=keepViewer;
         if(keepViewer){
+            updatePanel.Present(UpdatePanelStage.Reconnecting,peerLabel.Text,updateReconnect!.Version);
             desktopPaused.SetState(DesktopWaitState.Reconnecting,
                 (updateReconnect?.InstallPercent is int installPercent?$"Εγκατάσταση · {installPercent}%\r\n":"")+
                 UpdateReconnectMessage+"\r\nEsc για ακύρωση");desktopPaused.Show();
         }else{
+            updatePanel.Clear();
             if(fullscreen)ToggleFullscreen();
             if(hadViewer&&WindowState==FormWindowState.Maximized)WindowState=FormWindowState.Normal;
             if(hadViewer&&!homeSize.IsEmpty){Size=homeSize;homeSize=Size.Empty;}

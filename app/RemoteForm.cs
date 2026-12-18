@@ -72,7 +72,7 @@ internal sealed partial class RemoteForm : Form
     long lastReceivedAt, lastStatsAt;
     int receivedFrames, lastImageBytes;
     WindowsKeyCapture? windowsKeyCapture;
-    readonly ActionButton systemActionsButton=new(){Name="SessionSystemActions",Text="Τροφοδοσία",AccessibleName="Έλεγχος Windows και τροφοδοσία απομακρυσμένου PC",AutoSize=false,Glyph=ButtonGlyph.PowerMenu};
+    readonly ActionButton systemActionsButton=new(){Name="SessionSystemActions",Text="Τροφοδοσία",AccessibleName="Επανεκκίνηση ή τερματισμός απομακρυσμένου PC",AutoSize=false,Glyph=ButtonGlyph.PowerMenu};
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly BufferedLayoutPanel sessionBar=new(){
@@ -152,6 +152,11 @@ internal sealed partial class RemoteForm : Form
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις εικόνας, ήχου και μετρήσεις (F9)");
         Controls.Add(homeRoot);
         Controls.Add(sessionRoot);
+        Controls.Add(updatePanel);
+        updatePanel.LayoutRequested=PositionUpdatePanel;
+        updatePanel.ReturnFocus=RestoreViewerFocus;
+        DpiChanged+=(_,_)=>PositionUpdatePanel();
+        ClientSizeChanged+=(_,_)=>PositionUpdatePanel();
         ResumeLayout(true);
         CaptureHomeScale();
         // Resize is not guaranteed to run after ClientSize and the docked
@@ -168,6 +173,7 @@ internal sealed partial class RemoteForm : Form
             bool minimized=WindowState==FormWindowState.Minimized;
             presentationSuspended=minimized||!Visible;
             if(minimized!=minimizing){minimizing=minimized;StreamTrace.Write("window "+(minimized?"minimized":"restored"));}
+            if(minimized)updatePanel.Hide();
             if(!minimized&&!homeResizing) { ApplyViewerLayout(); PresentLatestDesktop(); screen.Invalidate(); }
         };
         VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();};

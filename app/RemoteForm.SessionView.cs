@@ -167,7 +167,6 @@ internal sealed partial class RemoteForm
         if(Interlocked.Exchange(ref slot.SystemActionResult,null) is { } result){
             ShowSessionNotice(result);
         }
-        if(Interlocked.Exchange(ref slot.ReviewResult,null) is { } review)ShowSessionNotice(review);
         bool tracksDesktop=session?.DesktopStatus==true;
         var pending=slot.Take(out var desktop);
         if(tracksDesktop&&desktop.Epoch>0&&!desktop.Available&&desktop.Epoch==shownDesktopStateEpoch&&
@@ -490,7 +489,7 @@ internal sealed partial class RemoteForm
         fullScreenButton.Click+=(_,_)=>ToggleFullscreen();
         monitorTips.SetToolTip(fullScreenButton,"Πλήρης οθόνη (F11)");
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις σύνδεσης και διαγνωστικά (F9)");
-        monitorTips.SetToolTip(systemActionsButton,"Έλεγχος Windows / Επανεκκίνηση / Τερματισμός");
+        monitorTips.SetToolTip(systemActionsButton,"Επανεκκίνηση / Τερματισμός");
         monitorTips.SetToolTip(remoteStop,"Αποσύνδεση");
         ConfigureSystemActions();
         remoteUpdateButton.Click+=async (_,_)=>await RequestRemoteUpdateAsync();
@@ -539,6 +538,7 @@ internal sealed partial class RemoteForm
         if(integratedFrame!=customFrame){integratedFrame=customFrame;WindowChrome.RefreshFrame(this);}
         homeRoot.Visible=!remote;
         sessionRoot.Visible=remote;
+        PositionUpdatePanel();
         if(!remote)FitHomeScale();
         if(sessionRoot is TableLayoutPanel layout){
             layout.SuspendLayout();
@@ -565,7 +565,6 @@ internal sealed partial class RemoteForm
     }
     sealed class AccessNoticeForm : Form
     {
-        System.Windows.Forms.Timer? reviewTimer;
         nint taskbarWindow;
         bool separateIdentity;
         internal bool AttentionRequested {get;private set;}
@@ -670,23 +669,6 @@ internal sealed partial class RemoteForm
         internal void SetAudio(bool on)=>
             Text=Program.AppName+" • Ενεργή σύνδεση"+(on?" · Ήχος":"");
 
-        internal void ShowReview(Label hint)
-        {
-            if(reviewTimer==null){
-                reviewTimer=new System.Windows.Forms.Timer{Interval=LocalReviewNotice.CooldownMs};
-                reviewTimer.Tick+=(_,_)=>{
-                    reviewTimer.Stop();
-                    hint.Text=DisconnectHint;
-                    hint.BackColor=Color.Transparent;
-                };
-            }
-            reviewTimer.Stop();
-            hint.Text=LocalReviewNotice.Body;
-            hint.BackColor=Color.FromArgb(86,24,41);
-            reviewTimer.Start();
-            RequestAttention();
-        }
-
         protected override void OnHandleDestroyed(EventArgs e)
         {
             StopAttention();
@@ -696,7 +678,7 @@ internal sealed partial class RemoteForm
             base.OnHandleDestroyed(e);
         }
         protected override void Dispose(bool disposing){
-            if(disposing){CloseArrival();reviewTimer?.Dispose();}
+            if(disposing)CloseArrival();
             base.Dispose(disposing);
         }
     }

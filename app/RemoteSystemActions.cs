@@ -37,29 +37,9 @@ internal sealed partial class RemoteForm
         var shutdown=new ToolStripMenuItem("Τερματισμός");
         restart.Click+=async (_,_)=>await RequestPowerAsync("restartPC");
         shutdown.Click+=async (_,_)=>await RequestPowerAsync("shutdownPC");
-        var check=new ToolStripMenuItem("Έλεγχος Windows…"){Name="RequestWindowsCheck"};
-        var report=new ToolStripMenuItem("Αναφορά ελέγχου"){Name="WindowsCheckReport",Available=false};
-        check.Click+=async (_,_)=>{
-            if(session is not {WindowsChecks:true}||remoteUpdatePending!=0||!TryDesktopInputEpoch(out int epoch)||latestDesktop is not { } slot)return;
-            if(Interlocked.CompareExchange(ref slot.CheckPending,1,0)!=0)return;
-            ShowSessionNotice("Αναμονή τοπικής έγκρισης για έλεγχο Windows…");
-            await SafeSend(new Packet("windowsCheckRequest",DesktopEpoch:epoch));
-        };
-        report.Click+=(_,_)=>{
-            if(session?.WindowsChecks==true&&latestDesktop is { } slot&&Volatile.Read(ref slot.CheckReport) is { } last)
-                MessageBox.Show(this,last.Details(),"FlameDesk · Έλεγχος Windows",MessageBoxButtons.OK,MessageBoxIcon.Information);
-        };
-        items.AddRange([check,report,new ToolStripSeparator(),restart,shutdown]);
+        items.AddRange([restart,shutdown]);
         if(restart.Owner is ToolStripDropDown dropdown)dropdown.Opening+=(_,_)=>{
             restart.Enabled=shutdown.Enabled=session?.SystemActions==true&&TryDesktopInputEpoch(out _);
-            bool supported=session?.WindowsChecks==true;
-            var slot=latestDesktop;
-            bool pending=slot!=null&&Volatile.Read(ref slot.CheckPending)!=0;
-            check.Enabled=supported&&restart.Enabled&&!pending&&remoteUpdatePending==0;
-            check.Text=pending?"Έλεγχος Windows σε εξέλιξη…":"Έλεγχος Windows…";
-            check.ToolTipText=supported?"Ζητά τοπική έγκριση για UAC, υπηρεσίες και προαιρετικά DISM / SFC.":
-                "Χρειάζεται ενημέρωση και στα δύο PC και καταχώριση του ID σου στα επιτρεπόμενα ID του άλλου PC.";
-            report.Available=supported&&slot!=null&&Volatile.Read(ref slot.CheckReport)!=null;
         };
     }
     async Task RequestPowerAsync(string action){

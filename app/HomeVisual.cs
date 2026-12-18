@@ -155,6 +155,7 @@ internal sealed class UpdateProgressMotion : IDisposable
     long changedAt;
     internal bool Active{get;private set;}
     internal int? Percent{get;private set;}
+    internal float Fraction=>(float)(SystemInformation.HighContrast?(Percent??0):display)/100f;
     internal UpdateProgressMotion(Control owner){
         this.owner=owner;
         timer.Tick+=(_,_)=>{
@@ -266,13 +267,13 @@ internal class HomeBackgroundLayout : TableLayoutPanel
     }
 }
 
-internal enum DesktopWaitState { Protected, Locked, Unavailable, Restoring, Reconnecting, LocalApproval }
+internal enum DesktopWaitState { Protected, Locked, Unavailable, Restoring, Reconnecting }
 
 internal sealed class DesktopWaitView : Control
 {
+    internal bool UpdateBackdrop;
     internal DesktopWaitState State{get;private set;}
     internal string Title=>State switch{
-        DesktopWaitState.LocalApproval=>"Αναμονή τοπικής έγκρισης",
         DesktopWaitState.Locked=>"Κλειδωμένα Windows",
         DesktopWaitState.Protected=>"Προστατευμένη οθόνη Windows",
         DesktopWaitState.Unavailable=>"Αναμονή εικόνας",
@@ -291,7 +292,6 @@ internal sealed class DesktopWaitView : Control
 
     internal void ShowDesktopState(DesktopControlState desktop){
         SetState(desktop.Available?DesktopWaitState.Restoring:desktop.Reason switch{
-            DesktopPauseReason.LocalApproval=>DesktopWaitState.LocalApproval,
             DesktopPauseReason.Locked=>DesktopWaitState.Locked,
             DesktopPauseReason.Unavailable=>DesktopWaitState.Unavailable,
             _=>DesktopWaitState.Protected
@@ -301,7 +301,6 @@ internal sealed class DesktopWaitView : Control
     internal void SetState(DesktopWaitState state,string? detail=null){
         State=state;
         Detail=detail??state switch{
-            DesktopWaitState.LocalApproval=>"Ο χρήστης στο άλλο PC αποφασίζει για τον έλεγχο Windows. Η σύνδεση παραμένει ενεργή.",
             DesktopWaitState.Locked=>"Μόλις γίνει είσοδος στο άλλο PC, η σύνδεση συνεχίζεται αυτόματα.",
             DesktopWaitState.Protected=>"Αν εμφανίζεται αίτημα UAC, ο χρήστης πρέπει να απαντήσει τοπικά στο άλλο PC.",
             DesktopWaitState.Unavailable=>"Το FlameDesk ελέγχει ξανά αν είναι διαθέσιμη η επιφάνεια εργασίας.",
@@ -325,6 +324,7 @@ internal sealed class DesktopWaitView : Control
             g.FillRectangle(background,ClientRectangle);
         }
         int D(int value)=>LogicalToDeviceUnits(value);
+        if(State==DesktopWaitState.Reconnecting&&UpdateBackdrop)return;
         int width=Math.Min(D(490),Math.Max(1,Width-D(24)));
         using var titleFont=new Font("Segoe UI Semibold",16);
         using var bodyFont=new Font("Segoe UI",10);
