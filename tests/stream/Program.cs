@@ -2359,6 +2359,7 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
         "a new download cancels the old result timer");
     form.SetUpdateProgress(null);
 }
+TaskbarHoverChecks.Verify();
 // Close through the new explicit Exit action rather than hiding to the tray.
 using(var exitForm=new RemoteForm(startServices:false)){
     exitForm.Show();Application.DoEvents();
