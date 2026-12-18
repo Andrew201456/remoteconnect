@@ -9,43 +9,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Restore DesktopHostStream from known good commit
         run: |
           git show 535484457b6e872b94a0d9436f412d228db38c4e:app/DesktopHostStream.cs > app/DesktopHostStream.cs
-          python3 -c '
-          from pathlib import Path
-          text = Path("app/DesktopHostStream.cs").read_text()
-          old = """                }catch(DesktopSourceException ex){
-                    // The desktop name can already be interactive while GDI still
-                    // has no readable surface. Drop both capture paths and wait
-                    // for the normal stable-desktop gate instead of demoting H.264.
-                    await ObserveDesktop(DesktopAvailability.Unknown,Environment.TickCount64).ConfigureAwait(false);
-                    if(++sourceRetries>MaxSourceRetries)
-                        throw new IOException(\"Δεν επανήλθε η λήψη εικόνας της επιφάνειας εργασίας.\",ex);
-                    StreamTrace.Write($\"desktop source retry {sourceRetries}/{MaxSourceRetries}: {ex.Message}\");
-                    continue;
-                }"""
-          new = """                }catch(DesktopSourceException ex){
-                    video.Reset();
-                    sourceRetries++;
-                    long waitMs = Math.Min(80 + sourceRetries * 40, 400);
-                    StreamTrace.Write($\"desktop source retry {sourceRetries}/{MaxSourceRetries}: {ex.Message}\");
-                    if(sourceRetries>MaxSourceRetries*3){
-                        if(sourceRetries>MaxSourceRetries*12)
-                            throw new IOException(\"Δεν επανήλθε η λήψη εικόνας της επιφάνειας εργασίας.\",ex);
-                        sourceRetries=MaxSourceRetries;
-                    }
-                    try{ await Task.Delay(waitMs, token).ConfigureAwait(false); }catch(OperationCanceledException){ throw; }
-                    continue;
-                }"""
-          if old not in text:
-              raise SystemExit("pattern missing")
-          Path("app/DesktopHostStream.cs").write_text(text.replace(old, new, 1))
-          print("patched ok", Path("app/DesktopHostStream.cs").stat().st_size)
-          '
+          wc -c app/DesktopHostStream.cs
+          grep -q RunAsync app/DesktopHostStream.cs
           git config user.name "Andrew201456"
           git config user.email "asmylonas8@gmail.com"
           git add app/DesktopHostStream.cs
-          git commit -m "fix: restore DesktopHostStream.RunAsync with UAC soft-retry"
+          git commit -m "fix: restore DesktopHostStream.RunAsync from pre-corruption commit"
           git push
