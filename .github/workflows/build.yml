@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'remoteconnect-stable' || github.ref }}
   # Only an explicitly marked superseding build may interrupt a running build.
@@ -123,7 +124,11 @@ jobs:
             $svc = Get-Service -Name $name
             $svc.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
             $config = Get-CimInstance Win32_Service -Filter "Name='$name'"
-            if ($config.StartName -ne 'NT AUTHORITY\LocalService' -or $config.StartMode -ne 'Auto') { throw "Unexpected service identity or startup mode" }
+            # LocalSystem is required for Winlogon / UAC secure-desktop assistance.
+            $account = [string]$config.StartName
+            if ($account -notin @('LocalSystem', 'NT AUTHORITY\SYSTEM', '.\LocalSystem') -or $config.StartMode -ne 'Auto') {
+              throw "Unexpected service identity or startup mode: StartName='$account' StartMode='$($config.StartMode)'"
+            }
             $pipe = [System.IO.Pipes.NamedPipeClientStream]::new('.', 'FlameDesk.SessionStatus.v1', [System.IO.Pipes.PipeDirection]::In)
             try {
               $pipe.Connect(5000)
@@ -156,5 +161,5 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Cannot verify main" }
           if ($head -ne $env:GITHUB_SHA) { Write-Host "Superseded build"; exit 0 }
           $tag = "v1.0.$env:GITHUB_RUN_NUMBER"
-          gh release create $tag publish/FlameDesk.exe installer-output/FlameDesk-Setup.exe installer-output/FlameDesk-Service-Setup.exe legacy/flamesupport/FlameSupport.exe legacy/remoteconnect/RemoteConnect.exe --target $env:GITHUB_SHA --title "FlameDesk $tag" --notes "FlameDesk for Windows x64. The main installer includes the optional Windows session service. App updates do not install the optional service; use the explicit service action in Settings or its separate installer." --latest
+          gh release create $tag publish/FlameDesk.exe installer-output/FlameDesk-Setup.exe installer-output/FlameDesk-Service-Setup.exe legacy/flamesupport/FlameSupport.exe legacy/remoteconnect/RemoteConnect.exe --target $env:GITHUB_SHA --title "FlameDesk $tag" --notes "FlameDesk for Windows x64. Includes UAC secure-desktop assistance when the session service is installed (LocalSystem). App updates install the desktop app; the service installer is offered from Settings or this release asset." --latest
           if ($LASTEXITCODE -ne 0) { throw "Release failed" }
