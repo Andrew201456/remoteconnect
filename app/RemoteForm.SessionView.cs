@@ -567,7 +567,7 @@ internal sealed partial class RemoteForm
     {
         System.Windows.Forms.Timer? reviewTimer;
         nint taskbarWindow;
-        bool separateIdentity, minimizePending;
+        bool separateIdentity;
         internal bool AttentionRequested {get;private set;}
 
         ArrivalTip? arrival;
@@ -626,26 +626,6 @@ internal sealed partial class RemoteForm
                 Show();
             }
             RequestAttention();
-        }
-
-        protected override void WndProc(ref Message m)
-        {
-            const int wmSysCommand=0x0112,scMinimize=0xf020;
-            if(m.Msg==wmSysCommand&&((long)m.WParam&0xfff0)==scMinimize){
-                // Exit the native caption/taskbar command before changing the
-                // managed window state; avoid a nested minimize/resize loop.
-                m.Result=0;
-                if(!minimizePending&&!Disposing&&!IsDisposed&&IsHandleCreated){
-                    minimizePending=true;
-                    BeginInvoke((Action)(()=>{
-                        minimizePending=false;
-                        if(!Disposing&&!IsDisposed&&Visible&&WindowState!=FormWindowState.Minimized)
-                            WindowState=FormWindowState.Minimized;
-                    }));
-                }
-                return;
-            }
-            base.WndProc(ref m);
         }
 
         protected override bool ShowWithoutActivation=>true;
