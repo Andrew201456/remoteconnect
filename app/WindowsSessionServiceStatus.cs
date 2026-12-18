@@ -18,10 +18,11 @@ internal static class WindowsSessionServiceStatus
             return new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart);
         }catch{return null;}
     }
+
     internal static async Task<string> ReadAsync(CancellationToken cancellationToken=default)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromMilliseconds(900));
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(1200));
         try
         {
             using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.In,
@@ -48,7 +49,16 @@ internal static class WindowsSessionServiceStatus
                 "v1|disconnected" => "Η κονσόλα αποσυνδέθηκε",
                 _ => null
             };
-            return detail == null ? "Μη αναγνωρίσιμη υπηρεσία." : "Ενεργή υπηρεσία · " + detail;
+            if (detail == null) return "Μη αναγνωρίσιμη υπηρεσία.";
+
+            bool helper = false;
+            try { helper = await SecureDesktopBridge.IsHelperAliveAsync(timeout.Token).ConfigureAwait(false); }
+            catch { helper = false; }
+
+            string helperText = helper
+                ? "Βοηθός UAC ενεργός"
+                : "Βοηθός UAC όχι ενεργός (κάνε επανεκκίνηση υπηρεσίας)";
+            return "Ενεργή υπηρεσία · " + detail + " · " + helperText;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
