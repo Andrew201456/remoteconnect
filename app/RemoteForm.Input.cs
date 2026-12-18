@@ -34,7 +34,10 @@ internal sealed partial class RemoteForm
     {
         if(active.Token.IsCancellationRequested||!current())return false;
 
-        var availability=DesktopAvailabilityCheck.Read();
+        // Stream gate stays open via Read()==Interactive so capture continues.
+        // Input routing must use the real desktop: ProbeRaw detects Winlogon/UAC
+        // and SendInput from the user session is ACCESS_DENIED there (win32=5).
+        var availability=DesktopAvailabilityCheck.ProbeRaw();
         if(availability!=DesktopAvailability.Interactive)
         {
             // Opportunistic helper path for UAC / Winlogon.
@@ -44,6 +47,8 @@ internal sealed partial class RemoteForm
             {
                 bool secured=await DispatchSecureDesktopInputAsync(active,packet,display,current).ConfigureAwait(false);
                 if(secured)return true;
+                TraceInput(ref lastHostInputRejected,"host input rejected: secure-desktop helper failed");
+                return false;
             }
             TraceInput(ref lastHostInputRejected,$"host input rejected by interactive desktop probe={availability}");
             return false;
@@ -54,7 +59,7 @@ internal sealed partial class RemoteForm
                 lock(inputGate){
                     if(inputSession!=active||active.Token.IsCancellationRequested||!current())return false;
                     // Re-check after marshaling to the UI thread.
-                    if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
+                    if(DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive){
                         TraceInput(ref lastHostInputRejected,"host input rejected by interactive desktop probe after marshal");
                         return false;
                     }
@@ -80,7 +85,7 @@ internal sealed partial class RemoteForm
         try{
             await Task.Delay(35,active.Token);
             if(IsDisposed||session!=active||active.Token.IsCancellationRequested||
-                DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return;
+                DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive)return;
             if(!RemotePointer.TryGetPosition(out var after)){
                 StreamTrace.Write("host pointer observation unavailable");return;
             }
@@ -248,7 +253,7 @@ internal sealed partial class RemoteForm
     {
         if(heldKeys.Count==0&&heldButtons.Count==0)return;
         // A later listener tick can finish cleanup if Windows switched desktops during disconnect.
-        if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return;
+        if(DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive)return;
         foreach (int k in heldKeys) Key(k, true);
         foreach (int b in heldButtons) MouseButton(b, true);
         heldKeys.Clear(); heldButtons.Clear();
