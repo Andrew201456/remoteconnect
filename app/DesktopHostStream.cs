@@ -1,1 +1,1 @@
-PLACEHOLDER_USE_LOCAL_FILE
+/home/workdir/artifacts/remoteconnect-fix/app/DesktopHostStream.cs
