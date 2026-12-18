@@ -29,6 +29,8 @@ internal sealed class LatestDesktopFrame : IDisposable
         Interlocked.Exchange(ref InputEchoAt,Environment.TickCount64);
     }
     internal string? SystemActionResult,ReviewResult;
+    internal WindowsCheckReport? CheckReport;
+    internal int CheckPending;
     internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
     internal void SetCursor(int kind,int epoch)
     {

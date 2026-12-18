@@ -28,6 +28,14 @@ This initial service observes Windows console-session changes and supplies a bou
 
 **Native FlameDesk remote login, secure desktop capture, UAC, Ctrl+Alt+Del and pre-logon connections are not supported by this service.** The status service is infrastructure, not a way to unlock Windows. Keep the existing desktop app for normal remote sessions. Service installation and updates require explicit Windows administrator approval.
 
+### Windows checks in an active session
+
+Update both PCs and add the technician's ID to the host's allowed IDs. On the viewer, open the power menu and select **Έλεγχος Windows…**. The host checks the pinned identity and pauses screen sharing and remote input before showing a local dialog. A refusal, closing the dialog or a 60-second timeout releases no report. A new request needs a new decision. The request cooldown is one minute per session.
+
+Approval shares UAC policy status, the count of running and visible services and the status of Windows Update, BITS, Print Spooler, Windows Audio and the optional FlameDesk service. The host user can also select DISM image health verification and SFC file verification. Each selected Windows tool may ask for its own local UAC approval. The viewer can reopen **Αναφορά ελέγχου** from the power menu. The report includes tool exit codes, which alone do not certify system health. Disconnecting stops result delivery. A Windows tool already started may finish locally.
+
+The request carries no command, file path or service name. It cannot change UAC policy, start or stop services, repair files or grant access to later UAC prompts.
+
 ## Picture quality
 Update both PCs for live quality control. Choose before connecting or during a session. F8 opens the same menu in fullscreen. The viewer remembers the selection locally.
 

@@ -490,7 +490,7 @@ internal sealed partial class RemoteForm
         fullScreenButton.Click+=(_,_)=>ToggleFullscreen();
         monitorTips.SetToolTip(fullScreenButton,"Πλήρης οθόνη (F11)");
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις σύνδεσης και διαγνωστικά (F9)");
-        monitorTips.SetToolTip(systemActionsButton,"Επανεκκίνηση / Τερματισμός");
+        monitorTips.SetToolTip(systemActionsButton,"Έλεγχος Windows / Επανεκκίνηση / Τερματισμός");
         monitorTips.SetToolTip(remoteStop,"Αποσύνδεση");
         ConfigureSystemActions();
         remoteUpdateButton.Click+=async (_,_)=>await RequestRemoteUpdateAsync();

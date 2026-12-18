@@ -266,12 +266,13 @@ internal class HomeBackgroundLayout : TableLayoutPanel
     }
 }
 
-internal enum DesktopWaitState { Protected, Locked, Unavailable, Restoring, Reconnecting }
+internal enum DesktopWaitState { Protected, Locked, Unavailable, Restoring, Reconnecting, LocalApproval }
 
 internal sealed class DesktopWaitView : Control
 {
     internal DesktopWaitState State{get;private set;}
     internal string Title=>State switch{
+        DesktopWaitState.LocalApproval=>"Αναμονή τοπικής έγκρισης",
         DesktopWaitState.Locked=>"Κλειδωμένα Windows",
         DesktopWaitState.Protected=>"Προστατευμένη οθόνη Windows",
         DesktopWaitState.Unavailable=>"Αναμονή εικόνας",
@@ -290,6 +291,7 @@ internal sealed class DesktopWaitView : Control
 
     internal void ShowDesktopState(DesktopControlState desktop){
         SetState(desktop.Available?DesktopWaitState.Restoring:desktop.Reason switch{
+            DesktopPauseReason.LocalApproval=>DesktopWaitState.LocalApproval,
             DesktopPauseReason.Locked=>DesktopWaitState.Locked,
             DesktopPauseReason.Unavailable=>DesktopWaitState.Unavailable,
             _=>DesktopWaitState.Protected
@@ -299,6 +301,7 @@ internal sealed class DesktopWaitView : Control
     internal void SetState(DesktopWaitState state,string? detail=null){
         State=state;
         Detail=detail??state switch{
+            DesktopWaitState.LocalApproval=>"Ο χρήστης στο άλλο PC αποφασίζει για τον έλεγχο Windows. Η σύνδεση παραμένει ενεργή.",
             DesktopWaitState.Locked=>"Μόλις γίνει είσοδος στο άλλο PC, η σύνδεση συνεχίζεται αυτόματα.",
             DesktopWaitState.Protected=>"Αν εμφανίζεται αίτημα UAC, ο χρήστης πρέπει να απαντήσει τοπικά στο άλλο PC.",
             DesktopWaitState.Unavailable=>"Το FlameDesk ελέγχει ξανά αν είναι διαθέσιμη η επιφάνεια εργασίας.",

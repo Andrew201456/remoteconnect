@@ -37,7 +37,11 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     bool PauseNoticeUpdates=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
-    bool LocalReview=false);
+    bool LocalReview=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    bool WindowsChecks=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    WindowsCheckReport? CheckReport=null);
 
 internal sealed class Identity : IDisposable
 {
@@ -103,7 +107,7 @@ internal sealed partial class Session : IDisposable
     public bool Authenticated;
     public bool BinaryFrames;
     public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync, VideoH264, Avc444, UseFfmpeg;
-    public bool LiveTuning,LiveAudio,WindowsEncoder,FfmpegEncoder,DesktopStatus,SystemActions,RemoteUpdates,KeyboardLayoutSync,PauseNoticeUpdates,LocalReview;
+    public bool LiveTuning,LiveAudio,WindowsEncoder,FfmpegEncoder,DesktopStatus,SystemActions,RemoteUpdates,KeyboardLayoutSync,PauseNoticeUpdates,LocalReview,WindowsChecks;
     public int HardwareEncoders;
     int disposed, closing;
     public Session(string room, bool host)

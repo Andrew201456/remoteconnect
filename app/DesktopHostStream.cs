@@ -9,7 +9,8 @@ internal static class DesktopHostStream
         Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,
         Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<bool,Task> audioStatus,
         Func<DesktopAvailability>? probeDesktop=null,Func<Packet,Func<bool>,Task>? updateApp=null,Func<Task>? filePermissionChanged=null,
-        Func<bool?>? lockHint=null,Func<Func<bool>,Task<bool>>? localReview=null)
+        Func<bool?>? lockHint=null,Func<Func<bool>,Task<bool>>? localReview=null,
+        Func<Func<bool>,Action,CancellationToken,Task<WindowsCheckReport>>? windowsChecks=null)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
@@ -24,6 +25,30 @@ internal static class DesktopHostStream
         var options=s.LiveTuning?LiveStreamOptions.ForProfile(initialMode):new LiveStreamOptions();
         var selection=new MonitorSelection(0,0);
         if(s.MultiMonitor)await s.SendAsync(new Packet("monitors",Monitors:displays.Select((r,i)=>new MonitorInfo(i,r.Width,r.Height)).ToArray())).WaitAsync(TimeSpan.FromSeconds(10),token).ConfigureAwait(false);
+        // Only the capture worker changes desktop epochs. The dialog cannot
+        // open until it has paused capture and invalidated every prior input.
+        TaskCompletionSource<bool>? reviewPause=null;
+        async Task CheckWindows(int epoch)
+        {
+            var pause=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Resume()=>Interlocked.CompareExchange(ref reviewPause,null,pause);
+            bool Current()=>!token.IsCancellationRequested&&s.Authenticated&&s.WindowsChecks&&
+                ReferenceEquals(Volatile.Read(ref reviewPause),pause)&&
+                desktopGate.State is {Available:false} state&&state.Epoch==epoch+1&&
+                probeDesktop()==DesktopAvailability.Interactive;
+            var result=new WindowsCheckReport(CheckOutcome.Unavailable);
+            try{
+                Volatile.Write(ref reviewPause,pause);
+                if(await pause.Task.WaitAsync(TimeSpan.FromSeconds(5),token).ConfigureAwait(false)&&Current())
+                    result=await windowsChecks!(Current,Resume,token).ConfigureAwait(false);
+            }catch(OperationCanceledException)when(token.IsCancellationRequested){return;}
+            catch(Exception ex){StreamTrace.Write("Windows checks unavailable: "+ex.GetType().Name);}
+            finally{Resume();}
+            if(!token.IsCancellationRequested){
+                try{await s.SendAsync(new Packet("windowsCheckResult",CheckReport:result)).ConfigureAwait(false);}
+                catch(Exception ex){StreamTrace.Write("Windows checks result unavailable: "+ex.GetType().Name);}
+            }
+        }
         async Task Read()
         {
             long lastLog=Environment.TickCount64;
@@ -38,7 +63,8 @@ internal static class DesktopHostStream
             Task<bool>? clipboardApplied=null;
             long lastEcho=0,lastInputRejected=0,lastInputReceived=0,lastInputApplied=0,lastInputFailed=0;
             bool requestedVideoRestart=false;
-            long nextReview=0;
+            long nextReview=0,nextCheck=0;
+            Task? checking=null;
             while(!token.IsCancellationRequested){
                 if(inputEcho is {IsCompleted:true}){await inputEcho.ConfigureAwait(false);inputEcho=null;}
                 var message=await s.ReceiveAsync(token).ConfigureAwait(false);
@@ -94,6 +120,29 @@ internal static class DesktopHostStream
                         Interlocked.Exchange(ref videoRestart,1);
                     }
                 }
+                else if(packet.Type=="windowsCheckRequest"){
+                    if(windowsChecks==null||!s.Host||!s.WindowsChecks||!s.Authenticated||!s.DesktopStatus)continue;
+                    long now=Environment.TickCount64;
+                    if(checking is {IsCompleted:false}||now<nextCheck){
+                        await s.SendAsync(new Packet("windowsCheckResult",CheckReport:new(CheckOutcome.Busy))).ConfigureAwait(false);
+                        continue;
+                    }
+                    // Release held keys in receive order before any local dialog can be shown.
+                    bool Ready()=>!token.IsCancellationRequested&&desktopGate.AllowsInput(packet.DesktopEpoch,true)
+                        &&probeDesktop()==DesktopAvailability.Interactive;
+                    var display=displays[Volatile.Read(ref selection).Index];
+                    if(!Ready()||!await input(new Packet("release"),display,Ready).ConfigureAwait(false)||!Ready()){
+                        await s.SendAsync(new Packet("windowsCheckResult",CheckReport:new(CheckOutcome.Unavailable))).ConfigureAwait(false);
+                        continue;
+                    }
+                    nextCheck=now+LocalReviewNotice.CooldownMs;
+                    // Never block frame acknowledgments or disconnection on a human response.
+                    checking=CheckWindows(packet.DesktopEpoch);
+                }
+                else if(Volatile.Read(ref reviewPause)!=null&&
+                    (packet.Type is "localReviewRequest" or "appUpdateRequest" or "appUpdateReady" or
+                    "keyboardLayoutRequest" or "move" or "down" or "up" or "wheel" or "keyDown" or "keyUp"||
+                    RemoteSystemActions.IsPowerAction(packet.Type)))continue;
                 else if(packet.Type=="localReviewRequest"){
                     // Notification only. No command, supplied text, or privilege change.
                     if(!s.LocalReview||!s.Authenticated||!s.Host||!s.DesktopStatus||localReview==null)continue;
@@ -274,6 +323,11 @@ internal static class DesktopHostStream
                 nextNoticeCheck=now+600;
             }
             async Task ObserveDesktop(DesktopAvailability availability,long now){
+                var pending=Volatile.Read(ref reviewPause);
+                bool localApproval=pending!=null&&availability==DesktopAvailability.Interactive;
+                if(localApproval)availability=DesktopAvailability.Unknown;
+                DesktopControlState Describe(DesktopControlState state)=>localApproval
+                    ?state with {Reason=DesktopPauseReason.LocalApproval}:state.DescribePause(availability,lockHint());
                 nextDesktopProbe=now+120;
                 if(desktopGate.Observe(availability,now) is not { } desktopState){
                     // Lock notifications may lag the first pause. Only update the
@@ -281,7 +335,7 @@ internal static class DesktopHostStream
                     if(s.PauseNoticeUpdates&&lastNotice is {Available:false} previous&&
                         availability!=DesktopAvailability.Interactive&&now>=nextNoticeCheck){
                         nextNoticeCheck=now+600;
-                        var correction=previous.DescribePause(availability,lockHint());
+                        var correction=Describe(previous);
                         if(correction.IsPauseCorrectionFor(previous))
                             await SendNotice(correction,now).ConfigureAwait(false);
                     }
@@ -309,9 +363,10 @@ internal static class DesktopHostStream
                     audioWanted=false;
                 }
                 if(s.DesktopStatus){
-                    var notice=desktopState.Available?desktopState:desktopState.DescribePause(availability,lockHint());
+                    var notice=desktopState.Available?desktopState:Describe(desktopState);
                     await SendNotice(notice,now).ConfigureAwait(false);
                 }
+                pending?.TrySetResult(localApproval&&!desktopState.Available);
                 if(!desktopState.Available&&audioActive){
                     audioActive=false;
                     await audioStatus(false).ConfigureAwait(false);

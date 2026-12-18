@@ -84,6 +84,14 @@ internal static class DesktopViewerStream
                         packet.UpdateProgress is {RequestId:>0} progress&&updateProgress!=null){
                         if(await updateProgress(progress).ConfigureAwait(false))
                             await s.SendAsync(new Packet("appUpdateReady",UpdateRequestId:progress.RequestId)).ConfigureAwait(false);
+                    }else if(s.WindowsChecks&&s.Authenticated&&packet.Type=="windowsCheckResult"&&packet.CheckReport is { } report){
+                        if(Volatile.Read(ref slot.CheckPending)==0)continue;
+                        if(report.Outcome!=CheckOutcome.Running){
+                            Volatile.Write(ref slot.CheckReport,report);
+                            Volatile.Write(ref slot.CheckPending,0);
+                        }
+                        Interlocked.Exchange(ref slot.ReviewResult,report.Summary);
+                        slot.FrameAvailable?.Invoke();
                     }else if(s.LocalReview&&s.Authenticated&&packet.Type is ("localReviewShown" or "localReviewUnavailable")){
                         Interlocked.Exchange(ref slot.ReviewResult,packet.Type=="localReviewShown"
                             ?"Το άλλο PC έλαβε το αίτημα. Η απόφαση UAC γίνεται εκεί."
