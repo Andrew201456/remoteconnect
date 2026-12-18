@@ -281,10 +281,12 @@ internal sealed class DesktopWaitView : Control
     }
 
     internal void ShowDesktopState(DesktopControlState desktop){
+        // SystemPrompt/Protected is no longer published by the host for UAC.
+        // Keep mapping defensive: never tell the viewer to answer UAC locally.
         SetState(desktop.Available?DesktopWaitState.Restoring:desktop.Reason switch{
             DesktopPauseReason.Locked=>DesktopWaitState.Locked,
             DesktopPauseReason.Unavailable=>DesktopWaitState.Unavailable,
-            _=>DesktopWaitState.Protected
+            _=>DesktopWaitState.Restoring
         });
     }
 
@@ -292,7 +294,7 @@ internal sealed class DesktopWaitView : Control
         State=state;
         Detail=detail??state switch{
             DesktopWaitState.Locked=>"Μόλις γίνει είσοδος στο άλλο PC, η σύνδεση συνεχίζεται αυτόματα.",
-            DesktopWaitState.Protected=>"Αν εμφανίζεται αίτημα UAC, ο χρήστης πρέπει να απαντήσει τοπικά στο άλλο PC.",
+            DesktopWaitState.Protected=>"Η σύνδεση συνεχίζεται. Η εικόνα επανέρχεται αυτόματα.",
             DesktopWaitState.Unavailable=>"Το FlameDesk ελέγχει ξανά αν είναι διαθέσιμη η επιφάνεια εργασίας.",
             _=>"Η εικόνα θα επανέλθει αυτόματα."
         };
@@ -341,7 +343,7 @@ internal sealed class DesktopWaitView : Control
                 g.DrawPath(pen,body);
                 g.DrawLine(pen,cx,y+D(24),cx,y+D(28));
             }else{
-                g.DrawArc(pen,cx-D(10),y+D(14),D(20),D(20),35,285);
+                g.DrawArc(pen,cx+D(10),y+D(14),D(20),D(20),35,285);
                 g.DrawLines(pen,[new Point(cx+D(10),y+D(15)),new Point(cx+D(10),y+D(21)),new Point(cx+D(4),y+D(21))]);
             }
         }
