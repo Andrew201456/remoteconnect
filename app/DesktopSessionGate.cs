@@ -7,12 +7,14 @@ internal sealed record DesktopControlState(int Epoch, bool Available,
     internal DesktopControlState DescribePause(DesktopAvailability probe, bool? locked) =>
         Available ? this : this with
         {
-            Reason = locked switch
-            {
-                true => DesktopPauseReason.Locked,
-                false => DesktopPauseReason.SystemPrompt,
-                null => DesktopPauseReason.Unavailable
-            }
+            Reason = probe == DesktopAvailability.Unknown
+                ? DesktopPauseReason.Unavailable
+                : locked switch
+                {
+                    true => DesktopPauseReason.Locked,
+                    false => DesktopPauseReason.SystemPrompt,
+                    null => DesktopPauseReason.Unavailable
+                }
         };
 
     // Display metadata only: a correction cannot open the input gate or change epoch.
