@@ -12,15 +12,15 @@ Allow a connected viewer to **see** and **click** Windows UAC consent prompts
    that can `OpenInputDesktop` / `SetThreadDesktop` on Winlogon.
 
 ## Behaviour
-- Without the service/helper: unchanged. Protected desktops pause capture and
-  block input (existing `DesktopAvailability` / `DesktopSessionGate`).
+- Without the service/helper: stream stays open, but local GDI/DXGI cannot
+  read Winlogon. Soft-retries avoid killing the session; the viewer may show
+  temporary "restoring image" until Default returns.
 - With the helper:
-  - `DesktopAvailabilityCheck` treats a live helper as interactive so the
-    stream gate stays open during UAC.
+  - `DesktopAvailabilityCheck` keeps the stream gate open during UAC.
+  - Host capture falls back to `SecureDesktopBridge.CaptureAsync` (helper GDI
+    on the input desktop) when DXGI cannot duplicate Winlogon.
   - Host input is forwarded through `SecureDesktopBridge` to the helper
     (`SendInput` on the secure desktop).
-  - Capture of the secure desktop uses the helper GDI path when DXGI cannot
-    duplicate Winlogon.
 
 ## Update flow
 1. App update via **Έλεγχος για ενημερώσεις** (GitHub Releases).
