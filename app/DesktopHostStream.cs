@@ -447,7 +447,7 @@ internal static class DesktopHostStream
                 }catch(DesktopSourceException ex){
                     video.Reset();
                     sourceRetries++;
-                    long waitMs = Math.Min(80 + sourceRetries * 40, 400);
+                    int waitMs = Math.Min(80 + sourceRetries * 40, 400);
                     StreamTrace.Write($"desktop source retry {sourceRetries}/{MaxSourceRetries}: {ex.Message}");
                     if(sourceRetries>MaxSourceRetries*3){
                         if(sourceRetries>MaxSourceRetries*12)
