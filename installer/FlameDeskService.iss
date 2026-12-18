@@ -23,7 +23,7 @@ VersionInfoVersion={#AppVersion}.0
 VersionInfoTextVersion={#AppVersion}.0
 VersionInfoProductVersion={#AppVersion}.0
 VersionInfoProductName=FlameDesk Session Service
-VersionInfoDescription=Optional local Windows session status service
+VersionInfoDescription=Optional local Windows session service for status and secure-desktop assistance
 [Files]
 Source: "..\service-publish\FlameDesk.Service.exe"; DestDir: "{app}"; Flags: ignoreversion
 [Code]
@@ -61,10 +61,11 @@ var
 begin
   if CurStep <> ssPostInstall then Exit;
   if RegKeyExists(HKLM, ServiceKey) then Mode := 'config' else Mode := 'create';
-  Args := Mode + ' ' + ServiceName + ' binPath= "\"' + ExpandConstant('{app}\FlameDesk.Service.exe') + '\"" start= auto obj= "NT AUTHORITY\LocalService" DisplayName= "FlameDesk Session Service"';
+  // SYSTEM is required to open the Winlogon secure desktop for UAC capture/input.
+  Args := Mode + ' ' + ServiceName + ' binPath= "\"' + ExpandConstant('{app}\FlameDesk.Service.exe') + '\"" start= auto obj= "LocalSystem" DisplayName= "FlameDesk Session Service"';
   if not Sc(Args, ExitCode) or (ExitCode <> 0) then
     RaiseException('Could not register the Windows session service.');
-  if not Sc('description ' + ServiceName + ' "Local read-only Windows session status. No remote control."', ExitCode) or (ExitCode <> 0) then
+  if not Sc('description ' + ServiceName + ' "Local Windows session status and optional secure-desktop assistance for UAC."', ExitCode) or (ExitCode <> 0) then
     RaiseException('Could not set the service description.');
   if not Sc('start ' + ServiceName, ExitCode) or (ExitCode <> 0) then
     RaiseException('Could not start the Windows session service.');
