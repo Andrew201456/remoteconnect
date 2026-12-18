@@ -12,8 +12,6 @@ using System.Text;
 //   session that can follow the input desktop (Default and Winlogon).
 // - The helper exposes a local control pipe used only by the interactive
 //   FlameDesk host process for secure-desktop capture and input.
-// Native remote login / pre-logon still require the helper path; without
-// SYSTEM the status service behaves as before.
 
 internal static class Native
 {
@@ -27,6 +25,7 @@ internal static class Native
     internal const uint TokenAssignPrimary = 0x0001;
     internal const uint TokenDuplicate = 0x0002;
     internal const uint TokenQuery = 0x0008;
+    internal const uint TokenAdjustDefault = 0x0080;
     internal const uint TokenAdjustSessionId = 0x0100;
     internal const uint TokenAllAccess = 0x000F01FF;
     internal const uint CreateUnicodeEnvironment = 0x00000400;
@@ -35,6 +34,8 @@ internal static class Native
     internal const uint NormalPriorityClass = 0x00000020;
     internal const int SecurityImpersonation = 2;
     internal const int TokenPrimary = 1;
+    internal const int TokenSessionId = 12;
+    internal const uint ProcessQueryInformation = 0x0400;
     internal const uint ProcessQueryLimited = 0x1000;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -86,6 +87,9 @@ internal static class Native
 
     [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
+
+    [DllImport("kernel32.dll")]
+    internal static extern IntPtr GetCurrentProcess();
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -164,7 +168,6 @@ internal sealed class SessionStatusService : ServiceBase
 {
     internal const string Name = "FlameDeskSessionService";
     const string StatusPipe = "FlameDesk.SessionStatus.v1";
-    const string ControlPipe = "FlameDesk.SecureDesktop.v1";
     sealed record ConsoleState(uint Session, string State);
     ConsoleState state = new(uint.MaxValue, "unknown");
     CancellationTokenSource? stopping;
@@ -224,9 +227,9 @@ internal sealed class SessionStatusService : ServiceBase
             _ => null
         };
         if (value != null) Volatile.Write(ref state, new ConsoleState(console, value));
-        // Force helper refresh on session transitions that affect the interactive desktop.
         if (change.Reason is SessionChangeReason.SessionLogon or SessionChangeReason.SessionLogoff
-            or SessionChangeReason.ConsoleConnect or SessionChangeReason.ConsoleDisconnect)
+            or SessionChangeReason.ConsoleConnect or SessionChangeReason.ConsoleDisconnect
+            or SessionChangeReason.SessionLock or SessionChangeReason.SessionUnlock)
             RestartHelper();
     }
 
@@ -306,12 +309,12 @@ internal sealed class SessionStatusService : ServiceBase
             try
             {
                 EnsureHelper();
-                await Task.Delay(2000, token).ConfigureAwait(false);
+                await Task.Delay(1500, token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch
             {
-                try { await Task.Delay(1500, token).ConfigureAwait(false); }
+                try { await Task.Delay(1200, token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
             }
         }
@@ -338,7 +341,7 @@ internal sealed class SessionStatusService : ServiceBase
             uint session = Native.WTSGetActiveConsoleSessionId();
             if (session == uint.MaxValue) return;
 
-            string exe = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName;
+            string? exe = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName;
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return;
 
             if (!TryLaunchHelper(session, exe, out var process) || process == null) return;
@@ -349,19 +352,22 @@ internal sealed class SessionStatusService : ServiceBase
     static bool TryLaunchHelper(uint session, string exe, out Process? process)
     {
         process = null;
-        IntPtr userToken = IntPtr.Zero, primary = IntPtr.Zero;
+        // Order matters: SYSTEM-in-session can open Winlogon; user token cannot.
+        if (TryCreateHelper(session, exe, TrySystemTokenForSession, out process)) return true;
+        if (TryCreateHelper(session, exe, TryTokenFromWinlogon, out process)) return true;
+        if (TryCreateHelper(session, exe, TryUserToken, out process)) return true;
+        return false;
+    }
+
+    delegate bool TokenFactory(uint session, out IntPtr primary);
+
+    static bool TryCreateHelper(uint session, string exe, TokenFactory factory, out Process? process)
+    {
+        process = null;
+        IntPtr primary = IntPtr.Zero;
         try
         {
-            // Prefer a SYSTEM-capable token from winlogon in the target session
-            // so the helper can open the Winlogon desktop.
-            if (!TryTokenFromWinlogon(session, out primary))
-            {
-                if (!Native.WTSQueryUserToken(session, out userToken))
-                    return false;
-                if (!Native.DuplicateTokenEx(userToken, Native.TokenAllAccess, IntPtr.Zero,
-                        Native.SecurityImpersonation, Native.TokenPrimary, out primary))
-                    return false;
-            }
+            if (!factory(session, out primary) || primary == IntPtr.Zero) return false;
 
             var startup = new Native.StartupInfo
             {
@@ -374,14 +380,8 @@ internal sealed class SessionStatusService : ServiceBase
                     IntPtr.Zero, Path.GetDirectoryName(exe), ref startup, out var info))
                 return false;
 
-            try
-            {
-                process = Process.GetProcessById((int)info.ProcessId);
-            }
-            catch
-            {
-                process = null;
-            }
+            try { process = Process.GetProcessById((int)info.ProcessId); }
+            catch { process = null; }
             finally
             {
                 if (info.Process != IntPtr.Zero) Native.CloseHandle(info.Process);
@@ -391,8 +391,47 @@ internal sealed class SessionStatusService : ServiceBase
         }
         finally
         {
-            if (userToken != IntPtr.Zero) Native.CloseHandle(userToken);
             if (primary != IntPtr.Zero) Native.CloseHandle(primary);
+        }
+    }
+
+    // Preferred: SYSTEM primary token bound to the interactive console session.
+    static bool TrySystemTokenForSession(uint session, out IntPtr primary)
+    {
+        primary = IntPtr.Zero;
+        IntPtr processToken = IntPtr.Zero;
+        try
+        {
+            if (!Native.OpenProcessToken(Native.GetCurrentProcess(),
+                    Native.TokenDuplicate | Native.TokenQuery | Native.TokenAssignPrimary |
+                    Native.TokenAdjustDefault | Native.TokenAdjustSessionId,
+                    out processToken))
+                return false;
+
+            if (!Native.DuplicateTokenEx(processToken, Native.TokenAllAccess, IntPtr.Zero,
+                    Native.SecurityImpersonation, Native.TokenPrimary, out primary))
+            {
+                primary = IntPtr.Zero;
+                return false;
+            }
+
+            uint sessionId = session;
+            if (!Native.SetTokenInformation(primary, Native.TokenSessionId, ref sessionId, sizeof(uint)))
+            {
+                Native.CloseHandle(primary);
+                primary = IntPtr.Zero;
+                return false;
+            }
+            return true;
+        }
+        catch
+        {
+            if (primary != IntPtr.Zero) { Native.CloseHandle(primary); primary = IntPtr.Zero; }
+            return false;
+        }
+        finally
+        {
+            if (processToken != IntPtr.Zero) Native.CloseHandle(processToken);
         }
     }
 
@@ -408,11 +447,14 @@ internal sealed class SessionStatusService : ServiceBase
                     try
                     {
                         if ((uint)candidate.SessionId != session) continue;
-                        IntPtr handle = Native.OpenProcess(Native.ProcessQueryLimited, false, (uint)candidate.Id);
+                        IntPtr handle = Native.OpenProcess(
+                            Native.ProcessQueryInformation | Native.ProcessQueryLimited, false, (uint)candidate.Id);
                         if (handle == IntPtr.Zero) continue;
                         try
                         {
-                            if (!Native.OpenProcessToken(handle, Native.TokenDuplicate | Native.TokenQuery, out var token))
+                            if (!Native.OpenProcessToken(handle,
+                                    Native.TokenDuplicate | Native.TokenQuery | Native.TokenAssignPrimary,
+                                    out var token))
                                 continue;
                             try
                             {
@@ -422,21 +464,46 @@ internal sealed class SessionStatusService : ServiceBase
                                     primary = IntPtr.Zero;
                                     continue;
                                 }
-                                // Keep session id aligned with the console.
                                 uint sessionId = session;
-                                Native.SetTokenInformation(primary, 12 /* TokenSessionId */, ref sessionId, sizeof(uint));
+                                Native.SetTokenInformation(primary, Native.TokenSessionId, ref sessionId, sizeof(uint));
                                 return primary != IntPtr.Zero;
                             }
                             finally { Native.CloseHandle(token); }
                         }
                         finally { Native.CloseHandle(handle); }
                     }
-                    catch { /* try next winlogon */ }
+                    catch { }
                 }
             }
         }
         catch { }
         return false;
+    }
+
+    static bool TryUserToken(uint session, out IntPtr primary)
+    {
+        primary = IntPtr.Zero;
+        IntPtr userToken = IntPtr.Zero;
+        try
+        {
+            if (!Native.WTSQueryUserToken(session, out userToken)) return false;
+            if (!Native.DuplicateTokenEx(userToken, Native.TokenAllAccess, IntPtr.Zero,
+                    Native.SecurityImpersonation, Native.TokenPrimary, out primary))
+            {
+                primary = IntPtr.Zero;
+                return false;
+            }
+            return true;
+        }
+        catch
+        {
+            if (primary != IntPtr.Zero) { Native.CloseHandle(primary); primary = IntPtr.Zero; }
+            return false;
+        }
+        finally
+        {
+            if (userToken != IntPtr.Zero) Native.CloseHandle(userToken);
+        }
     }
 
     protected override void OnStop() => StopServer();
@@ -457,7 +524,6 @@ internal sealed class SessionStatusService : ServiceBase
 
     const int WTSSessionInfoEx = 25;
     const int WtsActive = 0;
-    const int WtsDisconnected = 4;
     const int WtsInfoExPrefixBytes = 20;
     static string? QueryConsoleState(uint session)
     {
@@ -465,36 +531,36 @@ internal sealed class SessionStatusService : ServiceBase
         IntPtr buffer = IntPtr.Zero;
         try
         {
-            if (!WTSQuerySessionInformationW(IntPtr.Zero, session, WTSSessionInfoEx,
-                out buffer, out uint bytes) || buffer == IntPtr.Zero || bytes < WtsInfoExPrefixBytes)
+            if (!WTSQuerySessionInformationW(IntPtr.Zero, session, WTSSessionInfoEx, out buffer, out uint size) ||
+                buffer == IntPtr.Zero || size < WtsInfoExPrefixBytes)
                 return null;
-            if (Marshal.ReadInt32(buffer, 0) != 1 ||
-                unchecked((uint)Marshal.ReadInt32(buffer, 8)) != session)
-                return null;
-            int connection = Marshal.ReadInt32(buffer, 12);
-            if (connection == WtsDisconnected) return "disconnected";
-            if (connection != WtsActive) return null;
-            return Marshal.ReadInt32(buffer, 16) switch
-            {
-                0 => "locked",
-                1 => "unlocked",
-                _ => null
-            };
+            int level = Marshal.ReadInt32(buffer, 0);
+            if (level != 1) return null;
+            int sessionState = Marshal.ReadInt32(buffer, 12);
+            int sessionFlags = Marshal.ReadInt32(buffer, 16);
+            if (sessionState == WtsActive)
+                return sessionFlags == 0 ? "locked" : sessionFlags == 1 ? "unlocked" : null;
+            return null;
         }
-        finally
-        {
-            if (buffer != IntPtr.Zero) WTSFreeMemory(buffer);
-        }
+        catch { return null; }
+        finally { if (buffer != IntPtr.Zero) WTSFreeMemory(buffer); }
     }
 
-    [DllImport("wtsapi32.dll", ExactSpelling = true, SetLastError = true)]
+    [DllImport("wtsapi32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    static extern bool WTSQuerySessionInformationW(IntPtr server, uint session,
-        int infoClass, out IntPtr buffer, out uint bytesReturned);
+    static extern bool WTSQuerySessionInformationW(IntPtr server, uint session, int kind, out IntPtr buffer, out uint size);
 
     [DllImport("wtsapi32.dll", ExactSpelling = true)]
     static extern void WTSFreeMemory(IntPtr buffer);
 
+    internal static void Run(ServiceBase service)
+    {
+        ServiceBase.Run(service);
+    }
+}
+
+internal static class Program
+{
     static void Main(string[] args)
     {
         if (args.Length > 0 && string.Equals(args[0], "--secure-desktop-helper", StringComparison.Ordinal))
@@ -502,7 +568,7 @@ internal sealed class SessionStatusService : ServiceBase
             SecureDesktopHelper.Run();
             return;
         }
-        Run(new SessionStatusService());
+        SessionStatusService.Run(new SessionStatusService());
     }
 }
 
@@ -522,11 +588,19 @@ internal static class SecureDesktopHelper
     {
         using var stopping = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stopping.Cancel(); };
-        try
-        {
-            ServeControlAsync(stopping.Token).GetAwaiter().GetResult();
-        }
+        try { ServeControlAsync(stopping.Token).GetAwaiter().GetResult(); }
         catch (OperationCanceledException) { }
+        finally
+        {
+            lock (desktopGate)
+            {
+                if (currentDesktop != IntPtr.Zero)
+                {
+                    Native.CloseDesktop(currentDesktop);
+                    currentDesktop = IntPtr.Zero;
+                }
+            }
+        }
     }
 
     static async Task ServeControlAsync(CancellationToken token)
@@ -559,8 +633,10 @@ internal static class SecureDesktopHelper
         acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
             PipeAccessRights.FullControl, AccessControlType.Allow));
         acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null),
+            PipeAccessRights.FullControl, AccessControlType.Allow));
+        acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
             PipeAccessRights.ReadWrite, AccessControlType.Allow));
-        return NamedPipeServerStreamAcl.Create(ControlPipe, PipeDirection.InOut, 1,
+        return NamedPipeServerStreamAcl.Create(ControlPipe, PipeDirection.InOut, 4,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 64 * 1024, 64 * 1024, acl);
     }
 
@@ -587,6 +663,8 @@ internal static class SecureDesktopHelper
             };
             await pipe.WriteAsync(reply, token).ConfigureAwait(false);
             await pipe.FlushAsync(token).ConfigureAwait(false);
+            // One transaction per connection keeps ACL/session simple.
+            return;
         }
     }
 
@@ -612,8 +690,6 @@ internal static class SecureDesktopHelper
         return EncodeStatus("ok|" + (secure ? "secure" : "interactive") + "|" + name);
     }
 
-    // Capture request payload: left, top, width, height (Int32 each) of virtual desktop region.
-    // Reply: status line then optional raw BGRA pixels (width*height*4).
     static byte[] HandleCapture(ReadOnlySpan<byte> payload)
     {
         if (payload.Length < 16) return EncodeStatus("error|args");
@@ -634,37 +710,28 @@ internal static class SecureDesktopHelper
                 graphics.CopyFromScreen(left, top, 0, 0, new System.Drawing.Size(width, height),
                     System.Drawing.CopyPixelOperation.SourceCopy);
             }
-            var rect = new System.Drawing.Rectangle(0, 0, width, height);
-            var data = bitmap.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly,
+            var data = bitmap.LockBits(new System.Drawing.Rectangle(0, 0, width, height),
+                System.Drawing.Imaging.ImageLockMode.ReadOnly,
                 System.Drawing.Imaging.PixelFormat.Format32bppRgb);
             try
             {
                 int bytes = Math.Abs(data.Stride) * height;
                 var pixels = new byte[bytes];
                 Marshal.Copy(data.Scan0, pixels, 0, bytes);
-                // Normalize to tight BGRA rows if stride differs.
-                if (data.Stride != width * 4)
-                {
-                    var tight = new byte[width * height * 4];
-                    for (int y = 0; y < height; y++)
-                        Buffer.BlockCopy(pixels, y * Math.Abs(data.Stride), tight, y * width * 4, width * 4);
-                    pixels = tight;
-                }
-                byte[] header = Encoding.ASCII.GetBytes("ok|bgra|" + width + "x" + height + "\n");
+                var header = Encoding.ASCII.GetBytes($"ok|bgra|{width}x{height}\n");
                 var reply = new byte[header.Length + pixels.Length];
-                header.CopyTo(reply, 0);
-                pixels.CopyTo(reply, header.Length);
+                Buffer.BlockCopy(header, 0, reply, 0, header.Length);
+                Buffer.BlockCopy(pixels, 0, reply, header.Length, pixels.Length);
                 return reply;
             }
             finally { bitmap.UnlockBits(data); }
         }
-        catch (Exception ex)
+        catch
         {
-            return EncodeStatus("error|capture|" + ex.GetType().Name);
+            return EncodeStatus("error|capture");
         }
     }
 
-    // Input payload: type(1) + fields. Types: 1=move(x,y), 2=button(flags,data,x,y), 3=key(vk,up)
     static byte[] HandleInput(ReadOnlySpan<byte> payload)
     {
         if (payload.Length < 1) return EncodeStatus("error|args");
@@ -672,72 +739,60 @@ internal static class SecureDesktopHelper
 
         try
         {
-            byte kind = payload[0];
-            if (kind == 1 && payload.Length >= 9)
+            switch (payload[0])
             {
-                int x = BitConverter.ToInt32(payload[1..]);
-                int y = BitConverter.ToInt32(payload[5..]);
-                if (!Native.SetCursorPos(x, y)) return EncodeStatus("error|cursor");
-                var move = new Native.Input
-                {
-                    Type = 0,
-                    Data = new Native.InputUnion
+                case 1: // move
+                    if (payload.Length < 9) return EncodeStatus("error|args");
+                    int mx = BitConverter.ToInt32(payload[1..]);
+                    int my = BitConverter.ToInt32(payload[5..]);
+                    if (!Native.SetCursorPos(mx, my)) return EncodeStatus("error|move");
+                    return EncodeStatus("ok");
+                case 2: // button / wheel
+                    if (payload.Length < 17) return EncodeStatus("error|args");
+                    uint flags = BitConverter.ToUInt32(payload[1..]);
+                    int data = BitConverter.ToInt32(payload[5..]);
+                    int bx = BitConverter.ToInt32(payload[9..]);
+                    int by = BitConverter.ToInt32(payload[13..]);
+                    Native.SetCursorPos(bx, by);
+                    var mouse = new Native.Input
                     {
-                        Mouse = new Native.MouseInput { Flags = 0x0001 /* MOVE */ }
-                    }
-                };
-                // Absolute positioning already applied via SetCursorPos; send a move for hover tracking.
-                Native.SendInput(1, [move], Marshal.SizeOf<Native.Input>());
-                return EncodeStatus("ok");
-            }
-            if (kind == 2 && payload.Length >= 17)
-            {
-                uint flags = BitConverter.ToUInt32(payload[1..]);
-                int data = BitConverter.ToInt32(payload[5..]);
-                int x = BitConverter.ToInt32(payload[9..]);
-                int y = BitConverter.ToInt32(payload[13..]);
-                Native.SetCursorPos(x, y);
-                var inputs = new Native.Input[2];
-                inputs[0] = new Native.Input
-                {
-                    Type = 0,
-                    Data = new Native.InputUnion { Mouse = new Native.MouseInput { Flags = 0x0001 } }
-                };
-                inputs[1] = new Native.Input
-                {
-                    Type = 0,
-                    Data = new Native.InputUnion
-                    {
-                        Mouse = new Native.MouseInput { Flags = flags, Data = unchecked((uint)data) }
-                    }
-                };
-                uint sent = Native.SendInput(2, inputs, Marshal.SizeOf<Native.Input>());
-                return EncodeStatus(sent == 2 ? "ok" : "error|sendinput");
-            }
-            if (kind == 3 && payload.Length >= 4)
-            {
-                ushort vk = BitConverter.ToUInt16(payload[1..]);
-                bool up = payload[3] != 0;
-                var key = new Native.Input
-                {
-                    Type = 1,
-                    Data = new Native.InputUnion
-                    {
-                        Key = new Native.KeyInput
+                        Type = 0,
+                        Data = new Native.InputUnion
                         {
-                            Vk = vk,
-                            Flags = up ? 0x0002u : 0u
+                            Mouse = new Native.MouseInput
+                            {
+                                X = 0, Y = 0, Data = (uint)data, Flags = flags, Time = 0, ExtraInfo = UIntPtr.Zero
+                            }
                         }
-                    }
-                };
-                uint sent = Native.SendInput(1, [key], Marshal.SizeOf<Native.Input>());
-                return EncodeStatus(sent == 1 ? "ok" : "error|sendinput");
+                    };
+                    if (Native.SendInput(1, [mouse], Marshal.SizeOf<Native.Input>()) != 1)
+                        return EncodeStatus("error|button");
+                    return EncodeStatus("ok");
+                case 3: // key
+                    if (payload.Length < 4) return EncodeStatus("error|args");
+                    ushort vk = BitConverter.ToUInt16(payload[1..]);
+                    bool up = payload[3] != 0;
+                    var key = new Native.Input
+                    {
+                        Type = 1,
+                        Data = new Native.InputUnion
+                        {
+                            Key = new Native.KeyInput
+                            {
+                                Vk = vk, Scan = 0, Flags = up ? 2u : 0u, Time = 0, ExtraInfo = UIntPtr.Zero
+                            }
+                        }
+                    };
+                    if (Native.SendInput(1, [key], Marshal.SizeOf<Native.Input>()) != 1)
+                        return EncodeStatus("error|key");
+                    return EncodeStatus("ok");
+                default:
+                    return EncodeStatus("error|op");
             }
-            return EncodeStatus("error|args");
         }
-        catch (Exception ex)
+        catch
         {
-            return EncodeStatus("error|input|" + ex.GetType().Name);
+            return EncodeStatus("error|input");
         }
     }
 
@@ -750,29 +805,22 @@ internal static class SecureDesktopHelper
                 Native.DesktopGenericAll | Native.DesktopSwitchDesktop | Native.DesktopCreateWindow);
             if (input == IntPtr.Zero)
             {
-                // Fallback: try explicit Winlogon desktop when input desktop is inaccessible.
                 input = Native.OpenDesktopW("Winlogon", 0, false, Native.DesktopGenericAll);
+                if (input == IntPtr.Zero)
+                    input = Native.OpenDesktopW("Default", 0, false, Native.DesktopGenericAll);
                 if (input == IntPtr.Zero) return false;
             }
 
             try
             {
                 name = ReadDesktopName(input) ?? "";
-                if (currentDesktop != IntPtr.Zero && currentName == name)
-                {
-                    // Already attached to this desktop object name; still ensure thread binding.
-                    Native.SetThreadDesktop(input);
-                    Native.CloseDesktop(input);
-                    return true;
-                }
-
                 if (!Native.SetThreadDesktop(input))
                 {
                     Native.CloseDesktop(input);
                     return false;
                 }
 
-                if (currentDesktop != IntPtr.Zero)
+                if (currentDesktop != IntPtr.Zero && currentDesktop != input)
                     Native.CloseDesktop(currentDesktop);
                 currentDesktop = input;
                 currentName = name;
@@ -796,9 +844,5 @@ internal static class SecureDesktopHelper
         return Encoding.Unicode.GetString(buffer, 0, (chars - 1) * 2);
     }
 
-    static byte[] EncodeStatus(string text)
-    {
-        byte[] body = Encoding.ASCII.GetBytes(text + "\n");
-        return body;
-    }
+    static byte[] EncodeStatus(string text) => Encoding.ASCII.GetBytes(text + "\n");
 }
