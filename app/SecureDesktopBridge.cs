@@ -11,8 +11,10 @@ using System.Text;
 internal static class SecureDesktopBridge
 {
     const string PipeName = "FlameDesk.SecureDesktop.v1";
-    const int ConnectMs = 350;
+    const int ConnectMs = 450;
     const int OpTimeoutMs = 2500;
+    const int HeartbeatMs = 1500;
+    const int RecentMs = 5000;
 
     internal enum DesktopKind { Unknown, Interactive, Secure }
 
@@ -22,9 +24,33 @@ internal static class SecureDesktopBridge
     static long lastSuccess;
     static long lastFailure;
     static bool? lastAvailable;
+    static int heartbeatStarted;
 
     internal static bool RecentlyAvailable(long now) =>
-        lastAvailable == true && now - lastSuccess < 4000;
+        lastAvailable == true && now - lastSuccess < RecentMs;
+
+    /// <summary>
+    /// Keep the helper warm while a host session is active so the first UAC
+    /// does not race the availability probe.
+    /// </summary>
+    internal static void StartHostHeartbeat(CancellationToken token)
+    {
+        if (Interlocked.Exchange(ref heartbeatStarted, 1) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!token.IsCancellationRequested)
+                {
+                    try { await IsHelperAliveAsync(token).ConfigureAwait(false); }
+                    catch { /* retry */ }
+                    try { await Task.Delay(HeartbeatMs, token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { break; }
+                }
+            }
+            finally { Interlocked.Exchange(ref heartbeatStarted, 0); }
+        }, token);
+    }
 
     internal static async Task<bool> IsHelperAliveAsync(CancellationToken token = default)
     {
@@ -53,7 +79,6 @@ internal static class SecureDesktopBridge
                 return new(false, DesktopKind.Unknown, "");
             }
             string text = Encoding.ASCII.GetString(reply).Trim();
-            // ok|secure|Winlogon  or  ok|interactive|Default
             var parts = text.Split('|');
             if (parts.Length < 3)
             {
@@ -194,8 +219,6 @@ internal static class SecureDesktopBridge
         await pipe.WriteAsync(header, ct).ConfigureAwait(false);
         await pipe.FlushAsync(ct).ConfigureAwait(false);
 
-        // Replies are either a short ASCII status line or status + raw pixels.
-        // Read until the pipe is closed by the helper for this transaction, with a cap.
         using var ms = new MemoryStream(Math.Max(256, payload.Length));
         var buffer = new byte[64 * 1024];
         while (true)
@@ -204,7 +227,6 @@ internal static class SecureDesktopBridge
             if (read == 0) break;
             ms.Write(buffer, 0, read);
             if (ms.Length > 16 * 1024 * 1024) throw new InvalidDataException("secure desktop reply too large");
-            // Capture replies end after the full pixel payload; status-only replies are small.
             if (ms.Length >= 4 && ms.GetBuffer()[0] == (byte)'o' && ms.Length < 4096 &&
                 Array.IndexOf(ms.GetBuffer(), (byte)'\n', 0, (int)ms.Length) >= 0 &&
                 !StartsWith(ms.ToArray(), "ok|bgra|"))

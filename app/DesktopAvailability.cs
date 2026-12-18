@@ -16,39 +16,47 @@ internal static class DesktopAvailabilityCheck
     const int NameCapacity = 256;
 
     // Fast local probe. Prefer this on the hot path.
+    // When Windows is on Winlogon/UAC and the SYSTEM helper is alive,
+    // report Interactive so the stream gate stays open.
     internal static unsafe DesktopAvailability Read()
     {
         if (!OperatingSystem.IsWindows()) return DesktopAvailability.Unknown;
 
+        long now = Environment.TickCount64;
+        bool helperReady = SecureDesktopBridge.RecentlyAvailable(now);
+
         nint input = OpenInputDesktop(0, false, DesktopReadObjects);
         if (input == 0)
         {
-            // Access denied can mean Windows has switched to the lock or consent desktop.
-            // If the secure-desktop helper recently answered, keep the stream open so
-            // capture/input can continue through the helper instead of blacking out.
+            // Access denied: lock screen or consent desktop without a readable handle.
             if (Marshal.GetLastPInvokeError() == ErrorAccessDenied)
-                return SecureDesktopBridge.RecentlyAvailable(Environment.TickCount64)
-                    ? DesktopAvailability.Interactive
-                    : DesktopAvailability.Protected;
-            return DesktopAvailability.Unknown;
+                return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
+            return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Unknown;
         }
 
         try
         {
             var inputName = CheckDesktopName(input);
-            if (inputName != DesktopAvailability.Interactive) return inputName;
+            if (inputName != DesktopAvailability.Interactive)
+            {
+                // Winlogon / other secure desktop names. Helper can still capture/input.
+                return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
+            }
 
             // GetThreadDesktop returns a borrowed handle.
             nint attached = GetThreadDesktop(GetCurrentThreadId());
-            if (attached == 0) return DesktopAvailability.Unknown;
+            if (attached == 0)
+                return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Unknown;
             var attachedName = CheckDesktopName(attached);
-            if (attachedName != DesktopAvailability.Interactive) return attachedName;
+            if (attachedName != DesktopAvailability.Interactive)
+                return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
 
             // OpenInputDesktop can return the desktop that will become active on reconnect.
             int receivesInput = 0;
             if (!GetUserObjectInformation(attached, ObjectReceivesInput, &receivesInput, sizeof(int), out _))
-                return DesktopAvailability.Unknown;
-            return receivesInput != 0 ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
+                return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Unknown;
+            if (receivesInput != 0) return DesktopAvailability.Interactive;
+            return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
         }
         finally
         {
@@ -56,9 +64,8 @@ internal static class DesktopAvailabilityCheck
         }
     }
 
-    // Async probe used when the local check reports Protected. If the SYSTEM
-    // helper can attach to the input desktop (including Winlogon), treat the
-    // session as controllable so the host stream does not pause.
+    // Async probe: when the fast path reports Protected, ask the helper once
+    // so the first UAC frame does not publish a permanent local-only pause.
     internal static async Task<DesktopAvailability> ReadAsync(CancellationToken token = default)
     {
         var local = Read();
@@ -114,8 +121,6 @@ internal static class WindowsSessionLock
     const int WTSSessionInfoEx = 25;
     const uint CurrentSession = 0xffffffff;
 
-    // WTSINFOEXW.Level followed by the 8-byte aligned Level1 union.
-    // Read only its numeric prefix and never copy the account fields.
     [StructLayout(LayoutKind.Explicit, Size=20)]
     internal struct InfoHeader
     {
@@ -125,7 +130,6 @@ internal static class WindowsSessionLock
         [FieldOffset(16)] internal int SessionFlags;
     }
 
-    // Failure to obtain a lock hint is not confirmation of an unlocked session.
     internal static bool? IsLocked()
     {
         if (!OperatingSystem.IsWindows() ||
