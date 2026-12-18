@@ -14,6 +14,7 @@ internal static class DesktopAvailabilityCheck
     const int ObjectName = 2;
     const int ObjectReceivesInput = 6;
     const int NameCapacity = 256;
+    static int warmStarted;
 
     // Fast local probe. Prefer this on the hot path.
     // When Windows is on Winlogon/UAC and the SYSTEM helper is alive,
@@ -22,13 +23,16 @@ internal static class DesktopAvailabilityCheck
     {
         if (!OperatingSystem.IsWindows()) return DesktopAvailability.Unknown;
 
+        // Keep the SYSTEM helper pipe warm for the lifetime of the host process.
+        if (Interlocked.Exchange(ref warmStarted, 1) == 0)
+            SecureDesktopBridge.StartHostHeartbeat(CancellationToken.None);
+
         long now = Environment.TickCount64;
         bool helperReady = SecureDesktopBridge.RecentlyAvailable(now);
 
         nint input = OpenInputDesktop(0, false, DesktopReadObjects);
         if (input == 0)
         {
-            // Access denied: lock screen or consent desktop without a readable handle.
             if (Marshal.GetLastPInvokeError() == ErrorAccessDenied)
                 return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
             return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Unknown;
@@ -38,12 +42,8 @@ internal static class DesktopAvailabilityCheck
         {
             var inputName = CheckDesktopName(input);
             if (inputName != DesktopAvailability.Interactive)
-            {
-                // Winlogon / other secure desktop names. Helper can still capture/input.
                 return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
-            }
 
-            // GetThreadDesktop returns a borrowed handle.
             nint attached = GetThreadDesktop(GetCurrentThreadId());
             if (attached == 0)
                 return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Unknown;
@@ -51,7 +51,6 @@ internal static class DesktopAvailabilityCheck
             if (attachedName != DesktopAvailability.Interactive)
                 return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Protected;
 
-            // OpenInputDesktop can return the desktop that will become active on reconnect.
             int receivesInput = 0;
             if (!GetUserObjectInformation(attached, ObjectReceivesInput, &receivesInput, sizeof(int), out _))
                 return helperReady ? DesktopAvailability.Interactive : DesktopAvailability.Unknown;
@@ -64,8 +63,6 @@ internal static class DesktopAvailabilityCheck
         }
     }
 
-    // Async probe: when the fast path reports Protected, ask the helper once
-    // so the first UAC frame does not publish a permanent local-only pause.
     internal static async Task<DesktopAvailability> ReadAsync(CancellationToken token = default)
     {
         var local = Read();
@@ -75,7 +72,7 @@ internal static class DesktopAvailabilityCheck
             var probe = await SecureDesktopBridge.ProbeAsync(token).ConfigureAwait(false);
             if (probe.Available) return DesktopAvailability.Interactive;
         }
-        catch { /* helper unavailable */ }
+        catch { }
         return DesktopAvailability.Protected;
     }
 
@@ -114,8 +111,6 @@ internal static class DesktopAvailabilityCheck
     static extern bool CloseDesktop(nint desktop);
 }
 
-// A read-only hint for the viewer. Only the desktop probe and the input gate
-// decide whether capture and input are allowed, never the session flags.
 internal static class WindowsSessionLock
 {
     const int WTSSessionInfoEx = 25;
