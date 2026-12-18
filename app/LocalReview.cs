@@ -12,7 +12,7 @@ internal sealed partial class RemoteForm
     const string ReviewLabel="Αίτημα τοπικού ελέγχου UAC";
 
     // Injectable presentation only: the response never grants elevated access.
-    internal Func<IWin32Window,DialogResult> LocalReviewDialog {get;set;}=static owner=>
+    internal Func<IWin32Window,DialogResult> LocalReviewDialog=static owner=>
         MessageBox.Show(owner,LocalReviewNotice.Body,ReviewLabel,
             MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
 
