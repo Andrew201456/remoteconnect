@@ -15,6 +15,7 @@ internal static class DesktopAvailabilityCheck
     const int ObjectReceivesInput = 6;
     const int NameCapacity = 256;
 
+    // Fast local probe. Prefer this on the hot path.
     internal static unsafe DesktopAvailability Read()
     {
         if (!OperatingSystem.IsWindows()) return DesktopAvailability.Unknown;
@@ -23,9 +24,13 @@ internal static class DesktopAvailabilityCheck
         if (input == 0)
         {
             // Access denied can mean Windows has switched to the lock or consent desktop.
-            return Marshal.GetLastPInvokeError() == ErrorAccessDenied
-                ? DesktopAvailability.Protected
-                : DesktopAvailability.Unknown;
+            // If the secure-desktop helper recently answered, keep the stream open so
+            // capture/input can continue through the helper instead of blacking out.
+            if (Marshal.GetLastPInvokeError() == ErrorAccessDenied)
+                return SecureDesktopBridge.RecentlyAvailable(Environment.TickCount64)
+                    ? DesktopAvailability.Interactive
+                    : DesktopAvailability.Protected;
+            return DesktopAvailability.Unknown;
         }
 
         try
@@ -49,6 +54,22 @@ internal static class DesktopAvailabilityCheck
         {
             CloseDesktop(input);
         }
+    }
+
+    // Async probe used when the local check reports Protected. If the SYSTEM
+    // helper can attach to the input desktop (including Winlogon), treat the
+    // session as controllable so the host stream does not pause.
+    internal static async Task<DesktopAvailability> ReadAsync(CancellationToken token = default)
+    {
+        var local = Read();
+        if (local != DesktopAvailability.Protected) return local;
+        try
+        {
+            var probe = await SecureDesktopBridge.ProbeAsync(token).ConfigureAwait(false);
+            if (probe.Available) return DesktopAvailability.Interactive;
+        }
+        catch { /* helper unavailable */ }
+        return DesktopAvailability.Protected;
     }
 
     static unsafe DesktopAvailability CheckDesktopName(nint desktop)
