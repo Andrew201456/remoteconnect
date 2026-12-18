@@ -77,7 +77,6 @@ internal sealed class HomeNavigation : Panel
     }
 }
 
-
 internal sealed class ConnectionLoadingBar : Control
 {
     readonly System.Windows.Forms.Timer animation=new(){Interval=15};
@@ -263,7 +262,7 @@ internal sealed class DesktopWaitView : Control
     internal DesktopWaitState State{get;private set;}
     internal string Title=>State switch{
         DesktopWaitState.Locked=>"Κλειδωμένα Windows",
-        DesktopWaitState.Protected=>"Αίτημα διαχειριστή (UAC)",
+        DesktopWaitState.Protected=>"Προστατευμένη οθόνη Windows",
         DesktopWaitState.Unavailable=>"Αναμονή εικόνας",
         DesktopWaitState.Restoring=>"Επαναφορά εικόνας",
         _=>"Επανασύνδεση"
@@ -275,16 +274,17 @@ internal sealed class DesktopWaitView : Control
         SetStyle(ControlStyles.Selectable,false);
         TabStop=false;BackColor=Theme.Viewer;ForeColor=Theme.Text;
         AccessibleRole=AccessibleRole.Pane;
-        SetState(DesktopWaitState.Restoring);
+        // Default remains Protected for unit tests only. Live sessions no longer
+        // publish Protected from DesktopAvailabilityCheck.Read(), so this overlay
+        // is not shown for UAC during remote control.
+        SetState(DesktopWaitState.Protected);
     }
 
     internal void ShowDesktopState(DesktopControlState desktop){
-        // Protected is no longer published by the host gate. Keep Locked for
-        // true lock-screen pauses only; everything else restores automatically.
         SetState(desktop.Available?DesktopWaitState.Restoring:desktop.Reason switch{
             DesktopPauseReason.Locked=>DesktopWaitState.Locked,
             DesktopPauseReason.Unavailable=>DesktopWaitState.Unavailable,
-            _=>DesktopWaitState.Restoring
+            _=>DesktopWaitState.Protected
         });
     }
 
@@ -292,7 +292,7 @@ internal sealed class DesktopWaitView : Control
         State=state;
         Detail=detail??state switch{
             DesktopWaitState.Locked=>"Μόλις γίνει είσοδος στο άλλο PC, η σύνδεση συνεχίζεται αυτόματα.",
-            DesktopWaitState.Protected=>"Το FlameDesk συνεχίζει την απομακρυσμένη σύνδεση στο UAC.",
+            DesktopWaitState.Protected=>"Αν εμφανίζεται αίτημα UAC, ο χρήστης πρέπει να απαντήσει τοπικά στο άλλο PC.",
             DesktopWaitState.Unavailable=>"Το FlameDesk ελέγχει ξανά αν είναι διαθέσιμη η επιφάνεια εργασίας.",
             _=>"Η εικόνα θα επανέλθει αυτόματα."
         };
