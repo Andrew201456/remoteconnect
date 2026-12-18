@@ -1,0 +1,75 @@
+name: patch-uac-input
+on:
+  workflow_dispatch:
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch ProbeRaw for UAC input
+        run: |
+          python3 << 'PY'
+          from pathlib import Path
+          path = Path('app/RemoteForm.Input.cs')
+          text = path.read_text(encoding='utf-8')
+          a = 'var availability=DesktopAvailabilityCheck.Read();'
+          b = (
+              '// Stream gate stays open via Read()==Interactive so capture continues.\n'
+              '        // Input routing must use the real desktop: ProbeRaw detects Winlogon/UAC\n'
+              '        // and SendInput from the user session is ACCESS_DENIED there (win32=5).\n'
+              '        var availability=DesktopAvailabilityCheck.ProbeRaw();'
+          )
+          if a not in text:
+              raise SystemExit('marker A missing')
+          text = text.replace(a, b, 1)
+          old_sec = (
+              'if(secured)return true;\n'
+              '            }\n'
+              '            TraceInput(ref lastHostInputRejected,$"host input rejected by interactive desktop probe={availability}");'
+          )
+          new_sec = (
+              'if(secured)return true;\n'
+              '                TraceInput(ref lastHostInputRejected,"host input rejected: secure-desktop helper failed");\n'
+              '                return false;\n'
+              '            }\n'
+              '            TraceInput(ref lastHostInputRejected,$"host input rejected by interactive desktop probe={availability}");'
+          )
+          if old_sec not in text:
+              raise SystemExit('marker secure missing')
+          text = text.replace(old_sec, new_sec, 1)
+          text = text.replace(
+              'if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){\n'
+              '                        TraceInput(ref lastHostInputRejected,"host input rejected by interactive desktop probe after marshal");',
+              'if(DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive){\n'
+              '                        TraceInput(ref lastHostInputRejected,"host input rejected by interactive desktop probe after marshal");',
+              1)
+          text = text.replace(
+              'DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return;\n'
+              '            if(!RemotePointer.TryGetPosition',
+              'DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive)return;\n'
+              '            if(!RemotePointer.TryGetPosition',
+              1)
+          text = text.replace(
+              'if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive)return;\n'
+              '        foreach (int k in heldKeys)',
+              'if(DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive)return;\n'
+              '        foreach (int k in heldKeys)',
+              1)
+          left = text.count('DesktopAvailabilityCheck.Read()')
+          if left != 0:
+              raise SystemExit(f'Read() still present: {left}')
+          if text.count('ProbeRaw()') < 4:
+              raise SystemExit('ProbeRaw count low')
+          path.write_text(text, encoding='utf-8')
+          print('ok', path.stat().st_size)
+          PY
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/RemoteForm.Input.cs
+          git diff --cached --stat
+          git commit -m "fix: route UAC input via SYSTEM helper (ProbeRaw not always-Interactive Read)"
+          git push
