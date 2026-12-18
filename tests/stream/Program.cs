@@ -2156,14 +2156,19 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     var noticeSize=notice.ClientSize;
     bool stableNotice=true;
     for(int cycle=0;cycle<20;cycle++){
-        notice.WindowState=FormWindowState.Minimized;
+        // The real caption/taskbar action enters WM_SYSCOMMAND, unlike a
+        // direct WindowState assignment. Exercise that path repeatedly.
+        SendMessageW(notice.Handle,0x0112,0xf020,0);
         Application.DoEvents();
         stableNotice&=NoticeConnected()&&notice.WindowState==FormWindowState.Minimized;
-        RestoreNotice();
+        if(cycle%2==0){
+            SendMessageW(notice.Handle,0x0112,0xf120,0); // SC_RESTORE
+            Application.DoEvents();
+        }else RestoreNotice();
         stableNotice&=NoticeConnected()&&notice.WindowState==FormWindowState.Normal&&notice.ClientSize==noticeSize
             &&stopAccess.Visible&&stopAccess.Enabled&&notice.ClientRectangle.Contains(stopAccess.Bounds);
     }
-    Check(stableNotice,"20 taskbar minimize and restore cycles preserve the window, session and stop button");
+    Check(stableNotice,"20 native caption/taskbar minimize and restore cycles preserve the window, session and stop button");
     var filePermission=Children(notice).OfType<Button>().Single(b=>b.Name=="IncomingClipboardFiles");
     Check(filePermission.Enabled&&filePermission.Visible&&notice.ClientRectangle.Contains(filePermission.Bounds),
         "the restored incoming window exposes local file permission");
@@ -2246,4 +2251,7 @@ using(var exitForm=new RemoteForm(startServices:false)){
     Application.DoEvents();
     Check(exitForm.IsDisposed,"explicit exit closes and disposes the interactive form");
 }
-}}
+}
+[System.Runtime.InteropServices.DllImport("user32.dll",ExactSpelling=true)]
+static extern nint SendMessageW(nint window,uint message,nint wParam,nint lParam);
+}

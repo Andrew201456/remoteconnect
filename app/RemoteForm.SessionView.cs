@@ -567,7 +567,7 @@ internal sealed partial class RemoteForm
     {
         System.Windows.Forms.Timer? reviewTimer;
         nint taskbarWindow;
-        bool separateIdentity;
+        bool separateIdentity, minimizePending;
         internal bool AttentionRequested {get;private set;}
 
         ArrivalTip? arrival;
@@ -619,14 +619,33 @@ internal sealed partial class RemoteForm
 
         internal void StartOnTaskbar()
         {
-            // Set the shell identity before the first show. Never resize this
-            // window while it is iconic or bounce it back from a resize event.
-            WindowChrome.ShowOnTaskbar(Handle);
+            // Let WinForms own the initial visibility and window-state transition.
+            // Showing the HWND separately can desynchronize its managed state.
             if(!Visible){
                 WindowState=FormWindowState.Minimized;
                 Show();
             }
             RequestAttention();
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int wmSysCommand=0x0112,scMinimize=0xf020;
+            if(m.Msg==wmSysCommand&&((long)m.WParam&0xfff0)==scMinimize){
+                // Exit the native caption/taskbar command before changing the
+                // managed window state; avoid a nested minimize/resize loop.
+                m.Result=0;
+                if(!minimizePending&&!Disposing&&!IsDisposed&&IsHandleCreated){
+                    minimizePending=true;
+                    BeginInvoke((Action)(()=>{
+                        minimizePending=false;
+                        if(!Disposing&&!IsDisposed&&Visible&&WindowState!=FormWindowState.Minimized)
+                            WindowState=FormWindowState.Minimized;
+                    }));
+                }
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         protected override bool ShowWithoutActivation=>true;
