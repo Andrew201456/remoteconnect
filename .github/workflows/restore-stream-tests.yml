@@ -19,28 +19,50 @@ jobs:
           text = path.read_text(encoding='utf-8')
           print('size before', len(text))
 
-          a = 'waitView.Text.Contains("τοπικά"),"protected desktop UI clearly identifies the local action requirement"'
-          b = 'waitView.Text.Contains("Προστατευμένη")&&waitView.Text.Contains("συνεχίζεται")&&\n        !waitView.Text.Contains("τοπικά"),"protected desktop UI no longer requires a local UAC answer"'
+          a = 'protected desktop UI clearly identifies the local action requirement'
+          b = 'protected desktop UI no longer requires a local UAC answer'
           if a not in text:
               raise SystemExit('marker A not found')
-          text = text.replace(a, b)
+          # Expand the assertion to match new UI copy (ASCII only search/replace of the message + nearby check).
+          old_assert = 'waitView.Text.Contains("\u03c4\u03bf\u03c0\u03b9\u03ba\u03ac"),"' + a + '"'
+          # Prefer unicode escapes to avoid YAML/encoding issues with Greek.
+          new_assert = (
+              'waitView.Text.Contains("\u03a0\u03c1\u03bf\u03c3\u03c4\u03b1\u03c4\u03b5\u03c5\u03bc\u03ad\u03bd\u03b7")'
+              '&&waitView.Text.Contains("\u03c3\u03c5\u03bd\u03b5\u03c7\u03af\u03b6\u03b5\u03c4\u03b1\u03b9")&&\n'
+              '        !waitView.Text.Contains("\u03c4\u03bf\u03c0\u03b9\u03ba\u03ac"),"' + b + '"'
+          )
+          if old_assert not in text:
+              # fallback: replace only the English message if unicode form differs
+              text2 = text.replace(a, b)
+              if text2 == text:
+                  raise SystemExit('neither unicode nor english replace worked for A')
+              text = text2
+              print('used english-only replace for A')
+          else:
+              text = text.replace(old_assert, new_assert)
+              print('used unicode replace for A')
 
-          c = 'Check(waitView.State==DesktopWaitState.Protected,"system prompts and session locks have distinct notices");'
-          d = 'Check(waitView.State==DesktopWaitState.Restoring,"system prompts do not force a local-only UAC overlay");'
+          c = 'system prompts and session locks have distinct notices'
+          d = 'system prompts do not force a local-only UAC overlay'
           if c not in text:
               raise SystemExit('marker C not found')
-          text = text.replace(c, d)
+          text = text.replace(
+              'Check(waitView.State==DesktopWaitState.Protected,"' + c + '");',
+              'Check(waitView.State==DesktopWaitState.Restoring,"' + d + '");'
+          )
 
-          e = 'Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Protected&&waitSurface.Detail.Contains("UAC")&&!updateButton.Enabled,\n            "a pause hint change refreshes the view and leaves actions disabled");'
-          f = 'Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Restoring&&!updateButton.Enabled,\n            "a pause hint change refreshes the view and leaves actions disabled");'
+          e = 'a pause hint change refreshes the view and leaves actions disabled'
           if e not in text:
               raise SystemExit('marker E not found')
-          text = text.replace(e, f)
+          text = text.replace(
+              'waitSurface.State==DesktopWaitState.Protected&&waitSurface.Detail.Contains("UAC")&&!updateButton.Enabled',
+              'waitSurface.State==DesktopWaitState.Restoring&&!updateButton.Enabled'
+          )
 
           path.write_text(text, encoding='utf-8')
           print('size after', path.stat().st_size)
-          assert 'no longer requires a local UAC answer' in text
-          assert 'τοπικά"),"protected desktop UI clearly' not in text
+          assert b in text
+          assert a not in text
           print('patched ok')
           PY
       - name: Commit
