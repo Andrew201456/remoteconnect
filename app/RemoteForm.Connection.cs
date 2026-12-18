@@ -41,6 +41,7 @@ internal sealed partial class RemoteForm
         remotePassword.Focus();remotePassword.SelectAll();
         MessageBox.Show(this,message,"FlameDesk",MessageBoxButtons.OK,MessageBoxIcon.Warning);
     }
+    bool initialDesktopChecked,waitingForInitialDesktop;
     async Task ListenAsync()
     {
         if(closing||paused||busy||IsReconnectingAfterUpdate||startupCodecCancel!=null||session!=null||directory.Id==null||!Configured||!disconnecting.IsCompleted||Environment.TickCount64<nextListenAt)return;
@@ -52,6 +53,23 @@ internal sealed partial class RemoteForm
         Session? current=null;
         try {
             if(directory.Id==null||(asHost&&!Configured))return;
+            if(asHost&&waitingForInitialDesktop)return;
+            if(asHost&&!initialDesktopChecked&&!Visible){
+                waitingForInitialDesktop=true;
+                try{
+                    // Bound the startup delay even when the console remains locked.
+                    int stable=0;
+                    for(int i=0;i<40&&!closing&&!IsDisposed;i++){
+                        bool ready=DesktopAvailabilityCheck.Read()==DesktopAvailability.Interactive
+                            &&Screen.PrimaryScreen is { Bounds.Width: > 0, Bounds.Height: > 0 };
+                        stable=ready?stable+1:0;
+                        if(stable>=3)break;
+                        await Task.Delay(250);
+                    }
+                    StreamTrace.Write($"host initial desktop stable={stable>=3}");
+                }finally{waitingForInitialDesktop=false;initialDesktopChecked=true;}
+                if(closing||IsDisposed||paused||busy||session!=null||!Configured)return;
+            }
             bounds=Screen.PrimaryScreen?.Bounds??throw new Exception("No display.");
             var previousClose=disconnecting;
             long relayStarted=Stopwatch.GetTimestamp();
@@ -292,6 +310,10 @@ internal sealed partial class RemoteForm
                 if(s.Host){
                     await ApproveAsync();
                     if(session==s&&accepted) {
+                        // Refresh display geometry after pairing, potentially hours after startup.
+                        var primary=Screen.PrimaryScreen?.Bounds??throw new InvalidOperationException("No display.");
+                        StreamTrace.Write($"host desktop at pairing changed={bounds!=primary} state={DesktopAvailabilityCheck.Read()}");
+                        bounds=primary;
                         Rectangle desktop=bounds; int mode=Math.Clamp(p.Quality,0,3);
                         Rectangle[] displays=s.MultiMonitor?Screen.AllScreens.OrderByDescending(x=>x.Primary).ThenBy(x=>x.Bounds.Left).ThenBy(x=>x.Bounds.Top).Take(16).Select(x=>x.Bounds).ToArray():[desktop];
                         if(displays.Length==0)displays=[desktop];
