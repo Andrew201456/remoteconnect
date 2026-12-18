@@ -28,16 +28,34 @@ internal sealed partial class RemoteForm
     // Run ordinary desktop input on the interactive WinForms thread, not on
     // the transport receiver. Keep authorization, session/epoch validation,
     // and the fresh desktop probe at the point of execution.
+    // When Windows is on the secure desktop (UAC) and the SYSTEM helper is
+    // available, forward input through the helper instead of rejecting it.
     async Task<bool> DispatchDesktopInputAsync(Session active,Packet packet,Rectangle display,Func<bool> current)
     {
         if(active.Token.IsCancellationRequested||!current())return false;
+
+        var availability=DesktopAvailabilityCheck.Read();
+        if(availability!=DesktopAvailability.Interactive)
+        {
+            // Opportunistic helper path for UAC / Winlogon.
+            if(availability==DesktopAvailability.Protected &&
+               (SecureDesktopBridge.RecentlyAvailable(Environment.TickCount64) ||
+                (await SecureDesktopBridge.ProbeAsync(active.Token).ConfigureAwait(false)).Available))
+            {
+                bool secured=await DispatchSecureDesktopInputAsync(active,packet,display,current).ConfigureAwait(false);
+                if(secured)return true;
+            }
+            TraceInput(ref lastHostInputRejected,$"host input rejected by interactive desktop probe={availability}");
+            return false;
+        }
+
         try{
             return await InvokeAsync(()=>{
                 lock(inputGate){
                     if(inputSession!=active||active.Token.IsCancellationRequested||!current())return false;
-                    var availability=DesktopAvailabilityCheck.Read();
-                    if(availability!=DesktopAvailability.Interactive){
-                        TraceInput(ref lastHostInputRejected,$"host input rejected by interactive desktop probe={availability}");
+                    // Re-check after marshaling to the UI thread.
+                    if(DesktopAvailabilityCheck.Read()!=DesktopAvailability.Interactive){
+                        TraceInput(ref lastHostInputRejected,"host input rejected by interactive desktop probe after marshal");
                         return false;
                     }
                     bool observe=packet.Type=="move"&&packet.X is >=0 and <=10000&&packet.Y is >=0 and <=10000&&
