@@ -5,7 +5,8 @@ internal sealed record DesktopControlState(int Epoch, bool Available,
     DesktopPauseReason Reason=DesktopPauseReason.Unspecified)
 {
     internal DesktopControlState DescribePause(DesktopAvailability probe, bool? locked) =>
-        Available ? this : this with { Reason = locked == true ? DesktopPauseReason.Locked : DesktopPauseReason.Unavailable };
+        Available ? this : this with { Reason = locked == true ? DesktopPauseReason.Locked :
+            probe == DesktopAvailability.Protected ? DesktopPauseReason.SystemPrompt : DesktopPauseReason.Unavailable };
 
     // Display metadata only: a correction cannot open the input gate or change epoch.
     internal bool IsPauseCorrectionFor(DesktopControlState previous) =>
@@ -31,11 +32,11 @@ internal sealed class DesktopSessionGate
     internal DesktopControlState State => Volatile.Read(ref state);
 
     // The host capture worker owns transitions. The receiver only reads the snapshot.
+    // Protected still pauses the negotiated gate. Production probes keep UAC open by
+    // reporting Interactive from DesktopAvailabilityCheck when the secure helper is present.
     internal DesktopControlState? Observe(DesktopAvailability availability, long now)
     {
-        // UAC / Winlogon (Protected) must never pause the stream. Only a true
-        // unknown/unavailable desktop may close the input gate.
-        bool available = availability is DesktopAvailability.Interactive or DesktopAvailability.Protected;
+        bool available = availability == DesktopAvailability.Interactive;
         var previous = State;
         if (!available)
             interactiveSince = null;
