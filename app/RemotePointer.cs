@@ -25,9 +25,8 @@ internal static class RemotePointer
         // A redraw can produce a viewer MouseMove with no physical movement.
         // Leave a stationary pointer alone so shell hover timers can expire.
         if(TryGetPosition(out var actual)&&actual==point)return true;
-        // Match the screen coordinates used by clicks, without sending a
-        // second mouse event. Preserve native queued motion as a fallback.
-        if(SetCursorPos(point.X,point.Y))return true;
+        // Deliver one native motion event to the shell, just as for dragging.
+        // Repositioning the cursor alone may miss taskbar button tracking.
         return Send(point,desktop);
     }
 

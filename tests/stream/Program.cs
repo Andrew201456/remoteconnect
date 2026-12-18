@@ -642,6 +642,15 @@ Check(LiveStreamOptions.ForProfile(0).Fps==60&&LiveStreamOptions.ForProfile(3).F
 Check(ViewerBox.ImageBounds(new Size(1920,1080),new Size(1920,1080),1)==new Rectangle(0,0,1920,1080),"native image geometry");
 Check(ViewerBox.ImageBounds(new Size(1000,800),new Size(1920,1080),2)==new Rectangle(0,0,1000,800),"stretch geometry");
 Check(ViewerBox.RemotePoint(new Point(500,400),new Rectangle(0,0,1000,800))==new Point(5000,5000),"stretch pointer coordinates");
+foreach(var view in new[]{new Rectangle(0,0,960,540),new Rectangle(12,36,1280,720),new Rectangle(0,0,1920,1080)}){
+    var hostScreen=new Rectangle(-3840,0,3840,2160);
+    Point MapEdge(int x,int y)=>VirtualDesktop.ToDesktopPoint(ViewerBox.RemotePoint(new Point(x,y),view),hostScreen);
+    Check(MapEdge(view.Left,view.Top)==hostScreen.Location&&
+        MapEdge(view.Right-1,view.Bottom-1)==new Point(hostScreen.Right-1,hostScreen.Bottom-1)&&
+        MapEdge(view.Left+view.Width/2,view.Bottom-1).Y==hostScreen.Bottom-1&&
+        MapEdge(view.Left+view.Width/2,view.Bottom-2).Y<hostScreen.Bottom-1,
+        "auto-hidden taskbar edge reachable on the last visible pixel without leaving the viewer");
+}
 Check(AccessAudit.Entry("123456789","test").Contains("123 456 789")&&!AccessAudit.Entry("bad\\npeer","test").Contains("bad"),"access history formats only valid device IDs");
 Check(AccessSettings.ParseIds("123 456 789\n987-654-321\n123456789",null).SequenceEqual(new[]{"123456789","987654321"}),"multiple allowed IDs");
 try{AccessSettings.ParseIds("123456789","123456789");throw new Exception("self allowed");}catch(ArgumentException){}
@@ -1334,7 +1343,9 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
             // WM_MOUSEHOVER fires after the dwell time, unlike MouseEnter.
             deadline=Environment.TickCount64+Math.Max(2500,SystemInformation.MouseHoverTime+1500);
             while(!previewPanel.Visible&&Environment.TickCount64<deadline){
-                Application.DoEvents();Thread.Sleep(10);
+                // Viewer invalidations can report the same position again during dwell.
+                Check(Deliver("move"),"redraw at the same hover position");
+                Application.DoEvents();Thread.Sleep(30);
             }
             Check(previewPanel.Visible&&clicks==0,"stationary pointer triggers a Windows MouseHover preview before any click");
             previewPanel.Refresh();

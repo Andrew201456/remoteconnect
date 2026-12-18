@@ -47,9 +47,14 @@ internal sealed class ViewerBox : Control
         int w=Math.Max(1,(int)Math.Round(image.Width*scale)),h=Math.Max(1,(int)Math.Round(image.Height*scale));
         return new Rectangle((client.Width-w)/2,(client.Height-h)/2,w,h);
     }
-    internal static Point RemotePoint(Point point,Rectangle image)=>new(
-        (int)Math.Clamp((point.X-image.X)/(double)Math.Max(1,image.Width)*10000,0,10000),
-        (int)Math.Clamp((point.Y-image.Y)/(double)Math.Max(1,image.Height)*10000,0,10000));
+    internal static Point RemotePoint(Point point,Rectangle image)
+    {
+        // The last visible pixel, not the first pixel outside the image, must
+        // reach the screen edge that reveals an auto-hidden Windows taskbar.
+        static int Axis(int offset,int length) => offset<=0 ? 0 :
+            offset>=length-1 ? 10_000 : (int)(offset*10_000L/length);
+        return new Point(Axis(point.X-image.Left,image.Width),Axis(point.Y-image.Top,image.Height));
+    }
     protected override void OnPaint(PaintEventArgs e)
     {
         if(ClientSize.Width<=0||ClientSize.Height<=0)return;
