@@ -29,6 +29,10 @@ internal static class SecureDesktopBridge
     internal static bool RecentlyAvailable(long now) =>
         lastAvailable == true && now - lastSuccess < RecentMs;
 
+    /// <summary>True when a recent probe/capture failed; callers should skip the pipe for a short cooldown.</summary>
+    internal static bool RecentlyFailed(long now) =>
+        lastAvailable == false && now - lastFailure < 1200;
+
     /// <summary>
     /// Keep the helper warm while a host session is active so the first UAC
     /// does not race the availability probe.
