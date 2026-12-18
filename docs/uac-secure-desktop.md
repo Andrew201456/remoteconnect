@@ -1,0 +1,37 @@
+# UAC / secure desktop support
+
+## Goal
+Allow a connected viewer to **see** and **click** Windows UAC consent prompts
+(and other Winlogon secure-desktop UI) without a black screen or input block.
+
+## Requirements
+1. **FlameDesk Session Service** installed and running as **LocalSystem**
+   (not LocalService). The service installer sets `obj= LocalSystem`.
+2. Matching app + service versions from the same GitHub Release.
+3. The service launches a session-bound helper (`--secure-desktop-helper`)
+   that can `OpenInputDesktop` / `SetThreadDesktop` on Winlogon.
+
+## Behaviour
+- Without the service/helper: unchanged. Protected desktops pause capture and
+  block input (existing `DesktopAvailability` / `DesktopSessionGate`).
+- With the helper:
+  - `DesktopAvailabilityCheck` treats a live helper as interactive so the
+    stream gate stays open during UAC.
+  - Host input is forwarded through `SecureDesktopBridge` to the helper
+    (`SendInput` on the secure desktop).
+  - Capture of the secure desktop uses the helper GDI path when DXGI cannot
+    duplicate Winlogon.
+
+## Update flow
+1. App update via **Έλεγχος για ενημερώσεις** (GitHub Releases).
+2. Service update via **Settings → General → Install / update service** or the
+   published `FlameDesk-Service-Setup.exe` (one UAC prompt for the installer).
+   App auto-update does not silently replace the service binary.
+
+## Security notes
+- The control pipe is local-only, denies network SIDs, and is only useful while
+  an authenticated FlameDesk host session is active.
+- The helper runs as SYSTEM inside the console session. Uninstalling the service
+  removes that capability.
+- This does not bypass UAC policy or logon credentials; it only lets a permitted
+  remote operator interact with the same UI a local user would see.
