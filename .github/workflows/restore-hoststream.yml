@@ -1,5 +1,6 @@
 name: restore-hoststream
-on: workflow_dispatch
+on:
+  - workflow_dispatch
 jobs:
   restore:
     runs-on: ubuntu-latest
