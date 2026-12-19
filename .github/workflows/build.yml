@@ -108,8 +108,29 @@ jobs:
           if ((Get-Item $serviceExe).VersionInfo.FileVersion -ne "1.0.$env:GITHUB_RUN_NUMBER.0") { throw "Main installer did not install the matching service" }
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\FlameDesk'
           if (!(Test-Path "$dir\FlameDesk.exe") -or !(Test-Path "$dir\unins000.exe")) { throw "Installation files missing" }
-          $displayName = Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FlameSupport.Desktop_is1' DisplayName
-          if ($displayName -notlike 'FlameDesk*') { throw "Incorrect installed product name" }
+          $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FlameSupport.Desktop_is1'
+          if ((Get-ItemPropertyValue $entry DisplayName) -cne 'FlameDesk') { throw "Incorrect installed product name" }
+          # Simulate an in-place upgrade of a registered FlameSupport installation.
+          $programs = [Environment]::GetFolderPath('Programs')
+          $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+          $shell = New-Object -ComObject WScript.Shell
+          Rename-Item "$dir\FlameDesk.exe" 'FlameSupport.exe'
+          Set-ItemProperty $entry DisplayName 'FlameSupport'
+          foreach ($folder in @($programs, $desktop)) {
+            $link = $shell.CreateShortcut("$folder\FlameSupport.lnk")
+            $link.TargetPath = "$dir\FlameSupport.exe"
+            $link.Save()
+          }
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if (!(Test-Path $runKey)) { New-Item $runKey -Force | Out-Null }
+          Set-ItemProperty $runKey FlameDesk ('"' + $dir + '\FlameSupport.exe" --start-in-tray')
+          $p = Start-Process $setup -ArgumentList "$silent /TASKS=desktopicon" -WindowStyle Hidden -PassThru -Wait
+          if ($p.ExitCode -ne 0 -or (Get-ItemPropertyValue $entry DisplayName) -cne 'FlameDesk') { throw "Upgrade failed" }
+          if ((Test-Path "$dir\FlameSupport.exe") -or !(Test-Path "$dir\FlameDesk.exe")) { throw "Incorrect upgraded executable" }
+          if ((Get-ItemPropertyValue $runKey FlameDesk) -ne ('"' + $dir + '\FlameDesk.exe" --start-in-tray')) { throw "Startup target not migrated" }
+          foreach ($folder in @($programs, $desktop)) {
+            if ((Test-Path "$folder\FlameSupport.lnk") -or $shell.CreateShortcut("$folder\FlameDesk.lnk").TargetPath -ne "$dir\FlameDesk.exe") { throw "Incorrect shortcut in $folder" }
+          }
           $p = Start-Process "$dir\unins000.exe" -ArgumentList $silent -WindowStyle Hidden -PassThru -Wait
           if ($p.ExitCode -ne 0 -or (Test-Path "$dir\FlameDesk.exe")) { throw "Uninstall failed" }
       - name: Smoke test optional Windows session service
