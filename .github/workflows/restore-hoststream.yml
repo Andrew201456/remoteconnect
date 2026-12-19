@@ -7,25 +7,77 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Fix Task.Delay argument type
+        with:
+          fetch-depth: 0
+      - name: Restore SessionView and safe-minimize AccessNoticeForm
         run: |
+          git checkout 11850f7c323dbf97fd9657b5f32be0f44e5dccb4 -- app/RemoteForm.SessionView.cs
           python3 <<'PY'
           from pathlib import Path
-          path = Path('app/DesktopHostStream.cs')
-          text = path.read_text()
-          old = 'long waitMs = Math.Min(80 + sourceRetries * 40, 400);'
-          new = 'int waitMs = Math.Min(80 + sourceRetries * 40, 400);'
+          path = Path('app/RemoteForm.SessionView.cs')
+          text = path.read_text(encoding='utf-8')
+          old = '''        internal void StartOnTaskbar()
+        {
+            // Let WinForms own the initial visibility and window-state transition.
+            // Showing the HWND separately can desynchronize its managed state.
+            if(!Visible){
+                WindowState=FormWindowState.Minimized;
+                Show();
+            }
+            RequestAttention();
+        }
+
+        protected override bool ShowWithoutActivation=>true;
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            taskbarWindow=Handle;
+            separateIdentity=WindowChrome.SetTaskbarIdentity(taskbarWindow,Program.AppName+".IncomingSession");
+        }'''
+          new = '''        internal void StartOnTaskbar()
+        {
+            // Show without forcing Minimized first. Starting minimized desynchronized
+            // managed WindowState for some hosts and made later minimize crash/end the session.
+            if(!Visible)Show();
+            RequestAttention();
+        }
+
+        protected override bool ShowWithoutActivation=>true;
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            taskbarWindow=Handle;
+            separateIdentity=WindowChrome.SetTaskbarIdentity(taskbarWindow,Program.AppName+".IncomingSession");
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            if(WindowState==FormWindowState.Minimized)StopAttention();
+            base.OnResize(e);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int WmSysCommand=0x0112;
+            const int ScMinimize=0xF020;
+            if(m.Msg==WmSysCommand&&(m.WParam.ToInt32()&0xFFF0)==ScMinimize)
+            {
+                StopAttention();
+                if(WindowState!=FormWindowState.Minimized)
+                    WindowState=FormWindowState.Minimized;
+                return;
+            }
+            base.WndProc(ref m);
+        }'''
           if old not in text:
-              if new in text:
-                  print('already fixed')
-              else:
-                  raise SystemExit('pattern not found')
-          else:
-              path.write_text(text.replace(old, new, 1))
-              print('fixed long->int')
+              raise SystemExit('patch target not found')
+          path.write_text(text.replace(old, new), encoding='utf-8')
+          print('patched', path.stat().st_size)
           PY
-          git config user.name "Andrew201456"
-          git config user.email "asmylonas8@gmail.com"
-          git add app/DesktopHostStream.cs
-          git commit -m "fix: Task.Delay needs int milliseconds in soft-retry" || echo no changes
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/RemoteForm.SessionView.cs
+          git diff --cached --stat
+          git commit -m "fix: restore SessionView + safe minimize for access notice" || echo no changes
           git push
