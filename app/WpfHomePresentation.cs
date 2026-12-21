@@ -16,37 +16,6 @@ internal sealed class WpfHomePresentation : IDisposable
     bool disposed,pulseActive,updateSession,updateResult;
     int overlayRevision,lastOverlayStage=-1;
     static bool MotionAllowed=>W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast;
-    // Animate only the home header; keep the original mark for reduced motion.
-    static W.FrameworkElement CreateHeaderFlame(){
-        if(!MotionAllowed)return AppBrand.CreateLogo(40);
-        var canvas=new C.Canvas{Width=40,Height=40,IsHitTestVisible=false};
-        var outer=new System.Windows.Shapes.Path{
-            Data=M.Geometry.Parse("M20,2 C23,12 34,15 34,26 C34,34 28,38 20,38 C11,38 6,32 6,25 C6,18 11,13 15,9 C14,17 19,19 20,13 C22,9 21,5 20,2 Z"),
-            Fill=new M.LinearGradientBrush(M.Color.FromRgb(255,195,73),M.Color.FromRgb(225,53,35),90),
-            RenderTransformOrigin=new W.Point(.5,1)};
-        var inner=new System.Windows.Shapes.Path{
-            Data=M.Geometry.Parse("M21,18 C23,24 28,27 27,32 C26,36 23,38 19,37 C14,36 12,32 14,28 C15,25 18,23 21,18 Z"),
-            Fill=new M.LinearGradientBrush(M.Color.FromRgb(255,248,184),M.Color.FromRgb(255,143,35),90),
-            RenderTransformOrigin=new W.Point(.5,1)};
-        var sway=new M.RotateTransform();var stretch=new M.ScaleTransform(1,1);
-        outer.RenderTransform=sway;inner.RenderTransform=stretch;
-        canvas.Children.Add(outer);canvas.Children.Add(inner);
-        System.Windows.Media.Animation.DoubleAnimation Flicker(double from,double to,double seconds)=>new(from,to,TimeSpan.FromSeconds(seconds)){
-            AutoReverse=true,RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever,
-            EasingFunction=new System.Windows.Media.Animation.SineEase{EasingMode=System.Windows.Media.Animation.EasingMode.EaseInOut}};
-        canvas.Loaded+=(_,_)=>{
-            if(!MotionAllowed)return;
-            sway.BeginAnimation(M.RotateTransform.AngleProperty,Flicker(-3,3,1.15));
-            stretch.BeginAnimation(M.ScaleTransform.ScaleYProperty,Flicker(.87,1.05,.78));
-            inner.BeginAnimation(W.UIElement.OpacityProperty,Flicker(.85,1,.95));
-        };
-        canvas.Unloaded+=(_,_)=>{
-            sway.BeginAnimation(M.RotateTransform.AngleProperty,null);
-            stretch.BeginAnimation(M.ScaleTransform.ScaleYProperty,null);
-            inner.BeginAnimation(W.UIElement.OpacityProperty,null);
-        };
-        return canvas;
-    }
     W.IInputElement? focusBeforeUpdate;
     Action? updateState,copyState,maskPassword;
     internal void RefreshUpdateIndicator()=>updateState?.Invoke();
@@ -61,7 +30,9 @@ internal sealed class WpfHomePresentation : IDisposable
         root.Background=(M.Brush)root.FindResource("HomeBackdrop");
         cards=Find<C.Grid>("Cards");local=Find<C.Border>("LocalCard");remote=Find<C.Border>("RemoteCard");
         foreach(var card in new[]{local,remote})card.SetResourceReference(W.FrameworkElement.StyleProperty,"HomeCard");
-        Find<C.ContentControl>("BrandIcon").Content=CreateHeaderFlame();
+        var logo=AppBrand.CreateLogo(40);
+        Find<C.ContentControl>("BrandIcon").Content=logo;
+        AnimateHeaderLogo(logo);
         Find<C.ContentControl>("FooterLogo").Content=AppBrand.CreateLogo(22);
         Find<C.TextBlock>("DeviceName").Text=Environment.MachineName;
         Find<C.ContentControl>("LocalIcon").Content=WpfDesign.Icon("display",28);
@@ -157,6 +128,34 @@ internal sealed class WpfHomePresentation : IDisposable
         DisableTabs(native);container.Controls.Add(host);host.BringToFront();
         root.SizeChanged+=(_,_)=>ArrangeCards();ArrangeCards();
 
+    }
+    void AnimateHeaderLogo(C.Image logo)
+    {
+        var sway=new M.SkewTransform();
+        var rise=new M.ScaleTransform();
+        var transforms=new M.TransformGroup();
+        transforms.Children.Add(sway);
+        transforms.Children.Add(rise);
+        logo.RenderTransformOrigin=new W.Point(.5,.94);
+        logo.RenderTransform=transforms;
+        var glow=new M.Effects.DropShadowEffect{
+            Color=M.Color.FromRgb(255,132,48),ShadowDepth=0,BlurRadius=8,Opacity=0};
+        static M.Animation.DoubleAnimation Loop(double from,double to,double seconds)=>new(from,to,TimeSpan.FromSeconds(seconds)){
+            AutoReverse=true,RepeatBehavior=M.Animation.RepeatBehavior.Forever,
+            EasingFunction=new M.Animation.SineEase{EasingMode=M.Animation.EasingMode.EaseInOut}};
+        void Sync(){
+            bool play=!disposed&&logo.IsVisible&&MotionAllowed;
+            logo.Effect=play?glow:null;
+            sway.BeginAnimation(M.SkewTransform.AngleXProperty,play?Loop(-2,2,1.1):null);
+            rise.BeginAnimation(M.ScaleTransform.ScaleYProperty,play?Loop(.975,1.015,.72):null);
+            glow.BeginAnimation(M.Effects.DropShadowEffect.OpacityProperty,play?Loop(.12,.27,.87):null);
+        }
+        void PreferencesChanged(object? sender,System.ComponentModel.PropertyChangedEventArgs e){
+            if(e.PropertyName is "ClientAreaAnimation" or "HighContrast")Sync();
+        }
+        logo.IsVisibleChanged+=(_,_)=>Sync();
+        W.SystemParameters.StaticPropertyChanged+=PreferencesChanged;
+        release.Add(()=>{W.SystemParameters.StaticPropertyChanged-=PreferencesChanged;Sync();});
     }
     internal void ShowPasswordError(string message){
         var error=Find<C.TextBlock>("PasswordError");
