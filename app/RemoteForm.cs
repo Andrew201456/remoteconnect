@@ -76,7 +76,7 @@ internal sealed partial class RemoteForm : Form
     readonly ContextMenuStrip systemActionsMenu=new();
     int qualityMode;
     readonly BufferedLayoutPanel sessionBar=new(){
-        Name="SessionToolbar",Dock=DockStyle.None,Anchor=AnchorStyles.None,ColumnCount=9,RowCount=1,Margin=Padding.Empty,
+        Name="SessionToolbar",Dock=DockStyle.None,Anchor=AnchorStyles.None,ColumnCount=11,RowCount=1,Margin=Padding.Empty,
         Padding=new Padding(10,5,10,5),BackColor=Theme.SessionRail,SessionGlass=true
     };
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
@@ -365,7 +365,7 @@ internal sealed partial class RemoteForm : Form
     protected override void Dispose(bool disposing)
     {
         // WinForms still uses the menu handle after Closed returns on an item click.
-        if(disposing){presentationYield.Dispose();listenerRetry.Dispose();CloseWpfHistory();wpfHome?.Dispose();wpfTray?.Dispose();windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();updateResultTimer.Dispose();fullscreenBarTimer.Dispose();}
+        if(disposing){StopUpdateWatch();islandMenu.Dispose();conversation?.Dispose();presentationYield.Dispose();listenerRetry.Dispose();CloseWpfHistory();wpfHome?.Dispose();wpfTray?.Dispose();windowsKeyCapture?.Dispose();streamMenu?.Dispose();systemActionsMenu.Dispose();updateResultTimer.Dispose();fullscreenBarTimer.Dispose();}
         base.Dispose(disposing);
     }
 }

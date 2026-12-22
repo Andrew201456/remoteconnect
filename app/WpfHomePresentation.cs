@@ -16,6 +16,26 @@ internal sealed class WpfHomePresentation : IDisposable
     bool disposed,pulseActive,updateSession,updateResult;
     int overlayRevision,lastOverlayStage=-1;
     static bool MotionAllowed=>W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast;
+    Version? availableVersion;
+    bool deferred;
+    string ReleaseCaption=>deferred?"Μετά τη σύνδεση":availableVersion!=null?"Update Available":"Έλεγχος νέων εκδόσεων";
+    internal void ShowRelease(Version? version,bool queued){
+        availableVersion=version;deferred=queued;
+        var button=Find<C.Button>("Update");
+        button.ToolTip=version==null?"Έλεγχος νέων εκδόσεων":$"FlameDesk v{version.ToString(3)}"+(queued?" · Εγκατάσταση μετά την αποσύνδεση":"");
+        W.Automation.AutomationProperties.SetName(button,ReleaseCaption);
+        SyncGlow();updateState?.Invoke();
+    }
+    void SyncGlow(){
+        var button=Find<C.Button>("Update");
+        var halo=Find<C.Border>("ReleaseGlow");
+        bool active=button.IsVisible&&availableVersion!=null;
+        halo.Visibility=Find<C.Border>("ReleaseBadge").Visibility=active?W.Visibility.Visible:W.Visibility.Collapsed;
+        halo.BeginAnimation(W.UIElement.OpacityProperty,active&&MotionAllowed?
+            new M.Animation.DoubleAnimation(.32,.95,TimeSpan.FromMilliseconds(1150)){
+                AutoReverse=true,RepeatBehavior=M.Animation.RepeatBehavior.Forever,
+                EasingFunction=new M.Animation.SineEase{EasingMode=M.Animation.EasingMode.EaseInOut}}:null);
+    }
     W.IInputElement? focusBeforeUpdate;
     Action? updateState,copyState,maskPassword;
     internal void RefreshUpdateIndicator()=>updateState?.Invoke();
@@ -114,8 +134,9 @@ internal sealed class WpfHomePresentation : IDisposable
             progress.IsIndeterminate=!percent.HasValue;progress.Value=percent??0;
             bool downloading=progress.Visibility==W.Visibility.Visible;
             SyncUpdateOverlay(downloading,updateProgress.Text,percent);
-            Find<C.Button>("Update").Content=WpfDesign.Label(downloading?(percent.HasValue?$"Ενημέρωση · {percent}%":"Ενημέρωση…"):"Έλεγχος νέων εκδόσεων",downloading?"download":"refresh");
+            Find<C.Button>("Update").Content=WpfDesign.Label(downloading?(percent.HasValue?$"Ενημέρωση · {percent}%":"Ενημέρωση…"):ReleaseCaption,downloading||availableVersion!=null?"download":"refresh");
         };
+        Find<C.Button>("Update").IsVisibleChanged+=(_,_)=>{if(!disposed)SyncGlow();};
         Observe(updateProgress,updateState);
         Find<C.Button>("OverlayDone").Click+=(_,_)=>DismissUpdateOverlay();
         Find<C.Grid>("UpdateOverlay").PreviewKeyDown+=(_,e)=>{
@@ -408,7 +429,7 @@ internal sealed class WpfHomePresentation : IDisposable
     void BindButton(F.Button source,string name,string icon,string? caption=null){
         var button=Find<C.Button>(name);
         button.Click+=(_,_)=>source.PerformClick();
-        Observe(source,()=>{button.Content=WpfDesign.Label(caption??source.Text,icon);button.IsEnabled=source.Enabled;
+        Observe(source,()=>{button.Content=WpfDesign.Label(name=="Update"?ReleaseCaption:caption??source.Text,icon);button.IsEnabled=source.Enabled;
             button.Visibility=source.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
             W.Automation.AutomationProperties.SetName(button,source.AccessibleName??source.Text);
             if(name is "Settings")ArrangeHeaderActions();});
@@ -485,7 +506,9 @@ internal sealed class WpfHomePresentation : IDisposable
  <Border Name="HomeFooter" Grid.Row="2" BorderBrush="#45423A50" BorderThickness="0,1,0,0" Background="#7013121A" Padding="24,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <Border Name="FooterBrand" BorderBrush="#71627F" BorderThickness="0,0,1,0" Padding="0,0,22,0"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><ContentControl Name="FooterLogo" Margin="0,0,8,0"/><TextBlock Text="FlameDesk" FontSize="15" VerticalAlignment="Center"/></StackPanel></Border>
   <TextBlock Name="UpdateStatus" Grid.Column="1" TextWrapping="Wrap" FontSize="12" Foreground="#D5C6E9" Margin="18,0,12,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+  <Border Name="ReleaseGlow" Grid.Column="2" Visibility="Collapsed" CornerRadius="13" BorderThickness="2" BorderBrush="#FF974E" Margin="-2" IsHitTestVisible="False"><Border.Effect><DropShadowEffect Color="#FF6737" ShadowDepth="0" BlurRadius="16" Opacity=".95"/></Border.Effect></Border>
   <Button Name="Update" Grid.Column="2" Height="40" FontSize="12" Padding="14,8"/>
+  <Border Name="ReleaseBadge" Grid.Column="2" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-4,0" IsHitTestVisible="False" Background="#FF713F" BorderBrush="#291E32" BorderThickness="2" Height="13" Width="13" CornerRadius="7"/>
   <Border Grid.Column="3" Background="#443A304F" BorderBrush="#655574" BorderThickness="1" CornerRadius="10" Height="40" Padding="10,0" VerticalAlignment="Center" Margin="12,0,12,0"><TextBlock Name="Version" VerticalAlignment="Center" Foreground="#CDC3DD" FontSize="11"/></Border>
   <Button Name="Exit" Height="40" Grid.Column="4" Background="#4E192A" BorderBrush="#94475F" Foreground="#F1A2B6" FontSize="13" Padding="12,8"/>
   <ProgressBar Name="Download" Grid.Row="2" Grid.ColumnSpan="5" Height="3" Foreground="#B688ED" Background="#31263D" Margin="0,7,0,0"/>

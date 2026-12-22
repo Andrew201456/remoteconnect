@@ -13,11 +13,11 @@ internal static class Theme
         Viewer=Color.FromArgb(11,13,13);
 
     // Connected-session palette, separate from the main application theme.
-    internal static readonly Color SessionRail=Color.FromArgb(33,30,43),
+    internal static readonly Color SessionRail=Color.FromArgb(24,22,33),
         SessionLine=Color.FromArgb(83,75,99),SessionButtonTop=Color.FromArgb(51,48,61),
         SessionButtonBottom=Color.FromArgb(39,36,49),SessionButtonEdge=Color.FromArgb(75,69,87),
-        SessionSelectedTop=Color.FromArgb(115,72,168),SessionSelectedBottom=Color.FromArgb(72,48,112),
-        SessionSelectedEdge=Color.FromArgb(172,134,220);
+        SessionSelectedTop=Color.FromArgb(113,57,42),SessionSelectedBottom=Color.FromArgb(66,36,36),
+        SessionSelectedEdge=Color.FromArgb(242,129,76);
 
     // Neutral graphite palette for the session settings popover only.
     internal static readonly Color GraphitePanel=Color.FromArgb(24,25,28),
@@ -245,11 +245,14 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize, Restart, Download, AudioMuted, PowerMenu }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize, Restart, Download, AudioMuted, PowerMenu, Pin }
 
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
     internal bool SessionGlass,HomeFooter;
+    internal Bitmap? Glass;
+    internal void ClearGlass(){Glass?.Dispose();Glass=null;}
+    protected override void Dispose(bool disposing){if(disposing)ClearGlass();base.Dispose(disposing);}
     internal BufferedLayoutPanel(){
         SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
         DoubleBuffered=true;
@@ -272,15 +275,15 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-        // Restrained charcoal-violet rail with a thin outline, as in the
-        // supplied toolbar reference. No neon glow or extra group dividers.
-        using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-3),LogicalToDeviceUnits(16));
-        using(var rim=new Pen(Theme.SessionLine))g.DrawPath(rim,shape);
-        if(Width>8&&Height>8){
-            using var inner=Theme.Round(new Rectangle(3,3,Width-7,Height-7),LogicalToDeviceUnits(14));
-            using var innerRim=new Pen(Color.FromArgb(38,142,120,165));
-            g.DrawPath(innerRim,inner);
-        }
+        using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-4),LogicalToDeviceUnits(21));
+        if(Glass!=null)g.DrawImage(Glass,ClientRectangle);
+        using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(223,40,36,50),Color.FromArgb(248,17,16,25),90f);
+        g.FillPath(veil,shape);
+        using var edge=new LinearGradientBrush(ClientRectangle,Color.FromArgb(188,129,96),Color.FromArgb(83,77,102),12f);
+        using var rim=new Pen(edge);
+        g.DrawPath(rim,shape);
+        using var shadow=new Pen(Color.FromArgb(135,7,5,14),2);
+        g.DrawLine(shadow,22,Height-2,Width-22,Height-2);
         int[] columns=GetColumnWidths();
         if(columns.Length>0&&columns[0]>0){
             int x=Padding.Left+columns[0]-LogicalToDeviceUnits(4);
@@ -490,10 +493,10 @@ internal sealed class ActionButton : Button
         if((!Quiet&&!bare)||hover>0){
             using Brush fill=SessionGlass
                 ? new LinearGradientBrush(ClientRectangle,
-                    SessionDanger?Blend(Color.FromArgb(104,40,65),Color.FromArgb(139,53,82),hover):
+                    SessionDanger?Blend(Color.FromArgb(218,53,68),Color.FromArgb(250,79,75),hover):
                         Blend(selected||ShowsUpdateProgress?Theme.SessionSelectedTop:Theme.SessionButtonTop,
                             Color.FromArgb(96,75,121),hover*.65f),
-                    SessionDanger?Color.FromArgb(65,30,46):selected||ShowsUpdateProgress?Theme.SessionSelectedBottom:Theme.SessionButtonBottom,90f)
+                    SessionDanger?Color.FromArgb(159,29,53):selected||ShowsUpdateProgress?Theme.SessionSelectedBottom:Theme.SessionButtonBottom,90f)
                 : HomePrimary&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
                     Blend(Color.FromArgb(126,47,218),Color.FromArgb(159,72,235),hover),
@@ -576,7 +579,12 @@ internal sealed class ActionButton : Button
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         else if(glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)DrawNavigation(g,ink);
-        else DrawGlyph(g,ink);
+        else if(SessionGlass&&glyph!=ButtonGlyph.Monitor&&!(SessionDanger&&Width>=LogicalToDeviceUnits(100))){
+            var saved=g.Save();
+            float scale=DeviceDpi/96f*(1+.075f*hover-.10f*pressAmount);
+            g.TranslateTransform(Width/2f,Height/2f);g.ScaleTransform(scale,scale);g.TranslateTransform(-Width/2f,-Height/2f);
+            DrawGlyph(g,selected?Color.FromArgb(255,166,99):ink);g.Restore(saved);
+        }else DrawGlyph(g,ink);
     }
 
     void DrawNavigation(Graphics graphics,Color ink)
@@ -630,7 +638,10 @@ internal sealed class ActionButton : Button
                 TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         }
         using var stroke=new Pen(ink,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
-        if(glyph==ButtonGlyph.Pointer){
+        if(glyph==ButtonGlyph.Pin){
+            graphics.DrawLines(stroke,[new Point(x+4,y+1),new Point(x+12,y+1),new Point(x+11,y+7),new Point(x+14,y+10),new Point(x+2,y+10),new Point(x+5,y+7),new Point(x+4,y+1)]);
+            graphics.DrawLine(stroke,x+8,y+10,x+8,y+15);
+        }else if(glyph==ButtonGlyph.Pointer){
             graphics.DrawLines(stroke,[new(x+3,y+1),new(x+3,y+14),new(x+7,y+10),new(x+11,y+15),new(x+14,y+13),new(x+10,y+8),new(x+15,y+7),new(x+3,y+1)]);
         }else if(glyph==ButtonGlyph.Folder){
             graphics.DrawLines(stroke,[new(x+1,y+4),new(x+1,y+2),new(x+7,y+2),new(x+9,y+5),new(x+15,y+5)]);
@@ -718,7 +729,12 @@ internal sealed class ConnectionStatusLabel : Label
     {
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         using var dot=new SolidBrush(DotColor.IsEmpty||SystemInformation.HighContrast?ForeColor:DotColor);
-        e.Graphics.FillEllipse(dot,1,Math.Max(2,(Font.Height-6)/2),6,6);
+        int y=Math.Max(2,(Height-6)/2);
+        if(Name=="SessionPeer"&&!SystemInformation.HighContrast){
+            using var glow=new SolidBrush(Color.FromArgb(44+(int)(20*Math.Sin(Environment.TickCount64/360d)),dot.Color));
+            e.Graphics.FillEllipse(glow,0,y-3,12,12);
+            e.Graphics.FillEllipse(dot,3,y,6,6);
+        }else e.Graphics.FillEllipse(dot,1,Math.Max(2,(Font.Height-6)/2),6,6);
         if(!WrapText){
             base.OnPaint(e);
             return;

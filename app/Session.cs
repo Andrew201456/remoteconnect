@@ -37,7 +37,9 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     uint KeyboardLayout=0,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
-    bool PauseNoticeUpdates=false);
+    bool PauseNoticeUpdates=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Conversation=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? ChatText=null);
 
 internal sealed class Identity : IDisposable
 {

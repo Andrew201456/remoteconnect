@@ -257,10 +257,12 @@ internal sealed partial class RemoteForm
         RefreshToolbarShortcuts();
         if(sessionConnectedAt>0&&CanControl){
             var elapsed=TimeSpan.FromMilliseconds(Math.Max(0,now-sessionConnectedAt));
-            text=$"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}  ·  "+text;
+            if(now>=remoteUpdateNoticeUntil&&now>=sessionNoticeUntil&&islandMetrics!=null)
+                text=islandMetrics;
+            else if(islandMetrics==null)text=$"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}  ·  "+text;
         }
         if(remoteStats.Text==text)return;
         remoteStats.Text=text;
-        if(CanControl||IsReconnectingAfterUpdate)monitorTips.SetToolTip(remoteStats,text);
+        if(islandMetrics==null&&(CanControl||IsReconnectingAfterUpdate))monitorTips.SetToolTip(remoteStats,text);
     }
 }

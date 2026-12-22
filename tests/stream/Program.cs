@@ -76,6 +76,18 @@ using(var audioViewer=new Session("audio-opt-in",false){LiveTuning=true,Authenti
     Check(audioHost.GrantSessionAudio(true)&&audioViewer.GrantSessionAudio(false)&&audioViewer.LiveAudio&&
         !audioViewer.GrantSessionAudio(false)&&!LiveStreamOptions.ForAutomatic().Audio,"audio grant is idempotent and playback stays opt-in");
 }
+Check(RemoteForm.IslandLeft(1920,840,500)==540&&RemoteForm.IslandLeft(650,634,1000)==16&&
+    RemoteForm.IslandLeft(300,400,-5)==0,"island sticks to normalized position across resolutions");
+Check(RemoteForm.LinkGrade(45,true)=="Excellent"&&RemoteForm.LinkGrade(110,true)=="Moderate"&&
+    RemoteForm.LinkGrade(235,true)=="Poor"&&RemoteForm.LinkGrade(-1,true)=="—","connection grades use real latency");
+using(var channel=new Session("chat",true){Authenticated=true}){
+    int seen=0;channel.IncomingChat=_=>seen++;
+    channel.ReadChat(new Packet("chat",ChatText:"unsupported"));
+    channel.Conversation=true;
+    channel.ReadChat(new Packet("chat",ChatText:new string('x',601)));
+    channel.ReadChat(new Packet("chat",ChatText:"hello"));
+    Check(seen==1&&!channel.ReadChat(new Packet("frameAck")),"chat is bounded, negotiated and independent of desktop traffic");
+}
 var desktopGate=new DesktopSessionGate();
 Check(!desktopGate.AllowsInput(0,false)&&!desktopGate.AllowsInput(0,true),"desktop input starts blocked");
 var firstDesktop=desktopGate.Observe(DesktopAvailability.Interactive,1000);
@@ -1873,7 +1885,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
             disconnectButton.Height==fullscreenButton.Height&&disconnectButton.Width>=fullscreenButton.Width,
             "session actions use consistent icons and a responsive disconnect action");
         Check(controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionBrand").Visible==
-            (sessionToolbar.ClientSize.Width>=sessionToolbar.LogicalToDeviceUnits(780)),
+            (sessionToolbar.ClientSize.Width>=sessionToolbar.LogicalToDeviceUnits(540)),
             "brand appears on wide bars and yields space on compact bars");
         var toolTips=(ToolTip)typeof(RemoteForm).GetField("monitorTips",
             System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
@@ -1999,8 +2011,8 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(form.FormBorderStyle==FormBorderStyle.None,"F10 leaves fullscreen active");
 
         Check(Press(Keys.F11),"leave fullscreen to use the update toolbar");
-        Check(overlay.Parent==fullscreenRoot&&fullscreenRoot.RowStyles[0].Height>0,
-            "leaving fullscreen restores the normal toolbar layout");
+        Check(overlay.Parent==form&&fullscreenRoot.RowStyles[0].Height==0&&overlay.Visible&&overlay.Width<form.ClientSize.Width,
+            "leaving fullscreen keeps the floating island without reserving desktop space");
         var updateButton=Children(form).OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
         Check(!updateButton.Enabled,"older peers cannot receive update requests");

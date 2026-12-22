@@ -106,6 +106,12 @@ internal static class WpfUiChecks
         F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Normal,"custom restore command restores the form");
         Check(WindowChrome.ResizeHit(1,1,650,478,6)==13&&WindowChrome.ResizeHit(649,477,650,478,6)==17&&WindowChrome.ResizeHit(325,239,650,478,6)==0,"resize corners and interior are classified independently of window position");
 
+        view.ShowRelease(new Version(1,0,999),false);
+        Check(view.Find<C.Border>("ReleaseBadge").Visibility==W.Visibility.Visible&&
+            view.Find<C.Button>("Update").ToolTip?.ToString()?.Contains("1.0.999")==true&&
+            view.Find<C.Grid>("UpdateOverlay").Visibility!=W.Visibility.Visible,"passive check shows a version badge without the modal overlay");
+        view.ShowRelease(null,false);
+        Check(view.Find<C.Border>("ReleaseGlow").Visibility==W.Visibility.Collapsed,"no pulse without a new release");
         form.SetUpdateProgress("Έλεγχος για νέα έκδοση…");
         Check(view.Find<C.Grid>("UpdateOverlay").Visibility==W.Visibility.Visible&&view.Find<C.ProgressBar>("OverlayProgress").IsIndeterminate,"checking brings the update overlay in front");
         form.SetUpdateProgress("Λήψη νέας έκδοσης v1.0.218 · 52%");

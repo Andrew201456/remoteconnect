@@ -157,8 +157,12 @@ internal sealed partial class RemoteForm
         retry.Visible=!registered&&!busy; retry.Enabled=idle;
         copy.Enabled=registered;
         settings.Enabled=CanOpenSettings;
-        updates.Visible=!accepted;
-        update.Enabled=idle&&startupCodecCancel==null;
+        updates.Visible=!accepted||pendingRelease!=null;
+        update.Enabled=(idle||accepted&&pendingRelease!=null&&!busy&&!updateQueued)&&startupCodecCancel==null;
+        if(updateQueued&&idle&&startupCodecCancel==null&&!closing&&IsHandleCreated){
+            updateQueued=false;
+            BeginInvoke((Action)(()=>_=CheckUpdatesAsync()));
+        }
         join.Enabled=registered&&idle&&startupCodecCancel==null;
         targetId.Enabled=remotePassword.Enabled=idle;
         historyButton.Enabled=idle;
@@ -209,6 +213,7 @@ internal sealed partial class RemoteForm
     {
         if(servicesStarted||closing)return;
         servicesStarted=true;
+        StartUpdateWatch();
         // A transient directory failure after an update must not leave the host offline.
         if(atLogon||afterUpdate)nextLogonRegistration=Environment.TickCount64+30_000;
         InitializeAppTray();
@@ -295,6 +300,14 @@ internal sealed partial class RemoteForm
 
     async Task CheckUpdatesAsync(bool installService=false)
     {
+        if(!installService&&accepted&&pendingRelease!=null&&!closing){
+            updateQueued=true;
+            update.Enabled=false;
+            monitorTips.SetToolTip(update,"Εγκατάσταση μετά την αποσύνδεση");
+            wpfHome?.ShowRelease(pendingRelease.Version,true);
+            if(CanControl)ShowSessionNotice("Ενημέρωση μετά την αποσύνδεση");
+            return;
+        }
         if(busy||closing||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;
         using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
         updateCancel=cancel;
@@ -322,6 +335,7 @@ internal sealed partial class RemoteForm
             }else{
                 var release=await Updater.CheckAsync(check.Token);
                 cancel.Token.ThrowIfCancellationRequested();
+                SetRelease(release);
                 if(release==null)result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
                 else if(!closeAfterCancel){
                     // The explicit manual update action authorizes the verified app release only.
@@ -680,6 +694,13 @@ internal sealed partial class RemoteForm
                 ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
             grant.Click+=(_,_)=>{if(accessNotice==notice)AllowSessionAudio(active);};
             notice.Controls.Add(grant);
+        }
+        if(active.Conversation){
+            notice.ClientSize=new Size(380,notice.ClientSize.Height+38);
+            chatNotice=new Button{Text="Συνομιλία",Dock=DockStyle.Bottom,Height=38,FlatStyle=FlatStyle.Flat,
+                BackColor=Theme.SessionRail,ForeColor=Theme.Text};
+            chatNotice.Click+=(_,_)=>OpenConversation();
+            notice.Controls.Add(chatNotice);
         }
         notice.Controls.Add(files);
         notice.Controls.Add(disconnect);

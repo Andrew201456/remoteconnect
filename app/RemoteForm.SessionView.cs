@@ -16,7 +16,7 @@ internal sealed partial class RemoteForm
         return (int)Math.Round(-height*(1-eased));
     }
 
-    const int ToolbarHeight=46,ToolbarRowHeight=60,ToolbarMaxWidth=2000;
+    const int ToolbarHeight=46,ToolbarRowHeight=60,ToolbarMaxWidth=840;
     bool wideSessionToolbar;
     long sessionConnectedAt;
     readonly ActionButton toolbarAudio=SessionShortcut("SessionAudioShortcut","Ήχος απομακρυσμένου PC",ButtonGlyph.Audio);
@@ -26,14 +26,14 @@ internal sealed partial class RemoteForm
         SessionGlass=true,BackColor=Theme.Button,Margin=new Padding(3,0,0,0),Padding=Padding.Empty
     };
 
-    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(width>=LogicalToDeviceUnits(960)?54:ToolbarHeight);
+    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(width>=LogicalToDeviceUnits(710)?56:ToolbarHeight);
     int ResponsiveRailHeight(int width)=>ResponsiveToolbarHeight(width)+LogicalToDeviceUnits(14);
 
     int ToolbarWidth(int width)=>Math.Max(0,Math.Min(width-LogicalToDeviceUnits(16),LogicalToDeviceUnits(ToolbarMaxWidth)));
 
     void FitWindowedToolbar(TableLayoutPanel layout)
     {
-        if(fullscreen)return;
+        if(sessionBar.Parent==this||fullscreen)return;
         int width=ToolbarWidth(layout.ClientSize.Width);
         if(width>0){
             layout.RowStyles[0].Height=ResponsiveRailHeight(width);
@@ -46,7 +46,7 @@ internal sealed partial class RemoteForm
         int width=ToolbarWidth(ClientSize.Width);
         int height=ResponsiveToolbarHeight(width);
         if(width<=0)return;
-        var bounds=new Rectangle((ClientSize.Width-width)/2,
+        var bounds=new Rectangle(IslandLeft(ClientSize.Width,width,islandPosition),
             FullscreenBarOffset(height,fullscreenBarProgress)+(int)Math.Round(LogicalToDeviceUnits(7)*fullscreenBarProgress),width,height);
         // A slide is a position change, not a relayout of all child controls.
         if(sessionBar.Size!=bounds.Size)sessionBar.Bounds=bounds;
@@ -55,8 +55,8 @@ internal sealed partial class RemoteForm
 
     void AnimateFullscreenBar()
     {
-        if(!fullscreen||!Visible||WindowState==FormWindowState.Minimized||!CanControl){
-            fullscreenBarProgress=0;sessionBar.Hide();fullscreenBarTick=0;
+        if(!Visible||WindowState==FormWindowState.Minimized||!CanControl){
+            fullscreenBarProgress=0;sessionBar.Hide();islandTab.Hide();fullscreenBarTick=0;fullscreenBarTimer.Interval=100;
             return;
         }
         long now=Environment.TickCount64;
@@ -65,21 +65,36 @@ internal sealed partial class RemoteForm
         fullscreenBarTick=tick;
         var mouse=PointToClient(Cursor.Position);
         bool inWindow=ClientRectangle.Contains(mouse);
-        bool active=Form.ActiveForm==this||streamMenu.Visible||systemActionsMenu.Visible;
-        bool atEdge=inWindow&&mouse.Y<LogicalToDeviceUnits(5);
+        bool menus=streamMenu.Visible||systemActionsMenu.Visible||islandMenu.Visible;
+        bool active=Form.ActiveForm==this||menus;
+        bool atEdge=inWindow&&(mouse.Y<LogicalToDeviceUnits(5)||
+            (mouse.Y<LogicalToDeviceUnits(36)&&Math.Abs(mouse.X-sessionBar.Left-sessionBar.Width/2)<LogicalToDeviceUnits(56)));
         bool overBar=sessionBar.Visible&&sessionBar.Bounds.Contains(mouse);
         // The small gap above the floating bar is part of its hover region.
         bool overGap=inWindow&&mouse.Y<LogicalToDeviceUnits(12)&&
             mouse.X>=sessionBar.Left&&mouse.X<sessionBar.Right&&fullscreenBarProgress>0;
-        if(active&&(atEdge||overBar||overGap||streamMenu.Visible||systemActionsMenu.Visible))
+        if(active&&(atEdge||overBar||overGap||menus))
             fullscreenBarHoldUntil=now+500;
-        bool reveal=active&&(atEdge||overBar||overGap||streamMenu.Visible||systemActionsMenu.Visible||remoteUpdatePending!=0||now<fullscreenBarHoldUntil);
-        double step=SystemInformation.HighContrast?1:elapsed/(reveal?235d:275d);
-        fullscreenBarProgress=Math.Clamp(fullscreenBarProgress+(reveal?step:-step),0,1);
-        if(fullscreenBarProgress>0){
+        bool reveal=islandPinned||dragStart!=null||menus||remoteUpdatePending!=0||now<fullscreenBarHoldUntil;
+        bool motion=!SystemInformation.HighContrast&&SystemInformation.IsMenuAnimationEnabled;
+        double step=motion?elapsed/(reveal?190d:225d):1;
+        double before=fullscreenBarProgress;
+        fullscreenBarProgress=Math.Clamp(before+(reveal?step:-step),0,1);
+        int interval=fullscreenBarProgress is 0 or 1?55:15;
+        if(fullscreenBarTimer.Interval!=interval)fullscreenBarTimer.Interval=interval;
+        if(before!=fullscreenBarProgress||fullscreenBarProgress>0&&!sessionBar.Visible){
             PositionFullscreenBar();
-            if(!sessionBar.Visible){sessionBar.Show();sessionBar.BringToFront();}
-        }else if(sessionBar.Visible){
+            if(before==0)SampleGlass();
+            if(fullscreenBarProgress>0&&!sessionBar.Visible){sessionBar.Show();sessionBar.BringToFront();}
+        }
+        if(motion&&active&&fullscreenBarProgress==1){islandFlame.Invalidate();peerLabel.Invalidate();}
+        int tabHeight=LogicalToDeviceUnits(22);
+        int top=-(int)Math.Round(tabHeight*Math.Min(1,fullscreenBarProgress*2));
+        if(fullscreenBarProgress<.5){
+            islandTab.Bounds=new Rectangle(sessionBar.Left+(sessionBar.Width-islandTab.Width)/2,top,islandTab.Width,tabHeight);
+            if(!islandTab.Visible){islandTab.Show();islandTab.BringToFront();}
+        }else if(islandTab.Visible)islandTab.Hide();
+        if(fullscreenBarProgress==0&&sessionBar.Visible){
             bool focused=sessionBar.ContainsFocus;
             sessionBar.Hide();
             if(focused)RestoreViewerFocus();
@@ -88,21 +103,22 @@ internal sealed partial class RemoteForm
 
     void ConfigureFullscreenToolbar(TableLayoutPanel layout,bool remote)
     {
-        if(fullscreen){
+        if(remote){
             layout.RowStyles[0].Height=0;
             if(sessionBar.Parent!=this){
                 sessionBar.Hide();
                 sessionBar.Dock=DockStyle.None;
                 sessionBar.Anchor=AnchorStyles.Top|AnchorStyles.Left;
                 Controls.Add(sessionBar);
-                fullscreenBarProgress=0;fullscreenBarHoldUntil=fullscreenBarTick=0;
-                PositionFullscreenBar();
+                fullscreenBarProgress=1;fullscreenBarHoldUntil=Environment.TickCount64+2600;fullscreenBarTick=0;
+                sessionBar.Show();
             }
+            PositionFullscreenBar();
             sessionBar.BringToFront();
-            if(remote&&!fullscreenBarTimer.Enabled)fullscreenBarTimer.Start();
-            if(!remote){fullscreenBarTimer.Stop();sessionBar.Hide();}
+            if(!fullscreenBarTimer.Enabled)fullscreenBarTimer.Start();
         }else{
-            fullscreenBarTimer.Stop();
+            fullscreenBarTimer.Stop();islandTab.Hide();dragStart=null;
+            sessionBar.ClearGlass();
             fullscreenBarProgress=0;fullscreenBarHoldUntil=fullscreenBarTick=0;
             if(sessionBar.Parent!=layout){
                 sessionBar.Hide();
@@ -118,6 +134,7 @@ internal sealed partial class RemoteForm
 
     void ShowSessionNotice(string message)
     {
+        fullscreenBarHoldUntil=Environment.TickCount64+3200;
         sessionNotice=message;
         sessionNoticeUntil=Environment.TickCount64+8000;
         RefreshSessionStatus();
@@ -287,7 +304,6 @@ internal sealed partial class RemoteForm
     {
         long now=Environment.TickCount64, elapsed=now-lastStatsAt;
         if(elapsed<1000)return;
-        RefreshSessionStatus();
         long age=now-lastReceivedAt;
         bool healthy=CanControl&&screen.Image!=null&&
             !(session?.DesktopStatus==true&&latestDesktop?.Desktop is {Epoch:>0,Available:false})&&
@@ -295,6 +311,8 @@ internal sealed partial class RemoteForm
              latestDesktop is { } recent&&now-Interlocked.Read(ref recent.IdleAt)<3500);
         SetSessionDot(healthy?Theme.Ready:CanControl?Color.FromArgb(237,185,104):Theme.Muted);
         double fps=receivedFrames*1000.0/elapsed;
+        UpdateIslandMetrics(fps,healthy,now);
+        RefreshSessionStatus();
         receivedFrames=0;lastStatsAt=now;
         if(session?.DesktopStatus==true&&latestDesktop?.Desktop is {Epoch:>0,Available:false}){
             status.Text=desktopPaused.Title;
@@ -407,8 +425,8 @@ internal sealed partial class RemoteForm
         root.RowStyles.Add(railHeight);
         root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         DpiChanged+=(_,_)=>{
-            railHeight.Height=fullscreen?0:LogicalToDeviceUnits(ToolbarRowHeight);
-            if(fullscreen)PositionFullscreenBar();else FitWindowedToolbar(root);
+            railHeight.Height=sessionBar.Parent==this?0:LogicalToDeviceUnits(ToolbarRowHeight);
+            if(sessionBar.Parent==this)PositionFullscreenBar();else FitWindowedToolbar(root);
         };
         root.SizeChanged+=(_,_)=>FitWindowedToolbar(root);
 
@@ -418,16 +436,11 @@ internal sealed partial class RemoteForm
             sessionBar.ColumnStyles.Add(new ColumnStyle(i==1?SizeType.Percent:SizeType.Absolute,i==1?100:0));
         sessionBar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         sessionBar.Font=new Font("Segoe UI",9);
-        var brand=new TableLayoutPanel{Name="SessionBrand",Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,
-            Margin=new Padding(0,0,9,0),BackColor=Color.Transparent};
-        brand.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,34));
+        var brand=new TableLayoutPanel{Name="SessionBrand",Dock=DockStyle.Fill,ColumnCount=1,RowCount=1,
+            Margin=Padding.Empty,BackColor=Color.Transparent};
         brand.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         brand.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        brand.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(30,30),Anchor=AnchorStyles.None,Margin=Padding.Empty},0,0);
-        var wordmark=Theme.Caption(Program.AppName,11,true);
-        wordmark.AutoSize=false;wordmark.Dock=DockStyle.Fill;wordmark.TextAlign=ContentAlignment.MiddleLeft;
-        wordmark.ForeColor=Theme.Text;wordmark.Margin=Padding.Empty;
-        brand.Controls.Add(wordmark,1,0);
+        brand.Controls.Add(islandFlame,0,0);
         sessionBar.Controls.Add(brand,0,0);
 
         var details=new TableLayoutPanel{
@@ -448,19 +461,19 @@ internal sealed partial class RemoteForm
         // Actions are real keyboard-accessible buttons, not a painted overlay.
         // Leave the existing menus available when the rail is narrow.
         var actions=new[]{toolbarAudio,systemActionsButton,
-            remoteUpdateButton,streamOptionsButton,fullScreenButton,remoteStop};
+            remoteUpdateButton,streamOptionsButton,fullScreenButton,islandMore,islandPin,remoteStop};
         for(int i=0;i<actions.Length;i++){
             var button=actions[i];
             button.AutoSize=false;button.MinimumSize=Size.Empty;
             button.Margin=new Padding(2,0,2,0);button.Anchor=AnchorStyles.None;
             button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
-            button.SessionBareIcon=button==toolbarAudio||
-                button==remoteUpdateButton||button==streamOptionsButton||button==fullScreenButton;
+            button.SessionBareIcon=button!=remoteStop;
             button.BackColor=Theme.Button;
             if(button==remoteStop)button.BackColor=Color.FromArgb(61,30,40);
             sessionBar.Controls.Add(button,i+3,0);
             monitorTips.SetToolTip(button,button.AccessibleName);
         }
+        SetupIsland();
         toolbarAudio.Click+=(_,_)=>{ToggleSessionAudio();};
 
         void FitMonitors(){
@@ -470,32 +483,30 @@ internal sealed partial class RemoteForm
             sessionBar.SuspendLayout();
             try{
                 sessionBar.Padding=new Padding(D(10),D(5),D(10),D(5));
-                wideSessionToolbar=width>=D(960);
-                bool showBrand=width>=D(780);
+                wideSessionToolbar=width>=D(710);
+                bool showBrand=width>=D(540);
                 brand.Visible=showBrand;
-                sessionBar.ColumnStyles[0].Width=showBrand?D(138):0;
-                brand.ColumnStyles[0].Width=D(34);
-                // Compact mode retains at least two monitor slots; the overflow
-                // remains reachable even with a large multi-monitor host.
-                int slots=width>=D(1600)?4:width>=D(740)?3:2;
+                sessionBar.ColumnStyles[0].Width=showBrand?D(43):0;
+                int slots=width>=D(820)?4:width>=D(710)?3:2;
                 toolbarMonitors.SetSlots(slots);
                 int shown=Math.Min(slots,remoteMonitors.Length);
                 sessionBar.ColumnStyles[2].Width=shown==0?0:D(36*shown+8);
                 foreach(var button in actions){
-                    bool visible=button!=toolbarAudio||wideSessionToolbar;
+                    bool visible=(width>=D(560)||button!=toolbarAudio)&&(width>=D(480)||button!=systemActionsButton&&button!=remoteUpdateButton);
+                    if(width<D(420))sessionBar.ColumnStyles[2].Width=0;
                     button.Visible=visible;
-                    int buttonWidth=wideSessionToolbar?38:36;
-                    if(button==remoteStop&&showBrand)buttonWidth=wideSessionToolbar?118:110;
+                    int buttonWidth=wideSessionToolbar?38:width<D(500)?31:34;
+                    if(button==remoteStop&&wideSessionToolbar)buttonWidth=116;
                     if(button==remoteUpdateButton&&button.ShowsUpdateProgress)
                         buttonWidth=wideSessionToolbar?84:70;
                     button.Size=new Size(D(buttonWidth),D(wideSessionToolbar?36:34));
                     int column=sessionBar.GetColumn(button);
-                    int gap=wideSessionToolbar&&(button==toolbarAudio||button==systemActionsButton||button==remoteUpdateButton||button==remoteStop)?7:0;
+                    int gap=wideSessionToolbar&&(button==toolbarAudio||button==islandPin||button==remoteStop)?6:0;
                     button.Margin=new Padding(D(2+gap),0,D(2),0);
                     sessionBar.ColumnStyles[column].Width=visible?button.Width+button.Margin.Horizontal:0;
                 }
                 if(sessionBar.Width>2&&sessionBar.Height>2){
-                    using var shape=Theme.Round(sessionBar.ClientRectangle,D(16));
+                    using var shape=Theme.Round(sessionBar.ClientRectangle,D(22));
                     sessionBar.Region=new Region(shape);
                 }
             }finally{sessionBar.ResumeLayout(true);}
@@ -520,6 +531,7 @@ internal sealed partial class RemoteForm
         viewport.Controls.Add(desktopPaused);
         desktopPaused.BringToFront();
         viewport.Resize+=(_,_)=>{if(CanControl&&screen.ViewMode==1)ConfigureViewport();};
+        root.ParentChanged+=(_,_)=>{if(root.Parent==this&&islandTab.Parent==null)Controls.Add(islandTab);};
         fullscreenBarTimer.Tick+=(_,_)=>AnimateFullscreenBar();
         root.Controls.Add(sessionBar,0,0);
         root.Controls.Add(viewport,0,1);
@@ -602,6 +614,8 @@ internal sealed partial class RemoteForm
         sealed class ArrivalTip : Form
         {
             readonly System.Windows.Forms.Timer expiry=new(){Interval=4000};
+            readonly System.Windows.Forms.Timer enter=new(){Interval=15};
+            long appeared;
             protected override bool ShowWithoutActivation=>true;
             internal ArrivalTip(string peer,Action open)
             {
@@ -625,13 +639,21 @@ internal sealed partial class RemoteForm
                 Cursor=Cursors.Hand;
                 foreach(Control item in new Control[]{this,title,body})item.Click+=(_,_)=>open();
                 expiry.Tick+=(_,_)=>Close();
+                if(!SystemInformation.HighContrast&&SystemInformation.IsMenuAnimationEnabled){
+                    int target=Top;Opacity=0;
+                    enter.Tick+=(_,_)=>{
+                        double p=Math.Clamp(Stopwatch.GetElapsedTime(appeared).TotalMilliseconds/220,0,1);
+                        double offset=Math.Pow(1-p,3);Opacity=1-offset;Top=target+(int)Math.Round(offset*12);
+                        if(p>=1)enter.Stop();
+                    };
+                }
             }
             protected override void OnShown(EventArgs e){
                 base.OnShown(e);
-                if(!IsDisposed)expiry.Start();
+                if(!IsDisposed){expiry.Start();if(Opacity<1){appeared=Stopwatch.GetTimestamp();enter.Start();}}
             }
             protected override void Dispose(bool disposing){
-                if(disposing)expiry.Dispose();
+                if(disposing){expiry.Dispose();enter.Dispose();}
                 base.Dispose(disposing);
             }
         }

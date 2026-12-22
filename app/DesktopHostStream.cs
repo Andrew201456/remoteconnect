@@ -68,6 +68,7 @@ internal static class DesktopHostStream
                     continue;
                 }
                 var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(payload)??throw new InvalidDataException();
+                if(s.ReadChat(packet))continue;
                 if(packet.Type==Session.ClipboardFilePermissionType){
                     if(s.ReceiveClipboardFilePermission()&&filePermissionChanged!=null)
                         await filePermissionChanged().ConfigureAwait(false);
