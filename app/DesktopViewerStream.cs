@@ -55,6 +55,10 @@ internal static class DesktopViewerStream
                 }
                 if(data[0]==(byte)'{'){
                     var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(data)??throw new InvalidDataException();
+                    if(s.IdleProbe&&s.IsDirect&&packet.Type=="idleProbe"){
+                        await s.SendAsync(new Packet("idleReply")).WaitAsync(TimeSpan.FromSeconds(10),s.Token).ConfigureAwait(false);
+                        continue;
+                    }
                     if(s.ReadChat(packet))continue;
                     if(packet.Type=="videoError")throw new IOException("Αποτυχία κωδικοποίησης H.264 στο άλλο PC.");
                     if(packet.Type=="desktopState"&&s.DesktopStatus&&packet.DesktopState is { } state&&

@@ -174,7 +174,7 @@ internal sealed partial class RemoteForm : Form
             presentationSuspended=minimized||!Visible;
             if(minimized!=minimizing){minimizing=minimized;StreamTrace.Write("window "+(minimized?"minimized":"restored"));}
             if(minimized){
-                updatePanel.Hide();presentationYield.Stop();
+                updatePanel.Hide();presentationYield.Stop();fullscreenBarTimer.Stop();
                 Interlocked.Exchange(ref presentationPosted,0);
             }
             if(!minimized&&!homeResizing) { ApplyViewerLayout(); CompletePresentation(); screen.Invalidate(); }

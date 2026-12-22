@@ -244,6 +244,7 @@ internal sealed partial class RemoteForm
 
     void ShowRemoteUpdateNotice(string message,bool finished=false)
     {
+        WakeIsland(2400);
         remoteUpdateNotice=message;
         remoteUpdateNoticeUntil=finished||remoteUpdatePending==0?Environment.TickCount64+8000:long.MaxValue;
         RefreshSessionStatus();
@@ -254,8 +255,8 @@ internal sealed partial class RemoteForm
         long now=Environment.TickCount64;
         string text=now<remoteUpdateNoticeUntil&&remoteUpdateNotice!=null?remoteUpdateNotice:
             now<sessionNoticeUntil&&sessionNotice!=null?sessionNotice:status.Text;
-        RefreshToolbarShortcuts();
         if(sessionConnectedAt>0&&CanControl){
+            if(!sessionBar.Visible&&now>=remoteUpdateNoticeUntil&&now>=sessionNoticeUntil)return;
             var elapsed=TimeSpan.FromMilliseconds(Math.Max(0,now-sessionConnectedAt));
             if(now>=remoteUpdateNoticeUntil&&now>=sessionNoticeUntil&&islandMetrics!=null)
                 text=islandMetrics;

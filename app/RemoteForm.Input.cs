@@ -25,11 +25,18 @@ internal sealed partial class RemoteForm
 
     long lastPointerObservation;
 
-    // Run ordinary desktop input on the interactive WinForms thread, not on
-    // the transport receiver. Keep authorization, session/epoch validation,
-    // and the fresh desktop probe at the point of execution.
-    // When Windows is on the secure desktop (UAC) and the SYSTEM helper is
-    // available, forward input through the helper instead of rejecting it.
+    // The host receive loop is ordered. Keep native input on that worker:
+    // Windows caption tracking can stop a form from pumping InvokeAsync until
+    // mouse-up, which would otherwise be stuck behind the very same window.
+    void EndHostInput(Session active)
+    {
+        lock(inputGate){
+            if(inputSession!=active)return;
+            inputSession=null;
+            ReleaseInput();
+        }
+    }
+
     async Task<bool> DispatchDesktopInputAsync(Session active,Packet packet,Rectangle display,Func<bool> current)
     {
         if(active.Token.IsCancellationRequested||!current())return false;
@@ -54,38 +61,32 @@ internal sealed partial class RemoteForm
             return false;
         }
 
-        try{
-            return await InvokeAsync(()=>{
-                lock(inputGate){
-                    if(inputSession!=active||active.Token.IsCancellationRequested||!current())return false;
-                    // Re-check after marshaling to the UI thread.
-                    if(DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive){
-                        TraceInput(ref lastHostInputRejected,"host input rejected by interactive desktop probe after marshal");
-                        return false;
-                    }
-                    bool observe=packet.Type=="move"&&packet.X is >=0 and <=10000&&packet.Y is >=0 and <=10000&&
-                        (lastPointerObservation==0||Environment.TickCount64-lastPointerObservation>=2000);
-                    Point before=observe&&RemotePointer.TryGetPosition(out var position)?position:Point.Empty;
-                    bool applied=ApplyInput(packet,display);
-                    if(observe){
-                        lastPointerObservation=Environment.TickCount64;
-                        Point target=VirtualDesktop.ToDesktopPoint(new Point(packet.X,packet.Y),display);
-                        // SendInput success means enqueued, not necessarily delivered to
-                        // the desktop. Observe the cursor later without delaying input.
-                        _=ObservePointerAsync(active,before,target,applied);
-                    }
-                    return applied;
-                }
-            },active.Token).ConfigureAwait(false);
-        }catch(OperationCanceledException)when(active.Token.IsCancellationRequested){return false;}
+        lock(inputGate){
+            if(inputSession!=active||!active.Host||!active.Authenticated||
+                active.Token.IsCancellationRequested||!current())return false;
+            if(DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive){
+                TraceInput(ref lastHostInputRejected,"host input rejected after desktop change");
+                return false;
+            }
+            bool observe=packet.Type=="move"&&packet.X is >=0 and <=10000&&packet.Y is >=0 and <=10000&&
+                (lastPointerObservation==0||Environment.TickCount64-lastPointerObservation>=2000);
+            Point before=observe&&RemotePointer.TryGetPosition(out var position)?position:Point.Empty;
+            bool applied=ApplyInput(packet,display);
+            if(observe){
+                lastPointerObservation=Environment.TickCount64;
+                Point target=VirtualDesktop.ToDesktopPoint(new Point(packet.X,packet.Y),display);
+                _=ObservePointerAsync(active,before,target,applied);
+            }
+            return applied;
+        }
     }
 
     async Task ObservePointerAsync(Session active,Point before,Point target,bool submitted)
     {
         try{
-            await Task.Delay(35,active.Token);
-            if(IsDisposed||session!=active||active.Token.IsCancellationRequested||
-                DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive)return;
+            await Task.Delay(35,active.Token).ConfigureAwait(false);
+            lock(inputGate){if(inputSession!=active||active.Token.IsCancellationRequested)return;}
+            if(DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive)return;
             if(!RemotePointer.TryGetPosition(out var after)){
                 StreamTrace.Write("host pointer observation unavailable");return;
             }
@@ -219,6 +220,12 @@ internal sealed partial class RemoteForm
             var action=MouseButtonEvent(p.Button,!down);
             if(RemotePointer.Send(point,virtualScreen,action.Flag,action.Data)){
                 if(down)heldButtons.Add(p.Button);else heldButtons.Remove(p.Button);
+                return true;
+            }
+            // A clipped destination may prevent the last move. Balance only a
+            // press owned by this session, without moving or pressing again.
+            if(!down&&heldButtons.Remove(p.Button)){
+                MouseButton(p.Button,true);
                 return true;
             }
         }else if(p.Type=="move"){

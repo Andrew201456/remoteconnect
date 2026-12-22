@@ -88,6 +88,10 @@ using(var channel=new Session("chat",true){Authenticated=true}){
     channel.ReadChat(new Packet("chat",ChatText:"hello"));
     Check(seen==1&&!channel.ReadChat(new Packet("frameAck")),"chat is bounded, negotiated and independent of desktop traffic");
 }
+Check(!DesktopHostStream.ProbeDue(7000,5000,0)&&DesktopHostStream.ProbeDue(11000,5000,0)&&
+    !DesktopHostStream.ProbeDue(12000,5000,11000),"probe only idle direct peers and rate-limit repeats");
+Check(!DesktopHostStream.PeerExpired(35000,5000,0)&&!DesktopHostStream.PeerExpired(35000,23000,11000)&&
+    DesktopHostStream.PeerExpired(35000,5000,11000),"idle peer timeout requires an unanswered probe");
 var desktopGate=new DesktopSessionGate();
 Check(!desktopGate.AllowsInput(0,false)&&!desktopGate.AllowsInput(0,true),"desktop input starts blocked");
 var firstDesktop=desktopGate.Observe(DesktopAvailability.Interactive,1000);
@@ -178,7 +182,7 @@ Task.Run(async ()=>{
     typeof(Session).GetField("sendKey",ports)!.SetValue(viewer,returnKey);
     typeof(Session).GetField("receiveKey",ports)!.SetValue(host,(byte[])returnKey.Clone());
     var updateAllowed=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-    int failProbe=0,lockReported=0;
+    int failProbe=0,lockReported=0,released=0;
     var error=new IOException("Simulated desktop capture failure.");
     var run=DesktopHostStream.RunAsync(host,[new Rectangle(0,0,640,480)],0,
         (_,_,_)=>throw new Exception("Protected desktop accepted input."),
@@ -187,7 +191,7 @@ Task.Run(async ()=>{
         (packet,current)=>{
             if(packet.Type=="appUpdateRequest"&&packet.UpdateRequestId==1)updateAllowed.TrySetResult(current());
             return Task.CompletedTask;
-        },lockHint:()=>Volatile.Read(ref lockReported)!=0);
+        },lockHint:()=>Volatile.Read(ref lockReported)!=0,endInput:()=>Interlocked.Increment(ref released));
     var received=await viewer.ReceiveAsync(deadline.Token);
     Check(viewer.Open(received!.Value.Data) is {Type:"desktopState",DesktopState:{Available:false,Epoch:1}}&&
         !run.IsCompleted,"host announces protected desktop and keeps the direct session open");
@@ -204,7 +208,7 @@ Task.Run(async ()=>{
         await run.WaitAsync(deadline.Token);
         throw new Exception("Capture failure was lost.");
     } catch (IOException ex) when (ReferenceEquals(ex,error)) {
-        Check(run.IsCompleted,"a capture failure cancels an outstanding receive on the direct connection");
+        Check(run.IsCompleted&&released==1,"capture failure releases host input and cancels outstanding receive");
     }
 }).GetAwaiter().GetResult();
 using(var started=new ManualResetEventSlim())
@@ -1340,7 +1344,7 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
         Application.DoEvents();
         Point saved=RemotePointer.TryGetPosition(out var currentPosition)?currentPosition:Cursor.Position;
         Point target=pointerTarget.PointToScreen(new Point(pointerTarget.Width/2,pointerTarget.Height/2));
-        // Use the same transport-worker -> WinForms dispatch as an approved session.
+        // Exercise the same ordered receive worker used by an approved session.
         bool Deliver(string kind,int button=0){
             var record=new Packet(kind,X:5000,Y:5000,Button:button,DesktopEpoch:1);
             var display=new Rectangle(target.X-80,target.Y-45,161,91);
@@ -1381,7 +1385,11 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
                 Check(seen,"desktop capture includes the delayed hover preview");
             }
             Check(Deliver("down",1),"native left-button press submitted");
-            Check(Deliver("up",1),"native left-button release submitted");
+            // Deliberately do not pump UI messages until the worker has sent mouse-up.
+            // A WinForms InvokeAsync here would wait for the UI beyond the deadline.
+            var upTask=Task.Run(async ()=>await (Task<bool>)dispatch.Invoke(form,[inputPeer,
+                new Packet("up",X:5000,Y:5000,Button:1),new Rectangle(target.X-80,target.Y-45,161,91),(Func<bool>)(()=>true)])!);
+            Check(upTask.Wait(1500)&&upTask.Result,"mouse-up reaches Windows while the host UI is busy");
             deadline=Environment.TickCount64+1000;
             while(clicks==0&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
             Check(clicks==1,"native mouse input delivers exactly one click");
@@ -2185,6 +2193,45 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     Check(dialogOpened&&ReferenceEquals(formType.GetField("session",ports)!.GetValue(noticeOwner),incoming)&&
         !incoming.Token.IsCancellationRequested&&incomingSettings.Enabled&&incomingStatus.Text=="Ενεργή πρόσβαση από 123 456 789",
         "opening and closing general settings preserves the incoming session and its status");
+    if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&DesktopAvailabilityCheck.ProbeRaw()==DesktopAvailability.Interactive){
+        // Exercise an actual Windows caption, including the native modal track loop.
+        var inputOwner=formType.GetField("inputSession",ports)!;
+        inputOwner.SetValue(noticeOwner,incoming);
+        var dispatchCaption=formType.GetMethod("DispatchDesktopInputAsync",ports)!;
+        Point oldCursor=Cursor.Position;
+        try{
+            using var closeCaption=new System.Windows.Forms.Timer{Interval=220};
+            Task<bool>? delivered=null;
+            long deadlineAt=Environment.TickCount64+4500;
+            bool fallback=false;
+            closeCaption.Tick+=(_,_)=>{
+                var dialog=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Controls.OfType<SettingsWorkspace>().Any());
+                if(dialog==null)return;
+                if(Environment.TickCount64>deadlineAt){fallback=true;dialog.Close();return;}
+                if(delivered!=null)return;
+                var point=new Point(dialog.Right-dialog.LogicalToDeviceUnits(30),dialog.Top+dialog.LogicalToDeviceUnits(18));
+                var packed=(nint)((point.Y<<16)|(point.X&0xffff));
+                if(SendMessageW(dialog.Handle,0x84,0,packed)!=20)return; // HTCLOSE
+                var area=new Rectangle(point.X-80,point.Y-45,161,91);
+                var desktop=SystemInformation.VirtualScreen;
+                delivered=Task.Run(async ()=>{
+                    Task<bool> Send(string type)=>(Task<bool>)dispatchCaption.Invoke(noticeOwner,[incoming,
+                        new Packet(type,X:5000,Y:5000,Button:1),area,(Func<bool>)(()=>true)])!;
+                    if(!await Send("down"))return false;
+                    await Task.Delay(130);
+                    try{return await Send("up").WaitAsync(TimeSpan.FromSeconds(1));}
+                    catch(TimeoutException){RemotePointer.Send(point,desktop,4);return false;}
+                });
+            };
+            closeCaption.Start();incomingSettings.PerformClick();closeCaption.Stop();
+            Check(!fallback&&delivered!=null&&delivered.Wait(1500)&&delivered.Result&&noticeOwner.Enabled&&
+                incomingSettings.Enabled&&!incoming.Token.IsCancellationRequested&&inputOwner.GetValue(noticeOwner)==incoming,
+                "remote caption X closes real Settings and leaves the incoming session interactive");
+        }finally{
+            inputOwner.SetValue(noticeOwner,null);
+            RemotePointer.Send(oldCursor,SystemInformation.VirtualScreen);
+        }
+    }
     using(var minimizeSettings=new System.Windows.Forms.Timer{Interval=100}){
         minimizeSettings.Tick+=(_,_)=>{
             var dialog=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Controls.OfType<SettingsWorkspace>().Any());

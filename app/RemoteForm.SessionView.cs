@@ -53,10 +53,25 @@ internal sealed partial class RemoteForm
         else if(sessionBar.Location!=bounds.Location)sessionBar.Location=bounds.Location;
     }
 
+    bool IslandEdge(Point point){
+        if(!ClientRectangle.Contains(point)||point.Y>=LogicalToDeviceUnits(36))return false;
+        int distance=Math.Abs(point.X-sessionBar.Left-sessionBar.Width/2);
+        return distance<LogicalToDeviceUnits(56)||(point.Y<LogicalToDeviceUnits(5)&&distance<sessionBar.Width/3);
+    }
+
+    void WakeIsland(int holdMs){
+        if(!CanControl||presentationSuspended||sessionBar.Parent!=this)return;
+        fullscreenBarHoldUntil=Math.Max(fullscreenBarHoldUntil,Environment.TickCount64+holdMs);
+        if(fullscreenBarTimer.Enabled)return;
+        fullscreenBarTick=0;
+        fullscreenBarTimer.Interval=15;
+        fullscreenBarTimer.Start();
+    }
+
     void AnimateFullscreenBar()
     {
         if(!Visible||WindowState==FormWindowState.Minimized||!CanControl){
-            fullscreenBarProgress=0;sessionBar.Hide();islandTab.Hide();fullscreenBarTick=0;fullscreenBarTimer.Interval=100;
+            fullscreenBarProgress=0;sessionBar.Hide();islandTab.Hide();fullscreenBarTick=0;fullscreenBarTimer.Stop();
             return;
         }
         long now=Environment.TickCount64;
@@ -67,33 +82,42 @@ internal sealed partial class RemoteForm
         bool inWindow=ClientRectangle.Contains(mouse);
         bool menus=streamMenu.Visible||systemActionsMenu.Visible||islandMenu.Visible;
         bool active=Form.ActiveForm==this||menus;
-        bool atEdge=inWindow&&(mouse.Y<LogicalToDeviceUnits(5)||
-            (mouse.Y<LogicalToDeviceUnits(36)&&Math.Abs(mouse.X-sessionBar.Left-sessionBar.Width/2)<LogicalToDeviceUnits(56)));
+        bool atEdge=MouseButtons==MouseButtons.None&&IslandEdge(mouse);
         bool overBar=sessionBar.Visible&&sessionBar.Bounds.Contains(mouse);
         // The small gap above the floating bar is part of its hover region.
         bool overGap=inWindow&&mouse.Y<LogicalToDeviceUnits(12)&&
             mouse.X>=sessionBar.Left&&mouse.X<sessionBar.Right&&fullscreenBarProgress>0;
         if(active&&(atEdge||overBar||overGap||menus))
-            fullscreenBarHoldUntil=now+500;
+            fullscreenBarHoldUntil=Math.Max(fullscreenBarHoldUntil,now+420);
         bool reveal=islandPinned||dragStart!=null||menus||remoteUpdatePending!=0||now<fullscreenBarHoldUntil;
         bool motion=!SystemInformation.HighContrast&&SystemInformation.IsMenuAnimationEnabled;
         double step=motion?elapsed/(reveal?190d:225d):1;
         double before=fullscreenBarProgress;
         fullscreenBarProgress=Math.Clamp(before+(reveal?step:-step),0,1);
-        int interval=fullscreenBarProgress is 0 or 1?55:15;
+        int interval=fullscreenBarProgress is 0 or 1?active?50:180:15;
         if(fullscreenBarTimer.Interval!=interval)fullscreenBarTimer.Interval=interval;
         if(before!=fullscreenBarProgress||fullscreenBarProgress>0&&!sessionBar.Visible){
             PositionFullscreenBar();
-            if(before==0)SampleGlass();
+            if(before==0){
+                islandMetrics=null;
+                RefreshSessionStatus();
+                SampleGlass();
+            }
             if(fullscreenBarProgress>0&&!sessionBar.Visible){sessionBar.Show();sessionBar.BringToFront();}
         }
-        if(motion&&active&&fullscreenBarProgress==1){islandFlame.Invalidate();peerLabel.Invalidate();}
+        if(motion&&active&&fullscreenBarProgress==1){
+            islandFlame.Invalidate();
+            peerLabel.Invalidate(new Rectangle(0,0,peerLabel.Padding.Left,peerLabel.Height));
+        }
+        if(fullscreenBarProgress==1){if(islandTab.Visible)islandTab.Hide();return;}
         int tabHeight=LogicalToDeviceUnits(22);
         int top=-(int)Math.Round(tabHeight*Math.Min(1,fullscreenBarProgress*2));
         if(fullscreenBarProgress<.5){
-            islandTab.Bounds=new Rectangle(sessionBar.Left+(sessionBar.Width-islandTab.Width)/2,top,islandTab.Width,tabHeight);
+            var handleBounds=new Rectangle(sessionBar.Left+(sessionBar.Width-islandTab.Width)/2,top,islandTab.Width,tabHeight);
+            if(islandTab.Bounds!=handleBounds)islandTab.Bounds=handleBounds;
             if(!islandTab.Visible){islandTab.Show();islandTab.BringToFront();}
         }else if(islandTab.Visible)islandTab.Hide();
+        if(fullscreenBarProgress==0){fullscreenBarTimer.Stop();fullscreenBarTick=0;}
         if(fullscreenBarProgress==0&&sessionBar.Visible){
             bool focused=sessionBar.ContainsFocus;
             sessionBar.Hide();
@@ -115,7 +139,11 @@ internal sealed partial class RemoteForm
             }
             PositionFullscreenBar();
             sessionBar.BringToFront();
-            if(!fullscreenBarTimer.Enabled)fullscreenBarTimer.Start();
+            if(!fullscreenBarTimer.Enabled&&CanControl){
+                fullscreenBarTick=0;
+                fullscreenBarTimer.Interval=15;
+                fullscreenBarTimer.Start();
+            }
         }else{
             fullscreenBarTimer.Stop();islandTab.Hide();dragStart=null;
             sessionBar.ClearGlass();
@@ -134,7 +162,7 @@ internal sealed partial class RemoteForm
 
     void ShowSessionNotice(string message)
     {
-        fullscreenBarHoldUntil=Environment.TickCount64+3200;
+        WakeIsland(3200);
         sessionNotice=message;
         sessionNoticeUntil=Environment.TickCount64+8000;
         RefreshSessionStatus();
@@ -250,6 +278,7 @@ internal sealed partial class RemoteForm
     void OpenStreamSettings()
     {
         if(!CanControl||session is not { } active)return;
+        WakeIsland(900);
         if(streamMenu.Visible){streamMenu.Close();return;}
         ConfigureStreamMenu(active);
         streamMenu.ConfigureDisplay(remoteMonitors,requestedMonitor,viewerMode,fullscreen,index=>_ = SelectMonitorAsync(index),mode=>{viewerMode=mode;ConfigureViewport();},ToggleFullscreen);
@@ -469,7 +498,7 @@ internal sealed partial class RemoteForm
             button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
             button.SessionBareIcon=button!=remoteStop;
             button.BackColor=Theme.Button;
-            if(button==remoteStop)button.BackColor=Color.FromArgb(61,30,40);
+            if(button==remoteStop){button.BackColor=Color.FromArgb(61,30,40);button.ForeColor=Color.White;}
             sessionBar.Controls.Add(button,i+3,0);
             monitorTips.SetToolTip(button,button.AccessibleName);
         }

@@ -4,12 +4,16 @@ using System.Net.WebSockets;
 internal static class DesktopHostStream
 {
     internal const int MaxSourceRetries=4;
+    internal static bool ProbeDue(long now,long receivedAt,long requestedAt)=>
+        now-receivedAt>=5000&&now-requestedAt>=5000;
+    internal static bool PeerExpired(long now,long receivedAt,long firstProbeAt)=>
+        firstProbeAt>0&&now-firstProbeAt>=20000&&receivedAt<firstProbeAt;
     // All capture, encoding, socket I/O and ACK bookkeeping happen on background threads.
     internal static async Task RunAsync(Session s,Rectangle[] displays,int initialMode,Func<Packet,Rectangle,Func<bool>,Task<bool>> input,
         Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,
         Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<bool,Task> audioStatus,
         Func<DesktopAvailability>? probeDesktop=null,Func<Packet,Func<bool>,Task>? updateApp=null,Func<Task>? filePermissionChanged=null,
-        Func<bool?>? lockHint=null)
+        Func<bool?>? lockHint=null,Action? endInput=null)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
@@ -19,6 +23,8 @@ internal static class DesktopHostStream
         var upload=new ScreenUploadBudget(s.IsDirectLan);
         var engine=s.HasRtcVideoLane?new DesktopStreamEngine():null;
         var desktopGate=new DesktopSessionGate();
+        long viewerSeen=Environment.TickCount64;
+        bool checkIdle=s.IdleProbe&&s.IsDirect;
         int mode=initialMode,videoRestart=0;
         long lastInputAt=0,lastActionAt=0,lastMotionAt=0;
         var options=s.LiveTuning?LiveStreamOptions.ForProfile(initialMode):new LiveStreamOptions();
@@ -44,6 +50,7 @@ internal static class DesktopHostStream
                 if(message==null)return;
                 if(message.Value.Type!=WebSocketMessageType.Binary)throw new InvalidDataException();
                 var payload=s.OpenPayload(message.Value.Data);
+                if(checkIdle)Interlocked.Exchange(ref viewerSeen,Environment.TickCount64);
                 if(payload[0]==ClipboardWire.Marker){
                     if(!s.ClipboardText)throw new InvalidDataException();
                     var text=clip.Add(payload);if(text!=null)clipboardApplied=clipboardUpdates.Post(text);
@@ -68,6 +75,7 @@ internal static class DesktopHostStream
                     continue;
                 }
                 var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(payload)??throw new InvalidDataException();
+                if(checkIdle&&packet.Type=="idleReply")continue;
                 if(s.ReadChat(packet))continue;
                 if(packet.Type==Session.ClipboardFilePermissionType){
                     if(s.ReceiveClipboardFilePermission()&&filePermissionChanged!=null)
@@ -231,6 +239,8 @@ internal static class DesktopHostStream
             bool audioWanted=false,audioActive=false,restored=false;
             Task? audioOutgoing=null;
             long nextAudio=0,lastStats=0,lastVideo=0,lastIdle=0;
+            long firstProbe=0,lastProbe=0;
+            Task? probing=null;
             int sentGeneration=0;
             var pacer=new CapturePacer();
             using var captureWait=new CaptureWait(token);
@@ -316,6 +326,17 @@ internal static class DesktopHostStream
                 if(audioOutgoing is {IsCompleted:true}){await audioOutgoing.ConfigureAwait(false);audioOutgoing=null;}
                 if(statsOutgoing is {IsCompleted:true}){await statsOutgoing.ConfigureAwait(false);statsOutgoing=null;}
                 long now=Environment.TickCount64;
+                if(checkIdle){
+                    if(probing is {IsCompleted:true}){await probing.ConfigureAwait(false);probing=null;}
+                    long seen=Interlocked.Read(ref viewerSeen);
+                    if(seen>=firstProbe)firstProbe=0;
+                    if(PeerExpired(now,seen,firstProbe))throw new IOException("Η απευθείας σύνδεση δεν ανταποκρίνεται.");
+                    if(probing==null&&ProbeDue(now,seen,lastProbe)){
+                        if(firstProbe==0)firstProbe=now;
+                        lastProbe=now;
+                        probing=s.SendAsync(new Packet("idleProbe")).WaitAsync(TimeSpan.FromSeconds(10),token);
+                    }
+                }
                 if(now>=nextDesktopProbe||flow.Expired(now)){
                     await ObserveDesktop(probeDesktop(),now).ConfigureAwait(false);
                     if(engine==null)upload.ObserveAckWait(now,flow.AckAge(now),flow.BaseDelay);
@@ -612,6 +633,9 @@ internal static class DesktopHostStream
         var sender=Task.Run(Send,token);
         var first=await Task.WhenAny(reader,sender).ConfigureAwait(false);
         stop.Cancel();
+        // Release tracked buttons before returning to the UI, even if a native
+        // caption loop is still waiting for the final button-up after a drop.
+        endInput?.Invoke();
         try{s.Socket.Abort();}catch{}
         try{await first.ConfigureAwait(false);}
         catch(Exception ex) when(!s.Token.IsCancellationRequested){

@@ -29,6 +29,8 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     bool AudioOptIn=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    bool IdleProbe=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     bool RtcVideoLane=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     bool ClipboardPaste=false,
@@ -107,7 +109,7 @@ internal sealed partial class Session : IDisposable
     public bool BinaryFrames;
     public bool DeltaFrames, StreamV2, StreamV3, StreamV4, ClipboardText, MultiMonitor, CursorSync, VideoH264, Avc444, UseFfmpeg;
     public volatile bool LiveAudio;
-    internal bool AudioOptIn;
+    internal bool AudioOptIn,IdleProbe;
     internal bool CanEnableAudio => LiveTuning && (LiveAudio || AudioOptIn);
     internal bool GrantSessionAudio(bool localHost)
     {

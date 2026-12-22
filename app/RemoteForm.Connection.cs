@@ -218,7 +218,7 @@ internal sealed partial class RemoteForm
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,ClipboardImages:true,ClipboardFiles:allowClipboardFiles,ClipboardFileOptIn:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,AudioOptIn:true,Conversation:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true,RtcVideoLane:!preferRelay,KeyboardLayoutSync:true,PauseNoticeUpdates:true));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,AudioOptIn:true,IdleProbe:true,Conversation:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true,RtcVideoLane:!preferRelay,KeyboardLayoutSync:true,PauseNoticeUpdates:true));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -274,6 +274,7 @@ internal sealed partial class RemoteForm
                 s.RemoteUpdates=s.DesktopStatus&&p.RemoteUpdates;
                 s.KeyboardLayoutSync=s.DesktopStatus&&p.KeyboardLayoutSync;
                 s.PauseNoticeUpdates=s.DesktopStatus&&p.PauseNoticeUpdates;
+                s.IdleProbe=s.StreamV4&&p.IdleProbe;
                 s.Conversation=s.StreamV4&&p.Conversation;
                 BindConversation(s);
                 s.AudioOptIn=s.LiveTuning&&p.AudioOptIn&&(!s.Host||p.LiveAudio);
@@ -290,7 +291,7 @@ internal sealed partial class RemoteForm
                     StreamTrace.Write($"H264 {role} not negotiated: stream_v4={s.StreamV4} peer_video={p.VideoH264}");
                 s.Authenticated = true;
                 if(s.Host)
-                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,AudioOptIn:s.AudioOptIn,Conversation:s.Conversation,
+                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,AudioOptIn:s.AudioOptIn,IdleProbe:s.IdleProbe,Conversation:s.Conversation,
                         WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates,ClipboardFileOptIn:s.ClipboardFileOptIn,RtcVideoLane:s.RtcVideoLane,KeyboardLayoutSync:s.KeyboardLayoutSync,PauseNoticeUpdates:s.PauseNoticeUpdates));
                 if(session!=s)return;
                 if(!s.VideoH264){
@@ -331,7 +332,8 @@ internal sealed partial class RemoteForm
                             (paths,sequence)=>ReceiveClipboardFilesAsync(s,paths,sequence),
                             active=>SetAudioNoticeAsync(s,active),
                             updateApp:(packet,current)=>HandleHostUpdateAsync(s,packet,current),
-                            filePermissionChanged:()=>FilePermissionChangedAsync(s)));
+                            filePermissionChanged:()=>FilePermissionChangedAsync(s),
+                            endInput:()=>EndHostInput(s)));
                         return;
                     }
                 }
@@ -541,6 +543,7 @@ internal sealed partial class RemoteForm
             // A disconnected host must not remain busy behind an unattended modal.
             dialog.BeginInvoke((Action)(()=>{if(!dialog.IsDisposed&&settingsDialog==dialog)dialog.Close();}));
         }
+        if(s!=null)EndHostInput(s);
         session = null; accepted = false; listening=false;
         systemActionsMenu.Close();islandMenu.Close();CloseConversation();islandMetrics=null;
         CancelClipboardImagePaste();
@@ -557,7 +560,6 @@ internal sealed partial class RemoteForm
         lastHostInputRejected=0;
         lastViewerInputEvent=lastViewerInputBlocked=lastViewerInputSent=0;
         SetMonitors([]);monitorShortcutDown=false;displayedCursor=-1;screen.Cursor=Cursors.Default;
-        lock(inputGate){inputSession=null;ReleaseInput();}
         if(s!=null){
             var cleanup=s.CloseGracefullyAsync();
             disconnecting=disconnecting.IsCompleted?cleanup:Task.WhenAll(disconnecting,cleanup);

@@ -61,7 +61,8 @@ internal sealed partial class RemoteForm
 
     void UpdateIslandMetrics(double fps,bool healthy,long now){
         if(!CanControl||latestDesktop is not { } slot)return;
-        if(sessionBar.Visible&&fullscreenBarProgress==1&&sessionBar.Glass==null)SampleGlass();
+        if(!sessionBar.Visible)return;
+        if(fullscreenBarProgress==1&&sessionBar.Glass==null)SampleGlass();
         var host=now-Interlocked.Read(ref slot.HostStatsAt)<4500?slot.HostStats:null;
         bool echo=now-Interlocked.Read(ref slot.InputEchoAt)<3200&&slot.InputRttMs>=0;
         long ms=echo?Interlocked.Read(ref slot.InputRttMs):host?.AckMs??-1;
@@ -108,6 +109,8 @@ internal sealed partial class RemoteForm
             if(Registry.GetValue(RegistryPath,"IslandPosition",500) is int p)islandPosition=Math.Clamp(p,0,1000);
         }catch(Exception){}
         islandTab.Prepare();islandFlame.Prepare();
+        islandTab.Width=LogicalToDeviceUnits(58);
+        DpiChanged+=(_,_)=>islandTab.Width=LogicalToDeviceUnits(58);
         void SyncPin(){
             islandPin.BackColor=islandPinned?Theme.Selected:Theme.Button;
             monitorTips.SetToolTip(islandPin,islandPinned?"Αυτόματη απόκρυψη":"Καρφίτσωμα γραμμής");
@@ -125,11 +128,18 @@ internal sealed partial class RemoteForm
             };
             grip.MouseCaptureChanged+=(_,_)=>{
                 if(dragStart==null||grip.Capture)return;
-                dragStart=null;SaveIsland();RestoreViewerFocus();
+                dragStart=null;sessionBar.ClearGlass();SaveIsland();RestoreViewerFocus();
             };
         }
         islandTab.Cursor=Cursors.Hand;
-        islandTab.MouseEnter+=(_,_)=>{fullscreenBarHoldUntil=Environment.TickCount64+800;AnimateFullscreenBar();};
+        islandTab.MouseEnter+=(_,_)=>{if(MouseButtons==MouseButtons.None)WakeIsland(800);};
+        islandTab.Click+=(_,_)=>WakeIsland(1200);
+        // No cursor polling while collapsed. Ignore drags and keep the far
+        // corners free for the remote desktop's title-bar controls.
+        screen.MouseMove+=(_,e)=>{
+            if(!islandTab.Visible||e.Button!=MouseButtons.None||e.Y+screen.Top>LogicalToDeviceUnits(36))return;
+            if(IslandEdge(PointToClient(screen.PointToScreen(e.Location))))WakeIsland(800);
+        };
         monitorTips.SetToolTip(islandFlame,"Σύρε για μετακίνηση");
         monitorTips.UseAnimation=true;monitorTips.UseFading=true;monitorTips.InitialDelay=330;
         monitorTips.OwnerDraw=!SystemInformation.HighContrast;
