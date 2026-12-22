@@ -222,7 +222,7 @@ internal static class DesktopHostStream
         {
             using var video=new MfDesktopCapture();
             var encoders=new SessionEncoders(s.WindowsEncoder,s.FfmpegEncoder,s.Avc444,s.HardwareEncoders);
-            using var audio=s.LiveAudio?new RemoteAudioCapture():null;
+            using var audio=s.CanEnableAudio?new RemoteAudioCapture():null;
             var userVideo=Volatile.Read(ref options);
             var activeVideo=userVideo;
             // Video state excludes audio so audio toggles never restart the encoder.

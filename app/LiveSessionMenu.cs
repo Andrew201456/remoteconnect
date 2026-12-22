@@ -30,6 +30,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     const int MenuInset=2,ContentWidth=424;
     LiveStreamOptions options=new();
     int selectedProfile=-1,volume=100,viewIndex;
+    internal Action? AudioHelp;
     bool canAudio,liveTuning=true;
     string? diagnostics;
     Rectangle menuArea;
@@ -148,7 +149,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         monitorPicker.Picked+=index=>{Close();monitorChanged?.Invoke(index);};
         viewButton.Click+=(_,_)=>{viewIndex=(viewIndex+1)%ViewNames.Length;viewChanged?.Invoke(viewIndex);RefreshSelections();};
         fullscreenButton.Click+=(_,_)=>{Close();fullscreenChanged?.Invoke();};
-        audioButton.Click+=(_,_)=>{if(canAudio)SelectOptions(options with {Audio=!options.Audio});};
+        audioButton.Click+=(_,_)=>{if(canAudio)SelectOptions(options with {Audio=!options.Audio});else AudioHelp?.Invoke();};
         volumeDown.Click+=(_,_)=>SetVolume(volume-10);volumeUp.Click+=(_,_)=>SetVolume(volume+10);
         copyMetrics.Click+=(_,_)=>{if(diagnostics!=null)try{Clipboard.SetText(diagnostics);copyMetrics.Glyph=ButtonGlyph.Check;}catch(System.Runtime.InteropServices.ExternalException){}};
         host=new SettingsHost(panel){AutoSize=false,Size=panel.Size,Padding=Padding.Empty,Margin=Padding.Empty};
@@ -303,7 +304,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         foreach(var (mode,button) in profileButtons){button.Enabled=liveTuning||mode!=-1;button.BackColor=mode==selectedProfile?Theme.GraphiteSelected:OptionBackground;button.Invalidate();}
         profileHint.Text="  ⓘ  "+(selectedProfile switch {1=>"Προτεραιότητα στην άμεση απόκριση",0=>"Ισορροπία ευκρίνειας και κίνησης",3=>"Προτεραιότητα στην ευκρίνεια",_=>"Προσαρμόζεται αυτόματα στη σύνδεση"});
         viewButton.Text=ViewNames[viewIndex]+"  ›";
-        audioButton.Enabled=canAudio;audioButton.Text=!canAudio?"Μη διαθέσιμος":options.Audio?"Ενεργός":"Κλειστός";
+        audioButton.Enabled=canAudio||AudioHelp!=null;audioButton.Text=!canAudio?"Άδεια ήχου…":options.Audio?"Ενεργός":"Κλειστός";
         audioButton.AccessibleName="Ήχος · "+audioButton.Text;
         audioButton.BackColor=options.Audio&&canAudio?Color.FromArgb(28,49,40):OptionBackground;
         audioButton.ForeColor=options.Audio&&canAudio?Theme.GraphiteReady:Theme.GraphiteMuted;

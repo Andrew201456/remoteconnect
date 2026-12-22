@@ -67,6 +67,15 @@ using(var viewer=new Session("test",false)){
         !viewer.IsSignedPasswordRejection(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Packet("passwordRejected",Signature:"fake"))),
         "unauthenticated or unsigned rejection is ignored");
 }
+using(var audioHost=new Session("audio-opt-in",true){LiveTuning=true,AudioOptIn=true})
+using(var audioViewer=new Session("audio-opt-in",false){LiveTuning=true,Authenticated=true}){
+    Check(!audioHost.GrantSessionAudio(true)&&!audioViewer.GrantSessionAudio(false),"audio requires authentication and negotiated opt-in");
+    audioHost.Authenticated=true;
+    audioViewer.AudioOptIn=true;
+    Check(audioHost.CanEnableAudio&&!audioHost.LiveAudio&&!audioHost.GrantSessionAudio(false),"viewer cannot grant host permission");
+    Check(audioHost.GrantSessionAudio(true)&&audioViewer.GrantSessionAudio(false)&&audioViewer.LiveAudio&&
+        !audioViewer.GrantSessionAudio(false)&&!LiveStreamOptions.ForAutomatic().Audio,"audio grant is idempotent and playback stays opt-in");
+}
 var desktopGate=new DesktopSessionGate();
 Check(!desktopGate.AllowsInput(0,false)&&!desktopGate.AllowsInput(0,true),"desktop input starts blocked");
 var firstDesktop=desktopGate.Observe(DesktopAvailability.Interactive,1000);

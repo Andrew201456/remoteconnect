@@ -46,7 +46,7 @@ Open **Ροή** in the session toolbar or press **F9**. The **Προβολή** m
 
 Diagnostics distinguish capture, encoding, socket send, frame acknowledgment turnaround, viewer decoding and drawing. The acknowledgment timing includes both network directions and viewer processing. Desktop changes determine actual frame rate, so an idle screen can send fewer frames than the target.
 
-System audio is off at the start of each session. To enable it, first allow system audio sharing in the host's Settings, then enable audio and set the local playback volume in Stream settings.
+System audio is off at the start of each session. On the host, open the active connection window from the taskbar and select «Επίτρεψε ήχο για αυτή τη σύνδεση» for one session, or allow system audio in Settings → Audio for future connections too. Click the speaker on the viewer toolbar to start or stop audio. F9 adjusts local volume. Older versions require reconnecting after changing host settings.
 
 ### AVC 4:4:4 add-on
 

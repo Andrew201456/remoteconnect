@@ -140,7 +140,7 @@ internal sealed partial class RemoteForm : Form
         ClientSize=nativeHome||SystemInformation.HighContrast?new Size(1000,510):new Size(1100,680);MinimumSize=SizeFromClientSize(new Size(650,478));
         homeRoot=BuildHomeView(nativeHome);
         wpfHome?.InstallWindowActions(this);
-        streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume);
+        streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume){AudioHelp=ToggleSessionAudio};
         sessionRoot=BuildSessionView();
         streamMenu.Closed+=(_,_)=>RestoreViewerFocus();
         streamOptionsButton.ContextMenuStrip=streamMenu;

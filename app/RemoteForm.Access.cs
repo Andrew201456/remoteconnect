@@ -413,7 +413,8 @@ internal sealed partial class RemoteForm
                 try{
                     Registry.SetValue(RegistryPath,"AllowSystemAudio",audioAllowed.Checked?1:0,RegistryValueKind.DWord);
                     allowSystemAudio=audioAllowed.Checked;
-                    if(!allowSystemAudio)
+                    if(allowSystemAudio&&session is {Host:true} current)AllowSessionAudio(current);
+                    else if(!allowSystemAudio)
                         EndIncomingOnRevocation("Η μετάδοση ήχου απενεργοποιήθηκε.",active=>active.LiveAudio);
                 }catch(Exception ex){
                     audioAllowed.Checked=allowSystemAudio;
@@ -624,6 +625,16 @@ internal sealed partial class RemoteForm
         status.Text=Configured?(paused?"Πρόσβαση σε παύση":OnlineStatus()):"Εισερχόμενη πρόσβαση κλειστή";
         _=ListenAsync();
     }
+    void AllowSessionAudio(Session active)
+    {
+        if(session!=active||!accepted||!active.GrantSessionAudio(localHost:true))return;
+        if(accessNotice?.Controls["IncomingAudio"] is Button button){
+            button.Enabled=false;
+            button.Text="Η μετάδοση ήχου επιτρέπεται";
+        }
+        _=SafeSend(new Packet("audioAllowed"));
+    }
+
     Session? noticeSession;
     string? lastArrivalPeer;
     long nextArrival;
@@ -662,6 +673,14 @@ internal sealed partial class RemoteForm
         accessNoticeFiles=files;
         notice.Controls.Add(closeHint);
         notice.Controls.Add(label);
+        if(active.AudioOptIn&&!active.LiveAudio){
+            notice.ClientSize=new Size(380,251);
+            var grant=new Button{Name="IncomingAudio",Text="Επίτρεψε ήχο για αυτή τη σύνδεση",
+                Dock=DockStyle.Bottom,Height=38,BackColor=Color.FromArgb(116,28,37),
+                ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
+            grant.Click+=(_,_)=>{if(accessNotice==notice)AllowSessionAudio(active);};
+            notice.Controls.Add(grant);
+        }
         notice.Controls.Add(files);
         notice.Controls.Add(disconnect);
         accessNotice = notice;

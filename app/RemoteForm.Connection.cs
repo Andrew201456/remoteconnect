@@ -213,7 +213,7 @@ internal sealed partial class RemoteForm
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,ClipboardImages:true,ClipboardFiles:allowClipboardFiles,ClipboardFileOptIn:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true,RtcVideoLane:!preferRelay,KeyboardLayoutSync:true,PauseNoticeUpdates:true));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,AudioOptIn:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true,RtcVideoLane:!preferRelay,KeyboardLayoutSync:true,PauseNoticeUpdates:true));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -269,6 +269,7 @@ internal sealed partial class RemoteForm
                 s.RemoteUpdates=s.DesktopStatus&&p.RemoteUpdates;
                 s.KeyboardLayoutSync=s.DesktopStatus&&p.KeyboardLayoutSync;
                 s.PauseNoticeUpdates=s.DesktopStatus&&p.PauseNoticeUpdates;
+                s.AudioOptIn=s.LiveTuning&&p.AudioOptIn&&(!s.Host||p.LiveAudio);
                 s.LiveAudio=s.LiveTuning&&p.LiveAudio&&(!s.Host||allowSystemAudio);
                 s.FfmpegEncoder=s.LiveTuning&&(s.Host?s.UseFfmpeg:p.FfmpegEncoder);
                 s.WindowsEncoder=s.LiveTuning&&(s.Host?p.VideoH264&&await windowsProbe:p.WindowsEncoder);
@@ -282,7 +283,7 @@ internal sealed partial class RemoteForm
                     StreamTrace.Write($"H264 {role} not negotiated: stream_v4={s.StreamV4} peer_video={p.VideoH264}");
                 s.Authenticated = true;
                 if(s.Host)
-                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,
+                    await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,AudioOptIn:s.AudioOptIn,
                         WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates,ClipboardFileOptIn:s.ClipboardFileOptIn,RtcVideoLane:s.RtcVideoLane,KeyboardLayoutSync:s.KeyboardLayoutSync,PauseNoticeUpdates:s.PauseNoticeUpdates));
                 if(session!=s)return;
                 if(!s.VideoH264){
@@ -353,13 +354,18 @@ internal sealed partial class RemoteForm
             }
             StartClipboard(s);
             var slot=new LatestDesktopFrame(); latestDesktop=slot;
-            using var audio=s.LiveAudio?new RemoteAudioPlayback():null;
+            using var audio=s.CanEnableAudio?new RemoteAudioPlayback():null;
             viewerAudio=audio;
             if(reconnect==null){
                 viewerVolume=100;
                 streamOptions=s.LiveTuning?LiveStreamOptions.ForAutomatic():new LiveStreamOptions();
             }
-            else audio?.SetVolume(viewerVolume);
+            else {
+                streamOptions=streamOptions with {Audio=s.LiveAudio&&streamOptions.Audio};
+                audio?.SetVolume(viewerVolume);
+                audio?.SetEnabled(streamOptions.Audio);
+            }
+            RefreshToolbarShortcuts();
             if(s.LiveTuning)await SafeSend(new Packet("streamOptions",StreamOptions:streamOptions));
             if(session!=s)return;
             slot.FrameAvailable=()=>{
@@ -375,7 +381,13 @@ internal sealed partial class RemoteForm
                     SetMonitors(monitors);
                     if(reconnect is {Monitor:>0}&&reconnect.Monitor<monitors.Length)_=SelectMonitorAsync(reconnect.Monitor);
                 },s.Token),audio,progress=>ReceiveRemoteUpdateAsync(s,progress),
-                filePermissionChanged:()=>FilePermissionChangedAsync(s))); }
+                filePermissionChanged:()=>FilePermissionChangedAsync(s),
+                audioPermissionChanged:()=>InvokeAsync(()=>{
+                    if(session!=s||!CanControl)return;
+                    RefreshToolbarShortcuts();
+                    if(streamMenu.Visible)ConfigureStreamMenu(s);
+                    ShowSessionNotice("Ο ήχος επιτράπηκε · Πάτησε το ηχείο για ακρόαση");
+                },s.Token))); }
             finally { if(ReferenceEquals(viewerAudio,audio))viewerAudio=null;slot.Dispose(); }
             return;
         }

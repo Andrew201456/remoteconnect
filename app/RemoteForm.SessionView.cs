@@ -234,11 +234,30 @@ internal sealed partial class RemoteForm
     {
         if(!CanControl||session is not { } active)return;
         if(streamMenu.Visible){streamMenu.Close();return;}
-        streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio,active.HardwareEncoders,qualityMode,active.LiveTuning);
+        ConfigureStreamMenu(active);
         streamMenu.ConfigureDisplay(remoteMonitors,requestedMonitor,viewerMode,fullscreen,index=>_ = SelectMonitorAsync(index),mode=>{viewerMode=mode;ConfigureViewport();},ToggleFullscreen);
         streamMenu.SetPeerId(active.PeerId);
         if(streamOptionsButton.Visible)streamMenu.Show(streamOptionsButton,new Point(streamOptionsButton.Width-streamMenu.PopupSize.Width,streamOptionsButton.Height+LogicalToDeviceUnits(9)));
         else if(screen.Visible)streamMenu.Show(screen,new Point(16,16));
+    }
+
+    void ConfigureStreamMenu(Session active)
+    {
+        streamMenu.Configure(streamOptions,viewerVolume,active.WindowsEncoder,active.FfmpegEncoder,active.Avc444,active.LiveAudio,active.HardwareEncoders,qualityMode,active.LiveTuning);
+    }
+
+    void ToggleSessionAudio()
+    {
+        if(!CanControl||session is not { } active)return;
+        if(active.LiveAudio)ApplyStreamOptions(streamOptions with {Audio=!streamOptions.Audio});
+        else {
+            streamMenu.Close();
+            MessageBox.Show(this,active.AudioOptIn
+                ?"Στο απομακρυσμένο PC άνοιξε το παράθυρο «Ενεργή σύνδεση» από τη γραμμή εργασιών και πάτησε «Επίτρεψε ήχο για αυτή τη σύνδεση». Μετά πάτησε ξανά το ηχείο."
+                :"Στο απομακρυσμένο PC άνοιξε Ρυθμίσεις → Ήχος, επίτρεψε τη μετάδοση ήχου συστήματος και συνδέσου ξανά. Αν η επιλογή λείπει, ενημέρωσε το FlameDesk και στα δύο PC.",
+                "Ήχος απομακρυσμένου PC",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        }
+        RestoreViewerFocus();
     }
 
     void ApplyStreamOptions(LiveStreamOptions next)
@@ -253,6 +272,7 @@ internal sealed partial class RemoteForm
             try{Microsoft.Win32.Registry.SetValue(RegistryPath,"Quality",qualityMode,Microsoft.Win32.RegistryValueKind.DWord);}catch{}
         }
         viewerAudio?.SetEnabled(next.Audio);
+        RefreshToolbarShortcuts();
         _=SafeSend(new Packet("streamOptions",StreamOptions:next));
     }
 
@@ -441,7 +461,7 @@ internal sealed partial class RemoteForm
             sessionBar.Controls.Add(button,i+3,0);
             monitorTips.SetToolTip(button,button.AccessibleName);
         }
-        toolbarAudio.Click+=(_,_)=>{ApplyStreamOptions(streamOptions with {Audio=!streamOptions.Audio});RefreshToolbarShortcuts();RestoreViewerFocus();};
+        toolbarAudio.Click+=(_,_)=>{ToggleSessionAudio();};
 
         void FitMonitors(){
             int D(int value)=>LogicalToDeviceUnits(value);
@@ -510,11 +530,11 @@ internal sealed partial class RemoteForm
 
     void RefreshToolbarShortcuts(){
         bool active=CanControl;
-        toolbarAudio.Enabled=active&&session is {LiveAudio:true,LiveTuning:true};
+        toolbarAudio.Enabled=active;
         toolbarAudio.BackColor=streamOptions.Audio?Theme.Selected:Theme.Button;
         var audioGlyph=streamOptions.Audio?ButtonGlyph.Audio:ButtonGlyph.AudioMuted;
         if(toolbarAudio.Glyph!=audioGlyph)toolbarAudio.Glyph=audioGlyph;
-        monitorTips.SetToolTip(toolbarAudio,streamOptions.Audio?"Απενεργοποίηση ήχου":"Ενεργοποίηση ήχου");
+        monitorTips.SetToolTip(toolbarAudio,session?.LiveAudio!=true?"Ήχος · Χρειάζεται άδεια στο άλλο PC":streamOptions.Audio?"Απενεργοποίηση ήχου":"Ενεργοποίηση ήχου");
         systemActionsButton.Enabled=active&&session?.SystemActions==true;
     }
 
