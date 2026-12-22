@@ -5,6 +5,10 @@ using System.Text;
 
 internal sealed partial class RemoteForm
 {
+    string? failedRtcPeer;
+    long retryViaRelayUntil;
+    bool UseRelayFor(string id)=>preferRelay||(failedRtcPeer==id&&Environment.TickCount64<retryViaRelayUntil);
+
     async Task JoinAsync()
     {
         if(busy||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening)||directory.Id==null)return;
@@ -16,7 +20,7 @@ internal sealed partial class RemoteForm
         if(pass.Length<12){ShowWrongPassword();return;}
         if(listening)End("Σύνδεση…");
         remotePassword.Clear();
-        bool relay=preferRelay;
+        bool relay=UseRelayFor(id);
         var joinRun=new object();
         viewerJoin=joinRun;
         try{
@@ -127,7 +131,8 @@ internal sealed partial class RemoteForm
                 else nextJoinAt=Environment.TickCount64+seconds*1000L;
                 End($"Προσωρινός περιορισμός server · {seconds}s");
             }else{
-                if(asHost){hostFailures=Math.Min(hostFailures+1,6);nextListenAt=Environment.TickCount64+Math.Min(60000,2000*(1<<hostFailures));}
+                if(asHost&&accepted){hostFailures=0;nextListenAt=0;}
+                else if(asHost){hostFailures=Math.Min(hostFailures+1,6);nextListenAt=Environment.TickCount64+Math.Min(60000,2000*(1<<hostFailures));}
                 StreamTrace.Write($"connection {(asHost?"host":"viewer")} failed status={(int)code} {ex.GetType().Name}");
                 End(code==System.Net.HttpStatusCode.Conflict
                     ? (asHost?"Αναμονή λήξης παλιάς σύνδεσης…":"Το άλλο PC είναι απασχολημένο ή δεν είναι ακόμη διαθέσιμο.")
@@ -527,7 +532,16 @@ internal sealed partial class RemoteForm
         if(clipboardNoticeItem!=null)clipboardNoticeItem.Available=false;
         if(accepted&&session is {Host:true,Authenticated:true} ended)
             AccessAudit.Record(ended.PeerId,"Λήξη εισερχόμενης σύνδεσης");
-        var s = session; session = null; accepted = false; listening=false;
+        var s=session;
+        if(connectionLost&&!keepViewer&&s is {Host:false,UsingRtc:true,PeerId:{ } peer}){
+            failedRtcPeer=peer;retryViaRelayUntil=Environment.TickCount64+120_000;
+            message="Η σύνδεση WebRTC έκλεισε. Δοκίμασε ξανά μέσω relay.";
+        }
+        if(accepted&&s is {Host:true}&&settingsDialog is {IsDisposed:false} dialog&&dialog.IsHandleCreated){
+            // A disconnected host must not remain busy behind an unattended modal.
+            dialog.BeginInvoke((Action)(()=>{if(!dialog.IsDisposed&&settingsDialog==dialog)dialog.Close();}));
+        }
+        session = null; accepted = false; listening=false;
         systemActionsMenu.Close();islandMenu.Close();CloseConversation();islandMetrics=null;
         CancelClipboardImagePaste();
         timer.Stop(); clipboardTimer.Stop(); clipboardBridge?.Dispose(); clipboardBridge=null;
@@ -544,7 +558,10 @@ internal sealed partial class RemoteForm
         lastViewerInputEvent=lastViewerInputBlocked=lastViewerInputSent=0;
         SetMonitors([]);monitorShortcutDown=false;displayedCursor=-1;screen.Cursor=Cursors.Default;
         lock(inputGate){inputSession=null;ReleaseInput();}
-        if(s!=null)disconnecting=Task.WhenAll(disconnecting,s.CloseGracefullyAsync());
+        if(s!=null){
+            var cleanup=s.CloseGracefullyAsync();
+            disconnecting=disconnecting.IsCompleted?cleanup:Task.WhenAll(disconnecting,cleanup);
+        }
         latestDesktop?.Dispose(); latestDesktop=null;
         HideAccessNotice();
         desktopPaused.UpdateBackdrop=keepViewer;

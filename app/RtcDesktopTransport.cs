@@ -148,7 +148,11 @@ internal sealed class RtcDesktopTransport : IDisposable
     public void Dispose(){
         if(Interlocked.Exchange(ref disposed,1)!=0)return;
         Fail("disposed");
-        try{peer.Dispose();}catch(Exception ex){StreamTrace.Write("WebRTC close: "+ex.GetType().Name);}
+        // Both readers are complete. Native peer cleanup cannot hold the next
+        // connection (or the WinForms message loop) hostage.
+        _=Task.Run(()=>{
+            try{peer.Dispose();}catch(Exception ex){StreamTrace.Write("WebRTC close: "+ex.GetType().Name);}
+        });
     }
 }
 

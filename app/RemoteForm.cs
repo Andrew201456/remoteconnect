@@ -173,10 +173,16 @@ internal sealed partial class RemoteForm : Form
             bool minimized=WindowState==FormWindowState.Minimized;
             presentationSuspended=minimized||!Visible;
             if(minimized!=minimizing){minimizing=minimized;StreamTrace.Write("window "+(minimized?"minimized":"restored"));}
-            if(minimized)updatePanel.Hide();
-            if(!minimized&&!homeResizing) { ApplyViewerLayout(); PresentLatestDesktop(); screen.Invalidate(); }
+            if(minimized){
+                updatePanel.Hide();presentationYield.Stop();
+                Interlocked.Exchange(ref presentationPosted,0);
+            }
+            if(!minimized&&!homeResizing) { ApplyViewerLayout(); CompletePresentation(); screen.Invalidate(); }
         };
-        VisibleChanged+=(_,_)=>{presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;if(!presentationSuspended)PresentLatestDesktop();};
+        VisibleChanged+=(_,_)=>{
+            presentationSuspended=!Visible||WindowState==FormWindowState.Minimized;
+            if(!presentationSuspended){ApplyViewerLayout();CompletePresentation();}
+        };
         LoadSettings();
         LoadPeerHistory();
         targetId.TextChanged+=(_,_)=>RememberTarget();

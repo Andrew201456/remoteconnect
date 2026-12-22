@@ -73,7 +73,19 @@ internal sealed partial class RemoteForm
         if(appTray.Text!=tip)appTray.Text=tip;
     }
     internal void RestoreFromTray()=>RestoreApp();
-    void RestoreApp(){if(closing||IsDisposed)return;Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();}
+    Form? settingsDialog;
+    void RestoreApp(){
+        if(closing||IsDisposed)return;
+        Show();
+        if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+        if(settingsDialog is {IsDisposed:false} dialog){
+            if(dialog.WindowState==FormWindowState.Minimized)dialog.WindowState=FormWindowState.Normal;
+            dialog.Activate();return;
+        }
+        ApplyViewerLayout();UpdateButtons();Activate();
+        if(CanControl){CompletePresentation();RestoreViewerFocus();}
+        else if(servicesStarted)_=ListenAsync();
+    }
     void RestoreAccessNotice()
     {
         if(!accepted||session is not {Host:true}||accessNotice is not AccessNoticeForm {IsDisposed:false} notice)return;
@@ -633,8 +645,21 @@ internal sealed partial class RemoteForm
             };
             using var presentation=new WpfSettingsPresentation(box,form);
             presentation.Attach();
+            // A minimized modal window still disables its owner. Leave the modal loop
+            // before minimizing the workspace so the listener and Join become usable.
+            bool minimizeOwner=false;
+            form.Resize+=(_,_)=>{
+                if(form.WindowState!=FormWindowState.Minimized||!form.IsHandleCreated)return;
+                form.BeginInvoke((Action)(()=>{
+                    if(form.IsDisposed||!form.Visible||form.WindowState!=FormWindowState.Minimized)return;
+                    if(saving){form.WindowState=FormWindowState.Normal;return;}
+                    minimizeOwner=true;form.Close();
+                }));
+            };
+            settingsDialog=form;
             form.ShowDialog(this);
-        }finally{busy=false;UpdateButtons();}
+            if(minimizeOwner&&!closing)WindowState=FormWindowState.Minimized;
+        }finally{settingsDialog=null;busy=false;UpdateButtons();}
         if(accepted&&session is {Host:true})return;
         status.Text=Configured?(paused?"Πρόσβαση σε παύση":OnlineStatus()):"Εισερχόμενη πρόσβαση κλειστή";
         _=ListenAsync();

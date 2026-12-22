@@ -279,8 +279,8 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         if(Glass!=null)g.DrawImage(Glass,ClientRectangle);
         using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(223,40,36,50),Color.FromArgb(248,17,16,25),90f);
         g.FillPath(veil,shape);
-        using var edge=new LinearGradientBrush(ClientRectangle,Color.FromArgb(188,129,96),Color.FromArgb(83,77,102),12f);
-        using var rim=new Pen(edge);
+        using var glassEdge=new LinearGradientBrush(ClientRectangle,Color.FromArgb(188,129,96),Color.FromArgb(83,77,102),12f);
+        using var rim=new Pen(glassEdge);
         g.DrawPath(rim,shape);
         using var shadow=new Pen(Color.FromArgb(135,7,5,14),2);
         g.DrawLine(shadow,22,Height-2,Width-22,Height-2);

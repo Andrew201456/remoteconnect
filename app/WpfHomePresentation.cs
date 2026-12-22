@@ -202,8 +202,12 @@ internal sealed class WpfHomePresentation : IDisposable
             W.Automation.AutomationProperties.SetName(maximize,(string)maximize.ToolTip);
         }
         void Toggle(){window.WindowState=window.WindowState==F.FormWindowState.Maximized?F.FormWindowState.Normal:F.FormWindowState.Maximized;}
-        minimize.Click+=(_,_)=>window.WindowState=F.FormWindowState.Minimized;
-        maximize.Click+=(_,_)=>Toggle();close.Click+=(_,_)=>window.Close();
+        void PostWindowCommand(Action command){
+            if(!window.IsDisposed&&window.IsHandleCreated)
+                window.BeginInvoke((Action)(()=>{if(!window.IsDisposed)command();}));
+        }
+        minimize.Click+=(_,_)=>PostWindowCommand(()=>window.WindowState=F.FormWindowState.Minimized);
+        maximize.Click+=(_,_)=>Toggle();close.Click+=(_,_)=>PostWindowCommand(window.Close);
         EventHandler resize=(_,_)=>SyncWindow();window.Resize+=resize;release.Add(()=>window.Resize-=resize);SyncWindow();
         var header=Find<C.Border>("HomeHeaderFrame");
         header.MouseLeftButtonDown+=(_,e)=>{

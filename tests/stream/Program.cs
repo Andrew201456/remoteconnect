@@ -2185,6 +2185,22 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     Check(dialogOpened&&ReferenceEquals(formType.GetField("session",ports)!.GetValue(noticeOwner),incoming)&&
         !incoming.Token.IsCancellationRequested&&incomingSettings.Enabled&&incomingStatus.Text=="Ενεργή πρόσβαση από 123 456 789",
         "opening and closing general settings preserves the incoming session and its status");
+    using(var minimizeSettings=new System.Windows.Forms.Timer{Interval=100}){
+        minimizeSettings.Tick+=(_,_)=>{
+            var dialog=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Controls.OfType<SettingsWorkspace>().Any());
+            if(dialog==null)return;
+            if(dialog.WindowState==FormWindowState.Minimized){dialog.Close();return;}
+            dialog.WindowState=FormWindowState.Minimized;
+        };
+        minimizeSettings.Start();
+        incomingSettings.PerformClick();
+        minimizeSettings.Stop();
+        Check(noticeOwner.WindowState==FormWindowState.Minimized&&noticeOwner.Enabled&&!incoming.Token.IsCancellationRequested,
+            "minimizing settings releases the owner without dropping the host");
+        noticeOwner.RestoreFromTray();Application.DoEvents();
+        Check(incomingSettings.Enabled&&noticeOwner.Visible&&noticeOwner.WindowState==FormWindowState.Normal,
+            "restoring from tray leaves no orphaned modal settings");
+    }
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     var notice=(Form)formType.GetField("accessNotice",ports)!.GetValue(noticeOwner)!;
     Application.DoEvents();
@@ -2301,6 +2317,14 @@ TaskbarHoverChecks.Verify();
 // Close through the new explicit Exit action rather than hiding to the tray.
 using(var exitForm=new RemoteForm(startServices:false)){
     exitForm.Show();Application.DoEvents();
+    for(int cycle=0;cycle<4;cycle++){
+        SendMessageW(exitForm.Handle,0x0112,0xf020,0);Application.DoEvents();
+        exitForm.RestoreFromTray();Application.DoEvents();
+        Check(exitForm.Visible&&exitForm.Enabled&&exitForm.WindowState!=FormWindowState.Minimized,"main window restores after taskbar minimize");
+        exitForm.Close();Application.DoEvents();
+        exitForm.RestoreFromTray();Application.DoEvents();
+        Check(exitForm.Visible&&exitForm.Enabled&&!exitForm.IsDisposed,"X and restore keep the workspace responsive");
+    }
     exitForm.Close();Application.DoEvents();
     Check(!exitForm.IsDisposed&&!exitForm.Visible,"ordinary window close still hides to tray");
     exitForm.Show();Application.DoEvents();

@@ -75,6 +75,7 @@ internal sealed partial class Session : IDisposable
     readonly CancellationTokenSource cancel = new();
     TcpClient? directClient;
     RtcDesktopTransport? rtcTransport;
+    internal bool UsingRtc=>rtcTransport!=null;
     internal bool IsDirect => directClient != null || rtcTransport != null;
     internal bool IsDirectLan => directClient != null;
     internal bool RtcCapable,DirtyTiles,ClipboardImages,ClipboardFileOptIn,RtcVideoLane;
@@ -296,9 +297,26 @@ internal sealed partial class Session : IDisposable
         }else received = seq;
         return plain;
     }
+    static async Task ObserveCancellationAsync(Task callbacks){
+        try{await callbacks.ConfigureAwait(false);}
+        catch(Exception ex){StreamTrace.Write("Session cancellation: "+ex.GetType().Name);}
+    }
     public async Task CloseGracefullyAsync()
     {
         if(Interlocked.Exchange(ref closing,1)!=0)return;
+        if(Socket.State is not (WebSocketState.Open or WebSocketState.CloseReceived)){
+            Dispose();return;
+        }
+        // Do not run network shutdown or wait on SCTP callbacks on the UI thread.
+        var shutdown=Task.Run(CloseRelayAsync);
+        try{await shutdown.WaitAsync(TimeSpan.FromMilliseconds(1250)).ConfigureAwait(false);}
+        catch(TimeoutException){
+            StreamTrace.Write("Relay close deadline reached");
+            Dispose();
+        }
+    }
+    async Task CloseRelayAsync()
+    {
         try{
             using var timeout=new CancellationTokenSource(900);
             await sending.WaitAsync(timeout.Token).ConfigureAwait(false);
@@ -310,11 +328,12 @@ internal sealed partial class Session : IDisposable
     public void Dispose()
     {
         if(Interlocked.Exchange(ref disposed,1)!=0)return;
-        cancel.Cancel();
-        rtcTransport?.Dispose();
-        directClient?.Dispose();
-        Socket.Abort();
+        // Signal cancellation immediately but keep callback work off the UI.
+        _=ObserveCancellationAsync(cancel.CancelAsync());
+        try{Socket.Abort();}catch(Exception ex){StreamTrace.Write("Relay abort: "+ex.GetType().Name);}
         Socket.Dispose();
+        directClient?.Dispose();
+        rtcTransport?.Dispose();
         ephemeral.Dispose();
         if (sendKey != null) CryptographicOperations.ZeroMemory(sendKey);
         if (receiveKey != null) CryptographicOperations.ZeroMemory(receiveKey);
