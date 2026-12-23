@@ -50,7 +50,7 @@ internal sealed class RemoteUpdatePanel : Control
         UpdatePanelStage.Downloading=>"Η λήψη γίνεται στο άλλο PC. Μπορείς να συνεχίσεις την εργασία σου.",
         UpdatePanelStage.Installing=>"Το FlameDesk θα ανοίξει ξανά αυτόματα στο άλλο PC.",
         UpdatePanelStage.Restarting=>"Η σύνδεση θα διακοπεί για λίγο.",
-        UpdatePanelStage.Reconnecting=>"Αναμονή για το άλλο PC. Πάτησε Esc για ακύρωση της επανασύνδεσης.",
+        UpdatePanelStage.Reconnecting=>"Το άλλο PC εκκινεί. Η επανασύνδεση θα συνεχιστεί αυτόματα.",
         UpdatePanelStage.Installed=>"Η νέα έκδοση επιβεβαιώθηκε και η σύνδεση επανήλθε.",
         UpdatePanelStage.Current=>"Το FlameDesk στο άλλο PC είναι ήδη ενημερωμένο.",
         UpdatePanelStage.Unconfirmed=>"Η σύνδεση επανήλθε, αλλά η νέα έκδοση δεν επιβεβαιώθηκε.",
@@ -199,6 +199,9 @@ internal sealed class RemoteUpdatePanel : Control
             Label(Detail,14,134,92,313,45,muted,wrap:true);
             if(Finished){
                 Label(Problem?"Έλεγξε την κατάσταση στο άλλο PC.":"Η συνεδρία παραμένει ενεργή.",14,20,159,426,36,accent,true);
+            }else if(Rejoining){
+                Label("Περιμένω να ξεκινήσουν τα Windows…",14,20,164,426,28,accent,true,true);
+                motion.Draw(g,new Rectangle(24,195,424,3));
             }else{
                 int active=stage==UpdatePanelStage.Checking?-1:stage==UpdatePanelStage.Downloading?0:
                     stage==UpdatePanelStage.Installing?1:2;
