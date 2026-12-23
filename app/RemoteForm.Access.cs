@@ -181,7 +181,7 @@ internal sealed partial class RemoteForm
         stop.Visible=session!=null&&!listening;
         SetConnectionProgress(session is {Host:false}&&!accepted&&!IsReconnectingAfterUpdate);
         SetSessionDot(CanControl&&screen.Image!=null?Theme.Ready:
-            CanControl?Color.FromArgb(237,185,104):Theme.Muted);
+            CanControl?Color.FromArgb(198,178,255):Theme.Muted);
         streamOptionsButton.Enabled=CanControl;
         systemActionsButton.Enabled=CanControl;
         RefreshToolbarShortcuts();
