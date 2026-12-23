@@ -343,7 +343,7 @@ internal sealed partial class RemoteForm
             !(session?.DesktopStatus==true&&latestDesktop?.Desktop is {Epoch:>0,Available:false})&&
             (age<=(session?.StreamV4==true?7500:3500)||
              latestDesktop is { } recent&&now-Interlocked.Read(ref recent.IdleAt)<3500);
-        SetSessionDot(healthy?Theme.Ready:CanControl?Color.FromArgb(237,185,104):Theme.Muted);
+        SetSessionDot(healthy?Color.FromArgb(73,211,143):CanControl?Color.FromArgb(239,78,87):Theme.Muted);
         double fps=receivedFrames*1000.0/elapsed;
         UpdateIslandMetrics(fps,healthy,now);
         RefreshSessionStatus();
