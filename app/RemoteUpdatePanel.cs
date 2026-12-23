@@ -201,7 +201,7 @@ internal sealed class RemoteUpdatePanel : Control
             if(Finished){
                 Label(Problem?"Έλεγξε την κατάσταση στο άλλο PC.":"Η συνεδρία παραμένει ενεργή.",14,20,159,426,36,accent,true);
             }else if(Rejoining){
-                Label("Περιμένω να ξεκινήσουν τα Windows…",14,20,164,426,28,accent,true,true);
+                Label("Περιμένω να ανοίξει το άλλο PC…",14,20,164,426,28,accent,true,true);
                 motion.Draw(g,new Rectangle(24,195,424,3));
             }else{
                 int active=stage==UpdatePanelStage.Checking?-1:stage==UpdatePanelStage.Downloading?0:
