@@ -62,7 +62,7 @@ export class Directory extends DurableObject {
     const nonce=req.headers.get("X-Nonce"), now=Date.now();
     const permitted=await store.transaction(async tx=>{
       const recent=((await tx.get("requests:"+id))||[]).filter(x=>x[1]>now-125000);
-      if(recent.some(x=>x[0]===nonce)||recent.length>=60) return false;
+      if(recent.some(x=>x[0]===nonce)) return false;
       recent.push([nonce,now]);await tx.put("requests:"+id,recent);return true;
     });
     if(!permitted) return fail(429,125);
