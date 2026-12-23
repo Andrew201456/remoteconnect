@@ -60,10 +60,11 @@ internal sealed class WpfHomePresentation : IDisposable
         cards=Find<C.Grid>("Cards");local=Find<C.Border>("LocalCard");remote=Find<C.Border>("RemoteCard");
         peerPresenceBadge=Find<C.Border>("PeerPresenceBadge");
         foreach(var card in new[]{local,remote})card.SetResourceReference(W.FrameworkElement.StyleProperty,"HomeCard");
-        var logo=AppBrand.CreateLogo(40);
+        var logo=AppBrand.CreateGradientLogo(42);
         Find<C.ContentControl>("BrandIcon").Content=logo;
         AnimateHeaderLogo(logo);
-        Find<C.ContentControl>("FooterLogo").Content=AppBrand.CreateLogo(22);
+        Find<C.ContentControl>("FooterLogo").Content=AppBrand.CreateGradientLogo(22);
+        Find<C.TextBlock>("BrandTitle").Foreground=new M.LinearGradientBrush(M.Color.FromRgb(190,151,255),M.Color.FromRgb(255,169,105),45);
         Find<C.TextBlock>("DeviceName").Text=Environment.MachineName;
         Find<C.ContentControl>("LocalIcon").Content=WpfDesign.Icon("display",28);
         Find<C.ContentControl>("RemoteIcon").Content=WpfDesign.Icon("connect",28);
@@ -164,6 +165,17 @@ internal sealed class WpfHomePresentation : IDisposable
         root.SizeChanged+=(_,_)=>ArrangeCards();ArrangeCards();
 
     }
+    static M.TranslateTransform EntranceTransform(W.FrameworkElement element)
+    {
+        if(element.RenderTransform is M.TransformGroup group && group.Children.Count>0 &&
+            group.Children[0] is M.TranslateTransform existing)return existing;
+        var slide=new M.TranslateTransform();
+        var transforms=new M.TransformGroup();transforms.Children.Add(slide);
+        if(element.RenderTransform is M.Transform old && old!=M.Transform.Identity)
+            transforms.Children.Add(old);
+        element.RenderTransform=transforms;
+        return slide;
+    }
     void AnimateHomeEntrance(object? sender,W.RoutedEventArgs e)
     {
         if(disposed||!MotionAllowed)return;
@@ -171,13 +183,11 @@ internal sealed class WpfHomePresentation : IDisposable
         // running a permanent animation loop or touching the remote video pipeline.
         var sequence=new (string Name,int Delay,int Distance)[]{
             ("HomeHeaderFrame",0,8),("Introduction",65,12),
-            ("LocalCard",130,16),("RemoteCard",205,16),("HomeFooter",275,7)};
+            ("LocalCard",130,16),("RemoteCard",205,16)};
         foreach(var item in sequence){
             var element=Find<W.FrameworkElement>(item.Name);
             if(element.Visibility!=W.Visibility.Visible)continue;
-            if(element.RenderTransform is not M.TranslateTransform)
-                element.RenderTransform=new M.TranslateTransform();
-            var slide=(M.TranslateTransform)element.RenderTransform;
+            var slide=EntranceTransform(element);
             var fade=new M.Animation.DoubleAnimation(0,1,TimeSpan.FromMilliseconds(420)){
                 BeginTime=TimeSpan.FromMilliseconds(item.Delay),
                 EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut},
@@ -192,30 +202,34 @@ internal sealed class WpfHomePresentation : IDisposable
     }
     void AttachCardHover(C.Border card)
     {
-        var slide=new M.TranslateTransform();
-        card.RenderTransform=slide;
+        var entrance=new M.TranslateTransform();
+        var hover=new M.TranslateTransform();
+        var transforms=new M.TransformGroup();
+        transforms.Children.Add(entrance);transforms.Children.Add(hover);
+        card.RenderTransform=transforms;
         card.RenderTransformOrigin=new W.Point(.5,.5);
         var edge=new M.SolidColorBrush(M.Color.FromRgb(70,83,106));
         card.BorderBrush=edge;
         void Move(bool hovered){
             if(!MotionAllowed||disposed)return;
-            slide.BeginAnimation(M.TranslateTransform.YProperty,
-                new M.Animation.DoubleAnimation(hovered?-3:0,TimeSpan.FromMilliseconds(190)){
+            hover.BeginAnimation(M.TranslateTransform.YProperty,
+                new M.Animation.DoubleAnimation{To=hovered?-3:0,Duration=TimeSpan.FromMilliseconds(190),
                     EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut},
-                    FillBehavior=M.Animation.FillBehavior.Stop});
+                    FillBehavior=M.Animation.FillBehavior.HoldEnd});
             edge.BeginAnimation(M.SolidColorBrush.ColorProperty,
-                new M.Animation.ColorAnimation(hovered?M.Color.FromRgb(235,143,88):M.Color.FromRgb(70,83,106),
-                    TimeSpan.FromMilliseconds(210)){
+                new M.Animation.ColorAnimation{To=hovered?M.Color.FromRgb(235,143,88):M.Color.FromRgb(70,83,106),
+                    Duration=TimeSpan.FromMilliseconds(210),
                     EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut},
-                    FillBehavior=M.Animation.FillBehavior.Stop});
+                    FillBehavior=M.Animation.FillBehavior.HoldEnd});
         }
-        MouseEventHandler enter=(_,_)=>Move(true),leave=(_,_)=>Move(false);
+        System.Windows.Input.MouseEventHandler enter=(_,_)=>Move(true),leave=(_,_)=>Move(false);
         card.MouseEnter+=enter;card.MouseLeave+=leave;
         release.Add(()=>{card.MouseEnter-=enter;card.MouseLeave-=leave;
-            slide.BeginAnimation(M.TranslateTransform.YProperty,null);
+            entrance.BeginAnimation(M.TranslateTransform.YProperty,null);
+            hover.BeginAnimation(M.TranslateTransform.YProperty,null);
             edge.BeginAnimation(M.SolidColorBrush.ColorProperty,null);});
     }
-    void AnimateHeaderLogo(C.Image logo)
+    void AnimateHeaderLogo(W.FrameworkElement logo)
     {
         var sway=new M.SkewTransform();
         var rise=new M.ScaleTransform();
@@ -515,7 +529,7 @@ internal sealed class WpfHomePresentation : IDisposable
  <LinearGradientBrush x:Key="HomeGlass" StartPoint="0,0" EndPoint=".9,1"><GradientStop Color="#E0202B3C"/><GradientStop Offset="1" Color="#F016202E"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeAccent" StartPoint="0,0" EndPoint="1,.7"><GradientStop Color="#FFB15C"/><GradientStop Offset=".52" Color="#F47736"/><GradientStop Offset="1" Color="#D94B2B"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeButton" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#344258"/><GradientStop Offset="1" Color="#222D40"/></LinearGradientBrush>
- <LinearGradientBrush x:Key="HomeIcon" StartPoint="0,0" EndPoint=".7,1"><GradientStop Color="#E98445"/><GradientStop Offset="1" Color="#8E3F2B"/></LinearGradientBrush>
+ <LinearGradientBrush x:Key="HomeIcon" StartPoint="0,0" EndPoint=".85,1"><GradientStop Color="#9870E8"/><GradientStop Offset=".48" Color="#E87958"/><GradientStop Offset="1" Color="#FFB15C"/></LinearGradientBrush>
  <Style x:Key="HomeCard" TargetType="Border"><Setter Property="CornerRadius" Value="20"/><Setter Property="Padding" Value="24"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#46536A"/><Setter Property="Background" Value="{StaticResource HomeGlass}"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#030711" BlurRadius="30" ShadowDepth="9" Opacity=".42"/></Setter.Value></Setter></Style>
  <Style x:Key="IconBadge" TargetType="Border"><Setter Property="Width" Value="58"/><Setter Property="Height" Value="58"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="{StaticResource HomeIcon}"/><Setter Property="BorderBrush" Value="#FFB16B"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="14"/></Style>
 </ResourceDictionary>
@@ -524,7 +538,7 @@ internal sealed class WpfHomePresentation : IDisposable
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Name="HomeWorkspace" KeyboardNavigation.TabNavigation="Cycle">
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <Grid Grid.RowSpan="3" ClipToBounds="True" IsHitTestVisible="False">
-  <Ellipse Width="1100" Height="750" HorizontalAlignment="Center" VerticalAlignment="Center"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#35F47736"/><GradientStop Offset=".52" Color="#182D526E"/><GradientStop Offset="1" Color="#00101827"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+  <Ellipse Width="1100" Height="750" HorizontalAlignment="Center" VerticalAlignment="Center"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#329A70E8"/><GradientStop Offset=".28" Color="#28F47736"/><GradientStop Offset=".52" Color="#182D526E"/><GradientStop Offset="1" Color="#00101827"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
  </Grid>
  <Border Name="HomeHeaderFrame" BorderBrush="#38465A" BorderThickness="0,0,0,1" Background="#66121B29">
   <Grid Name="HomeHeader" Margin="28,10,12,10"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
