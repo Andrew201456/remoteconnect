@@ -69,7 +69,14 @@ internal sealed partial class RemoteForm
         long ms=echo?Interlocked.Read(ref slot.InputRttMs):host?.AckMs??-1;
         string time=ms<0?"—":ms+" ms";
         string grade=LinkGrade(ms,healthy);
-        SetSessionDot(grade switch{"Excellent"=>Color.FromArgb(198,178,255),"Moderate"=>Color.FromArgb(157,127,218),"Poor"=>Color.FromArgb(116,88,169),_=>Theme.Muted});
+        Color qualityDot=grade switch{
+            "Excellent"=>Color.FromArgb(73,211,143),
+            "Moderate"=>Color.FromArgb(255,174,66),
+            "Poor"=>Color.FromArgb(239,78,87),
+            _=>healthy?Color.FromArgb(73,211,143):Color.FromArgb(239,78,87)
+        };
+        peerLabel.DotColor=qualityDot;
+        peerLabel.Invalidate(new Rectangle(0,0,peerLabel.Padding.Left,peerLabel.Height));
         islandMetrics=$"{time}   ·   {fps:F0} FPS";
         string rate=host==null?"—":$"{host.ActualKbps/1000d:F2} Mbps";
         string dimensions=host==null?"—":$"{host.Width} × {host.Height}";
