@@ -1901,9 +1901,8 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         Check(new[]{fullscreenButton,settingsButton,systemButton,remoteUpdate}.All(b=>b.Size==fullscreenButton.Size)&&
             disconnectButton.Height==fullscreenButton.Height&&disconnectButton.Width>=fullscreenButton.Width,
             "session actions use consistent icons and a responsive disconnect action");
-        Check(controls.OfType<TableLayoutPanel>().Single(c=>c.Name=="SessionBrand").Visible==
-            (sessionToolbar.ClientSize.Width>=sessionToolbar.LogicalToDeviceUnits(540)),
-            "brand appears on wide bars and yields space on compact bars");
+        Check(!controls.OfType<TableLayoutPanel>().Any(c=>c.Name=="SessionBrand"),
+            "session toolbar has no left app mark");
         var toolTips=(ToolTip)typeof(RemoteForm).GetField("monitorTips",
             System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
         Check(remoteUpdate.Glyph==ButtonGlyph.Download&&remoteUpdate.Size==fullscreenButton.Size&&remoteUpdate.TabStop&&
