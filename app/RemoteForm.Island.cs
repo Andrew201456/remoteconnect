@@ -10,7 +10,7 @@ internal sealed class IslandFlame(bool tab) : Control
         if(tab){
             using var path=Theme.Round(new Rectangle(0,-12,Width-1,Height+11),LogicalToDeviceUnits(12));
             using var body=new SolidBrush(Theme.SessionRail);
-            using var rim=new Pen(Color.FromArgb(132,83,70));
+            using var rim=new Pen(Color.FromArgb(166,125,255));
             g.FillPath(body,path);g.DrawPath(rim,path);
         }
         double wave=tab||SystemInformation.HighContrast?0:Math.Sin(Environment.TickCount64/290d);
@@ -117,7 +117,7 @@ internal sealed partial class RemoteForm
         }
         SyncPin();
         islandPin.Click+=(_,_)=>{islandPinned=!islandPinned;SyncPin();SaveIsland();RestoreViewerFocus();};
-        foreach(Control grip in new Control[]{islandFlame,peerLabel,remoteStats,sessionBar}){
+        foreach(Control grip in new Control[]{peerLabel,remoteStats,sessionBar}){
             grip.Cursor=Cursors.SizeAll;
             grip.MouseDown+=(_,e)=>{if(e.Button==MouseButtons.Left){dragStart=Cursor.Position;dragLeft=sessionBar.Left;grip.Capture=true;}};
             grip.MouseMove+=(_,_)=>{
@@ -140,7 +140,7 @@ internal sealed partial class RemoteForm
             if(!islandTab.Visible||e.Button!=MouseButtons.None||e.Y+screen.Top>LogicalToDeviceUnits(36))return;
             if(IslandEdge(PointToClient(screen.PointToScreen(e.Location))))WakeIsland(800);
         };
-        monitorTips.SetToolTip(islandFlame,"Σύρε για μετακίνηση");
+        monitorTips.SetToolTip(peerLabel,"Σύρε για μετακίνηση");
         monitorTips.UseAnimation=true;monitorTips.UseFading=true;monitorTips.InitialDelay=330;
         monitorTips.OwnerDraw=!SystemInformation.HighContrast;
         monitorTips.Popup+=(_,e)=>{

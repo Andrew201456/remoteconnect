@@ -467,12 +467,8 @@ internal sealed partial class RemoteForm
             sessionBar.ColumnStyles.Add(new ColumnStyle(i==1?SizeType.Percent:SizeType.Absolute,i==1?100:0));
         sessionBar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         sessionBar.Font=new Font("Segoe UI",9);
-        var brand=new TableLayoutPanel{Name="SessionBrand",Dock=DockStyle.Fill,ColumnCount=1,RowCount=1,
-            Margin=Padding.Empty,BackColor=Color.Transparent};
-        brand.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        brand.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        brand.Controls.Add(islandFlame,0,0);
-        sessionBar.Controls.Add(brand,0,0);
+        // The session toolbar intentionally has no app mark at its left edge.
+        sessionBar.ColumnStyles[0].Width=0;
 
         var details=new TableLayoutPanel{
             Name="SessionDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(4,2,9,2),
@@ -515,9 +511,7 @@ internal sealed partial class RemoteForm
             try{
                 sessionBar.Padding=new Padding(D(10),D(5),D(10),D(5));
                 wideSessionToolbar=width>=D(710);
-                bool showBrand=width>=D(540);
-                brand.Visible=showBrand;
-                sessionBar.ColumnStyles[0].Width=showBrand?D(43):0;
+                sessionBar.ColumnStyles[0].Width=0;
                 int slots=width>=D(820)?4:width>=D(710)?3:2;
                 toolbarMonitors.SetSlots(slots);
                 int shown=Math.Min(slots,remoteMonitors.Length);
