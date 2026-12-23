@@ -1,6 +1,6 @@
 internal sealed partial class RemoteForm
 {
-    readonly System.Windows.Forms.Timer releaseTimer=new(){Interval=30*60*1000};
+    readonly System.Windows.Forms.Timer releaseTimer=new(){Interval=30*1000};
     CancellationTokenSource? releaseCheck;
     Updater.Release? pendingRelease;
     bool updateQueued;
@@ -34,5 +34,7 @@ internal sealed partial class RemoteForm
         monitorTips.SetToolTip(update,release==null?"Έλεγχος νέων εκδόσεων":"FlameDesk v"+release.Version.ToString(3));
         wpfHome?.ShowRelease(release?.Version,false);
         if(accepted){updates.Visible=release!=null;update.Enabled=release!=null&&!busy&&!updateQueued;}
+        // Keep the in-session toolbar in sync with the same silent release check.
+        RefreshRemoteUpdateButton();
     }
 }
