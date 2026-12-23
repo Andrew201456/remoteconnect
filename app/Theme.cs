@@ -45,8 +45,91 @@ internal static class Theme
     internal static void StyleMenu(ToolStripDropDown menu,bool graphite=false)
     {
         if(SystemInformation.HighContrast)return;
-        menu.ForeColor=graphite?GraphiteText:Text;
-        menu.Renderer=new ToolStripProfessionalRenderer(new MenuPalette(graphite));
+        Color foreground=graphite?GraphiteText:Text;
+        menu.ForeColor=foreground;
+        menu.BackColor=graphite?GraphitePanel:Card;
+        menu.Font=MenuFont;
+        menu.Padding=new Padding(6,7,6,7);
+        menu.ShowImageMargin=false;
+        menu.ShowCheckMargin=false;
+        menu.DropShadowEnabled=true;
+        menu.Renderer=new PremiumMenuRenderer(graphite);
+        void Round(){RoundMenu(menu);}
+        menu.SizeChanged+=(_,_)=>Round();
+        menu.Opened+=(_,_)=>Round();
+        void StyleItem(object? sender,ToolStripItemEventArgs e){
+            e.Item.ForeColor=foreground;
+            if(e.Item is ToolStripMenuItem action){
+                action.Padding=new Padding(13,9,18,9);
+                action.Margin=new Padding(3,2,3,2);
+                action.AutoSize=true;
+            }else if(e.Item is ToolStripSeparator separator){
+                separator.Margin=new Padding(10,5,10,5);
+                separator.Padding=Padding.Empty;
+            }
+        }
+        menu.ItemAdded+=StyleItem;
+        foreach(ToolStripItem item in menu.Items)StyleItem(menu,new ToolStripItemEventArgs(item));
+        menu.Disposed+=(_,_)=>{menu.Region?.Dispose();};
+    }
+
+    static readonly Font MenuFont=new("Segoe UI",10f,FontStyle.Regular,GraphicsUnit.Point);
+    static void RoundMenu(ToolStripDropDown menu)
+    {
+        if(menu.Width<12||menu.Height<12)return;
+        using var shape=Round(new Rectangle(0,0,menu.Width,menu.Height),13);
+        var previous=menu.Region;
+        menu.Region=new Region(shape);
+        previous?.Dispose();
+    }
+
+    sealed class PremiumMenuRenderer : ToolStripProfessionalRenderer
+    {
+        readonly Color background,edge;
+        internal PremiumMenuRenderer(bool graphite):base(new MenuPalette(graphite))
+        {
+            RoundedEdges=false;
+            background=graphite?GraphitePanel:Card;
+            edge=graphite?GraphiteLine:Line;
+        }
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            var r=e.ToolStrip.ClientRectangle;
+            if(r.Width<2||r.Height<2)return;
+            using var brush=new LinearGradientBrush(r,ControlPaint.Light(background,.045f),background,70f);
+            e.Graphics.FillRectangle(brush,r);
+        }
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            var r=e.ToolStrip.ClientRectangle;
+            if(r.Width<4||r.Height<4)return;
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using var shape=Round(new Rectangle(1,1,r.Width-3,r.Height-3),13);
+            using var pen=new Pen(edge);
+            e.Graphics.DrawPath(pen,shape);
+        }
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if(!e.Item.Enabled||!e.Item.Selected)return;
+            var r=new Rectangle(5,2,e.Item.Width-10,e.Item.Height-4);
+            if(r.Width<4||r.Height<4)return;
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using var shape=Round(r,8);
+            using var brush=new LinearGradientBrush(r,Color.FromArgb(105,83,166),Color.FromArgb(75,53,132),35f);
+            e.Graphics.FillPath(brush,shape);
+        }
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int y=e.Item.ContentRectangle.Top+e.Item.ContentRectangle.Height/2;
+            using var pen=new Pen(Color.FromArgb(75,65,105));
+            e.Graphics.DrawLine(pen,12,y,Math.Max(12,e.Item.Width-12),y);
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor=e.Item.Enabled?Text:Color.FromArgb(145,137,166);
+            base.OnRenderItemText(e);
+        }
     }
 
     // Keep the native ToolStrip interaction model (keyboard, checked state and dismissal).
@@ -629,7 +712,7 @@ internal sealed class ActionButton : Button
             var saved=g.Save();
             float scale=DeviceDpi/96f*(1+.075f*hover-.10f*pressAmount);
             g.TranslateTransform(Width/2f,Height/2f);g.ScaleTransform(scale,scale);g.TranslateTransform(-Width/2f,-Height/2f);
-            DrawGlyph(g,selected?Color.FromArgb(255,166,99):ink);g.Restore(saved);
+            DrawGlyph(g,selected?Color.FromArgb(190,158,255):ink);g.Restore(saved);
         }else DrawGlyph(g,ink);
     }
 
