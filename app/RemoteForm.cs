@@ -99,7 +99,7 @@ internal sealed partial class RemoteForm : Form
         Glyph=ButtonGlyph.Fullscreen
     };
     readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις",AccessibleName="Ρυθμίσεις συνεδρίας",AutoSize=false,Glyph=ButtonGlyph.Sliders};
-    readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AccessibleName="Αποσύνδεση",AutoSize=false,Glyph=ButtonGlyph.Disconnect,BackColor=Color.FromArgb(61,30,40),ForeColor=Theme.Error};
+    readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AccessibleName="Αποσύνδεση",AutoSize=false,Glyph=ButtonGlyph.Disconnect,BackColor=Color.FromArgb(48,34,72),ForeColor=Theme.Error};
 
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];
