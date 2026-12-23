@@ -18,8 +18,8 @@ internal static class AppBrand
     {
         var gradient=new M.LinearGradientBrush();
         gradient.StartPoint=new W.Point(0,0.15);gradient.EndPoint=new W.Point(1,0.85);
-        gradient.GradientStops.Add(new M.GradientStop(M.Color.FromRgb(164,112,245),0));
-        gradient.GradientStops.Add(new M.GradientStop(M.Color.FromRgb(255,157,83),1));
+        gradient.GradientStops.Add(new M.GradientStop(M.Color.FromRgb(190,158,255),0));
+        gradient.GradientStops.Add(new M.GradientStop(M.Color.FromRgb(112,72,205),1));
         return new C.Border{Width=size,Height=size,Background=gradient,
             OpacityMask=new M.ImageBrush(Logo){Stretch=M.Stretch.Uniform},
             SnapsToDevicePixels=true,IsHitTestVisible=false};
