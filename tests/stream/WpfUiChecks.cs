@@ -196,7 +196,7 @@ internal static class WpfUiChecks
         var files=new F.ToolStripMenuItem("Μεταφορά αρχείων"){Checked=true};source.Items.Add(files);
         using var tray=new WpfTrayPresentation(owner,source,()=>{});tray.Show();F.Application.DoEvents();
         var menu=tray.View!;Check(menu.Items.Count==4,"tray retains separators and omits unavailable actions");
-        Check(((C.MenuItem)menu.Items[0]).Icon is C.Border logo&&logo.OpacityMask is M.ImageBrush mask&&ReferenceEquals(mask.ImageSource,AppBrand.Logo),"tray popup shares the purple executable mark");
+        Check(((C.MenuItem)menu.Items[0]).Icon is C.Border logo&&logo.Child is System.Windows.Shapes.Path flame&&flame.Data!=null&&flame.Fill is M.LinearGradientBrush,"tray popup shares the transparent vector flame mark");
         Check(!((C.MenuItem)menu.Items[0]).IsEnabled&&((C.MenuItem)menu.Items[3]).IsChecked,"tray preserves disabled and checked state");
         ((C.MenuItem)menu.Items[1]).RaiseEvent(new W.RoutedEventArgs(C.MenuItem.ClickEvent));
         Check(clicks==1&&!menu.IsOpen,"tray command executes once and dismisses popup");
