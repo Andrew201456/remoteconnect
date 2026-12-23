@@ -50,8 +50,10 @@ internal static class Theme
         menu.BackColor=graphite?GraphitePanel:Card;
         menu.Font=MenuFont;
         menu.Padding=new Padding(6,7,6,7);
-        menu.ShowImageMargin=false;
-        menu.ShowCheckMargin=false;
+        if(menu is ToolStripDropDownMenu dropDownMenu){
+            dropDownMenu.ShowImageMargin=false;
+            dropDownMenu.ShowCheckMargin=false;
+        }
         menu.DropShadowEnabled=true;
         menu.Renderer=new PremiumMenuRenderer(graphite);
         void Round(){RoundMenu(menu);}
