@@ -16,8 +16,8 @@ internal static class Theme
     internal static readonly Color SessionRail=Color.FromArgb(24,22,33),
         SessionLine=Color.FromArgb(83,75,99),SessionButtonTop=Color.FromArgb(51,48,61),
         SessionButtonBottom=Color.FromArgb(39,36,49),SessionButtonEdge=Color.FromArgb(75,69,87),
-        SessionSelectedTop=Color.FromArgb(113,57,42),SessionSelectedBottom=Color.FromArgb(66,36,36),
-        SessionSelectedEdge=Color.FromArgb(242,129,76);
+        SessionSelectedTop=Color.FromArgb(76,53,125),SessionSelectedBottom=Color.FromArgb(43,34,76),
+        SessionSelectedEdge=Color.FromArgb(166,125,255);
 
     // Session settings reuse the FlameDesk violet theme instead of a separate gray palette.
     internal static readonly Color GraphitePanel=Color.FromArgb(23,21,44),
@@ -588,13 +588,14 @@ internal sealed class ActionButton : Button
         Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):StatusPill?ForeColor:muted;
         if(glow){
             double pulse=SystemInformation.IsMenuAnimationEnabled ? .5-.5*Math.Cos(Environment.TickCount64*Math.PI/950):.65;
-            using var wash=new SolidBrush(Color.FromArgb(25+(int)(29*pulse),255,120,48));
-            using var halo=new Pen(Color.FromArgb(22+(int)(38*pulse),255,109,45),LogicalToDeviceUnits(3));
-            using var rim=new Pen(Color.FromArgb(104+(int)(112*pulse),255,157,83));
+            using var wash=new SolidBrush(Color.FromArgb(25+(int)(29*pulse),145,92,235));
+            using var halo=new Pen(Color.FromArgb(22+(int)(38*pulse),151,101,255),LogicalToDeviceUnits(3));
+            using var rim=new Pen(Color.FromArgb(104+(int)(112*pulse),190,157,255));
             g.FillPath(wash,shape);g.DrawPath(halo,shape);g.DrawPath(rim,shape);
-            ink=Color.FromArgb(255,195,126);
+            ink=Color.FromArgb(220,204,255);
             int dot=LogicalToDeviceUnits(5),offset=LogicalToDeviceUnits(5);
-            g.FillEllipse(Brushes.Orange,Width-offset-dot,offset,dot,dot);
+            using var dotBrush=new SolidBrush(Color.FromArgb(190,157,255));
+            g.FillEllipse(dotBrush,Width-offset-dot,offset,dot,dot);
         }
         if(ShowsUpdateProgress){
             int pad=LogicalToDeviceUnits(5),height=LogicalToDeviceUnits(5);

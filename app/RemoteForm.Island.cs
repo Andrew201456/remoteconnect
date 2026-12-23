@@ -118,7 +118,7 @@ internal sealed partial class RemoteForm
         SyncPin();
         islandPin.Click+=(_,_)=>{islandPinned=!islandPinned;SyncPin();SaveIsland();RestoreViewerFocus();};
         foreach(Control grip in new Control[]{islandFlame,peerLabel,remoteStats,sessionBar}){
-            grip.Cursor=Cursors.SizeWE;
+            grip.Cursor=Cursors.SizeAll;
             grip.MouseDown+=(_,e)=>{if(e.Button==MouseButtons.Left){dragStart=Cursor.Position;dragLeft=sessionBar.Left;grip.Capture=true;}};
             grip.MouseMove+=(_,_)=>{
                 int room=ClientSize.Width-sessionBar.Width;
@@ -131,7 +131,7 @@ internal sealed partial class RemoteForm
                 dragStart=null;sessionBar.ClearGlass();SaveIsland();RestoreViewerFocus();
             };
         }
-        islandTab.Cursor=Cursors.Hand;
+        islandTab.Cursor=Cursors.SizeAll;
         islandTab.MouseEnter+=(_,_)=>{if(MouseButtons==MouseButtons.None)WakeIsland(800);};
         islandTab.Click+=(_,_)=>WakeIsland(1200);
         // No cursor polling while collapsed. Ignore drags and keep the far
