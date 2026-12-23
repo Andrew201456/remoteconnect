@@ -12,7 +12,7 @@ internal sealed class WpfHomePresentation : IDisposable
     readonly ElementHost host;
     readonly C.Grid root;
     readonly C.Grid cards;
-    readonly C.Border local,remote;
+    readonly C.Border local,remote,peerPresenceBadge;
     bool disposed,pulseActive,updateSession,updateResult;
     int overlayRevision,lastOverlayStage=-1;
     static bool MotionAllowed=>W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast;
@@ -40,6 +40,15 @@ internal sealed class WpfHomePresentation : IDisposable
     Action? updateState,copyState,maskPassword;
     internal void RefreshUpdateIndicator()=>updateState?.Invoke();
     internal void RefreshCopyIndicator()=>copyState?.Invoke();
+    internal void SetPeerPresence(bool? online){
+        if(disposed)return;
+        peerPresenceBadge.Visibility=online.HasValue?W.Visibility.Visible:W.Visibility.Collapsed;
+        var text=Find<C.TextBlock>("PeerPresence");
+        text.Text=online==true?"●  Online":online==false?"●  Offline":"";
+        text.Foreground=WpfDesign.Brush(online==true?"#63DAB7":"#E3A0A9");
+        peerPresenceBadge.Background=WpfDesign.Brush(online==true?"#263D3A":"#432A35");
+        peerPresenceBadge.BorderBrush=WpfDesign.Brush(online==true?"#4E8D79":"#80505E");
+    }
     internal W.FrameworkElement View=>root;
     internal WpfHomePresentation(F.Control container,F.Control native,F.TextBox own,F.TextBox peer,F.TextBox secret,
         F.Button copy,F.Button connect,F.Button settings,F.Button history,F.Button update,F.Button exit,
@@ -49,6 +58,7 @@ internal sealed class WpfHomePresentation : IDisposable
         InstallHomeResources();
         root.Background=(M.Brush)root.FindResource("HomeBackdrop");
         cards=Find<C.Grid>("Cards");local=Find<C.Border>("LocalCard");remote=Find<C.Border>("RemoteCard");
+        peerPresenceBadge=Find<C.Border>("PeerPresenceBadge");
         foreach(var card in new[]{local,remote})card.SetResourceReference(W.FrameworkElement.StyleProperty,"HomeCard");
         var logo=AppBrand.CreateLogo(40);
         Find<C.ContentControl>("BrandIcon").Content=logo;
@@ -59,6 +69,7 @@ internal sealed class WpfHomePresentation : IDisposable
         Find<C.ContentControl>("RemoteIcon").Content=WpfDesign.Icon("connect",28);
         foreach(var name in new[]{"LocalIcon","RemoteIcon"})((W.FrameworkElement)Find<C.ContentControl>(name).Content).Margin=new W.Thickness(0);
         BindText(own,Find<C.TextBox>("DeviceId"));BindText(peer,Find<C.TextBox>("PeerId"));
+        SetPeerPresence(null);
         var password=Find<C.PasswordBox>("PeerPassword");bool changing=false;
         var plain=Find<C.TextBox>("PeerPasswordVisible");
         var eye=Find<C.Button>("PasswordEye");
@@ -491,7 +502,7 @@ internal sealed class WpfHomePresentation : IDisposable
     </Grid></Border>
     <Border Name="RemoteCard" Grid.Column="1"><StackPanel>
      <Grid Name="RemoteHeading" Margin="0,0,0,20"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="RemoteIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Name="RemoteTitle" Text="Σύνδεση σε άλλο PC" FontSize="23" FontWeight="SemiBold"/><TextBlock Text="Συμπλήρωσε τα στοιχεία του άλλου υπολογιστή." FontSize="11" Foreground="#AB9BBE" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Grid>
-     <Label Target="{Binding ElementName=PeerId}" Content="ID υπολογιστή" Foreground="#C7BAD7" FontSize="12" Padding="0,0,0,7"/>
+     <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Label Target="{Binding ElementName=PeerId}" Content="ID υπολογιστή" Foreground="#C7BAD7" FontSize="12" Padding="0" VerticalAlignment="Center"/><Border Name="PeerPresenceBadge" Grid.Column="1" CornerRadius="9" Padding="8,3" BorderThickness="1" Visibility="Collapsed" Background="#263D3A" BorderBrush="#4E8D79"><TextBlock Name="PeerPresence" FontSize="10" FontWeight="SemiBold" Foreground="#63DAB7"/></Border></Grid>
      <TextBox Name="PeerId" AutomationProperties.Name="ID υπολογιστή"/>
      <Label Target="{Binding ElementName=PeerPassword}" Content="Κωδικός πρόσβασης" Foreground="#C7BAD7" FontSize="12" Padding="0,15,0,7"/>
      <Grid>

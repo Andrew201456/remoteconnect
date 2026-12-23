@@ -71,6 +71,11 @@ export class Directory extends DurableObject {
       const pub=await store.get("device:"+lookup[1]);
       return pub?Response.json({id:lookup[1],publicKey:pub}):fail(404);
     }
+    const presence=/^\/v2\/presence\/([1-9]\d{8})$/.exec(path);
+    if(presence&&req.method==="GET"){
+      if(!await store.get("device:"+presence[1]))return fail(404);
+      return this.env.ROOMS.get(this.env.ROOMS.idFromName("direct:"+presence[1])).fetch("https://room/status");
+    }
     // Only the registered host may credit an authenticated connection, bound to its exact listener nonce.
     const authenticated=/^\/v2\/direct\/([1-9]\d{8})\/authenticated\/([a-f0-9]{32})$/.exec(path);
     if(authenticated){
@@ -96,6 +101,8 @@ export class Directory extends DurableObject {
 export class Room extends DurableObject {
   async fetch(req) {
     const path=new URL(req.url).pathname;
+    if(req.method==="GET"&&path==="/status")
+      return Response.json({online:!!this.live("host")[0]});
     if(req.method==="POST"&&path.includes("/authenticated/"))return this.creditAuthenticated(req,path.split("/").pop());
     const role=path.split("/").pop();
     let host=this.live("host")[0], viewer=this.live("viewer")[0];

@@ -43,6 +43,8 @@ internal sealed partial class RemoteForm : Form
     readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
     readonly System.Windows.Forms.Timer listenerRetry = new() { Interval = 250 };
     readonly System.Windows.Forms.Timer listener = new() { Interval = 1600 };
+    readonly System.Windows.Forms.Timer peerPresenceTimer = new() { Interval = 500 };
+    bool peerPresenceBusy;
     readonly System.Windows.Forms.Timer clipboardTimer = new() { Interval = 80 };
     ClipboardBridge? clipboardBridge;
     readonly HashSet<int> heldKeys = new(), heldButtons = new();
@@ -185,8 +187,36 @@ internal sealed partial class RemoteForm : Form
         };
         LoadSettings();
         LoadPeerHistory();
-        targetId.TextChanged+=(_,_)=>RememberTarget();
-        Disposed+=(_,_)=>historyMenu.Dispose();
+        targetId.TextChanged+=(_,_)=>{
+            RememberTarget();
+            peerPresenceTimer.Stop();
+            peerPresenceTimer.Interval=500;
+            peerPresenceTimer.Start();
+        };
+        peerPresenceTimer.Tick+=async (_,_)=>{
+            peerPresenceTimer.Stop();
+            string id=Normalize(targetId.Text);
+            if(!DeviceDirectory.ValidId(id)||id==directory.Id){
+                wpfHome?.SetPeerPresence(null);
+                return;
+            }
+            if(peerPresenceBusy)return;
+            peerPresenceBusy=true;
+            try{
+                bool online=await directory.IsOnlineAsync(id);
+                if(id==Normalize(targetId.Text))wpfHome?.SetPeerPresence(online);
+            }catch{
+                if(id==Normalize(targetId.Text))wpfHome?.SetPeerPresence(null);
+            }finally{
+                peerPresenceBusy=false;
+                if(!closing&&!IsDisposed&&DeviceDirectory.ValidId(Normalize(targetId.Text))&&Normalize(targetId.Text)!=directory.Id){
+                    peerPresenceTimer.Interval=12000;
+                    peerPresenceTimer.Start();
+                }
+            }
+        };
+        Disposed+=(_,_)=>{historyMenu.Dispose();peerPresenceTimer.Dispose();};
+        peerPresenceTimer.Start();
         UpdateButtons();
         if(startServices)Shown+=async (_,_)=>await StartServicesAsync(updated.HasValue);
         retry.Click += async (_,_) => await RegisterAsync();

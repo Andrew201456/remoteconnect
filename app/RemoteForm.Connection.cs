@@ -27,7 +27,7 @@ internal sealed partial class RemoteForm
             await StartAsync(false,pass,id,relay);
             while(ReferenceEquals(viewerJoin,joinRun)&&updateReconnect is {Deadline:>0} reconnect){
                 long remaining=reconnect.Deadline-Environment.TickCount64;
-                if(remaining<=0){End("Το άλλο PC δεν επανήλθε εγκαίρως μετά την ενημέρωση.");break;}
+                if(remaining<=0){updateReconnect=null;End("Το άλλο PC δεν επανήλθε εγκαίρως. Η αυτόματη επανασύνδεση σταμάτησε.");break;}
                 await Task.Delay((int)Math.Min(1000,remaining));
                 if(closing||!ReferenceEquals(updateReconnect,reconnect))break;
                 if(Environment.TickCount64<reconnect.Deadline)await StartAsync(false,pass,id,relay,reconnect);
@@ -357,7 +357,13 @@ internal sealed partial class RemoteForm
             monitorTips.SetToolTip(peerLabel,"Κρυπτογραφημένη σύνδεση · "+s.TransportLabel+"\r\n"+s.HostDescription);
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
             if(reconnect!=null){
-                if(installed!=null&&installed>=reconnect.Version)
+                if(reconnect.SystemRestart){
+                    updateReconnect=null;
+                    updatePanel.Clear();
+                    desktopPaused.Hide();
+                    status.Text="Η σύνδεση επανήλθε.";
+                    StreamTrace.Write("viewer reconnected after remote PC restart");
+                }else if(installed!=null&&installed>=reconnect.Version)
                     FinishRemoteUpdate($"Εγκατάσταση 100% · v{installed} · Η σύνδεση επανήλθε.",UpdatePanelStage.Installed,installed);
                 else FinishRemoteUpdate("Η σύνδεση επανήλθε. Η εγκατάσταση της νέας έκδοσης δεν επιβεβαιώθηκε.",UpdatePanelStage.Unconfirmed);
             }
@@ -523,6 +529,12 @@ internal sealed partial class RemoteForm
 
     void End(string message,bool connectionLost=false)
     {
+        if(connectionLost&&accepted&&session is {Host:false,Authenticated:true,PeerKey:{Length:>0} key} active&&
+            viewerJoin!=null&&updateReconnect==null&&!closing){
+            updateReconnect=new ViewerUpdateReconnect(active,key,ViewerVersion,requestedMonitor,systemRestart:true);
+            updateReconnect.Begin(300);
+            StreamTrace.Write("viewer reconnect armed after remote connection loss");
+        }
         bool hadViewer=session is {Host:false}||IsReconnectingAfterUpdate;
         bool keepViewer=connectionLost&&hadViewer&&!closing&&updateReconnect!=null&&
             (IsReconnectingAfterUpdate||updateReconnect.Source==session);
@@ -568,10 +580,13 @@ internal sealed partial class RemoteForm
         HideAccessNotice();
         desktopPaused.UpdateBackdrop=keepViewer;
         if(keepViewer){
-            updatePanel.Present(UpdatePanelStage.Reconnecting,peerLabel.Text,updateReconnect!.Version);
+            updatePanel.Present(UpdatePanelStage.Reconnecting,peerLabel.Text,
+                updateReconnect!.SystemRestart?null:updateReconnect.Version);
             desktopPaused.SetState(DesktopWaitState.Reconnecting,
                 (updateReconnect?.InstallPercent is int installPercent?$"Εγκατάσταση · {installPercent}%\r\n":"")+
-                UpdateReconnectMessage+"\r\nEsc για ακύρωση");desktopPaused.Show();
+                (updateReconnect!.SystemRestart
+                    ?"Ο υπολογιστής επανεκκινείται. Περιμένουμε να επανέλθει η σύνδεση…"
+                    :UpdateReconnectMessage)+"\r\nEsc για ακύρωση");desktopPaused.Show();
         }else{
             updatePanel.Clear();
             if(fullscreen)ToggleFullscreen();

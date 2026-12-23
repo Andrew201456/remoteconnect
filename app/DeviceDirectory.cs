@@ -57,6 +57,20 @@ internal sealed class DeviceDirectory
         if (used != bytes.Length || key.KeySize != 256) throw new CryptographicException("Invalid directory key.");
         return device.PublicKey;
     }
+    public async Task<bool> IsOnlineAsync(string id)
+    {
+        if (!ValidId(id)) return false;
+        string path = "/v2/presence/" + id;
+        using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + path);
+        foreach (var h in Headers("GET", path)) request.Headers.Add(h.Key, h.Value);
+        using var response = await http.SendAsync(request);
+        if (response.StatusCode == HttpStatusCode.NotFound) return false;
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException("Presence check failed: " + (int)response.StatusCode, null, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.TryGetProperty("online", out var online) &&
+            online.ValueKind == JsonValueKind.True;
+    }
     public async Task ConnectAsync(Session s, string host, CancellationToken token)
     {
         var path = "/v2/direct/" + host + "/" + (s.Host ? "host" : "viewer");

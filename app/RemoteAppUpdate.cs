@@ -25,17 +25,18 @@ internal sealed partial class RemoteForm
         internal TaskCompletionSource Receipt {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    sealed class ViewerUpdateReconnect(Session source,string peerKey,Version version,int monitor)
+    sealed class ViewerUpdateReconnect(Session source,string peerKey,Version version,int monitor,bool systemRestart=false)
     {
         internal Session? Source {get;private set;}=source;
         internal string PeerKey {get;}=peerKey;
         internal Version Version {get;}=version;
         internal int Monitor {get;}=monitor;
+        internal bool SystemRestart {get;}=systemRestart;
         internal int? InstallPercent {get;init;}
         internal long Deadline {get;private set;}
-        internal void Begin()
+        internal void Begin(int seconds=75)
         {
-            Deadline=Environment.TickCount64+75000;
+            Deadline=Environment.TickCount64+Math.Clamp(seconds,10,600)*1000L;
             Source=null;
         }
     }
