@@ -4,6 +4,7 @@ using M=System.Windows.Media;
 
 // The executable, installer and native chrome already share this embedded ICO.
 // WPF consumes that exact mark too, instead of maintaining another flame path.
+// [release-v1.1.4] [supersede-build] Keep the release build marker on the final UI commit.
 internal static class AppBrand
 {
     internal const string IconResource="FlameSupport.Icon";
