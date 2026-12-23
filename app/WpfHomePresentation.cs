@@ -158,8 +158,62 @@ internal sealed class WpfHomePresentation : IDisposable
         // belongs exclusively to WPF while that presentation is active.
         void DisableTabs(F.Control control){control.TabStop=false;foreach(F.Control child in control.Controls)DisableTabs(child);}
         DisableTabs(native);container.Controls.Add(host);host.BringToFront();
+        foreach(var card in new[]{local,remote})AttachCardHover(card);
+        root.Loaded+=AnimateHomeEntrance;
+        release.Add(()=>root.Loaded-=AnimateHomeEntrance);
         root.SizeChanged+=(_,_)=>ArrangeCards();ArrangeCards();
 
+    }
+    void AnimateHomeEntrance(object? sender,W.RoutedEventArgs e)
+    {
+        if(disposed||!MotionAllowed)return;
+        // A short staggered reveal makes the home screen feel intentional without
+        // running a permanent animation loop or touching the remote video pipeline.
+        var sequence=new (string Name,int Delay,int Distance)[]{
+            ("HomeHeaderFrame",0,8),("Introduction",65,12),
+            ("LocalCard",130,16),("RemoteCard",205,16),("HomeFooter",275,7)};
+        foreach(var item in sequence){
+            var element=Find<W.FrameworkElement>(item.Name);
+            if(element.Visibility!=W.Visibility.Visible)continue;
+            if(element.RenderTransform is not M.TranslateTransform)
+                element.RenderTransform=new M.TranslateTransform();
+            var slide=(M.TranslateTransform)element.RenderTransform;
+            var fade=new M.Animation.DoubleAnimation(0,1,TimeSpan.FromMilliseconds(390)){
+                BeginTime=TimeSpan.FromMilliseconds(item.Delay),
+                EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut},
+                FillBehavior=M.Animation.FillBehavior.Stop};
+            var rise=new M.Animation.DoubleAnimation(item.Distance,0,TimeSpan.FromMilliseconds(430)){
+                BeginTime=TimeSpan.FromMilliseconds(item.Delay),
+                EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut},
+                FillBehavior=M.Animation.FillBehavior.Stop};
+            element.BeginAnimation(W.UIElement.OpacityProperty,fade);
+            slide.BeginAnimation(M.TranslateTransform.YProperty,rise);
+        }
+    }
+    void AttachCardHover(C.Border card)
+    {
+        var slide=new M.TranslateTransform();
+        card.RenderTransform=slide;
+        card.RenderTransformOrigin=new W.Point(.5,.5);
+        var edge=new M.SolidColorBrush(M.Color.FromRgb(70,83,106));
+        card.BorderBrush=edge;
+        void Move(bool hovered){
+            if(!MotionAllowed||disposed)return;
+            slide.BeginAnimation(M.TranslateTransform.YProperty,
+                new M.Animation.DoubleAnimation(hovered?-3:0,TimeSpan.FromMilliseconds(190)){
+                    EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut},
+                    FillBehavior=M.Animation.FillBehavior.Stop});
+            edge.BeginAnimation(M.SolidColorBrush.ColorProperty,
+                new M.Animation.ColorAnimation(hovered?M.Color.FromRgb(235,143,88):M.Color.FromRgb(70,83,106),
+                    TimeSpan.FromMilliseconds(210)){
+                    EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut},
+                    FillBehavior=M.Animation.FillBehavior.Stop});
+        }
+        MouseEventHandler enter=(_,_)=>Move(true),leave=(_,_)=>Move(false);
+        card.MouseEnter+=enter;card.MouseLeave+=leave;
+        release.Add(()=>{card.MouseEnter-=enter;card.MouseLeave-=leave;
+            slide.BeginAnimation(M.TranslateTransform.YProperty,null);
+            edge.BeginAnimation(M.SolidColorBrush.ColorProperty,null);});
     }
     void AnimateHeaderLogo(C.Image logo)
     {
