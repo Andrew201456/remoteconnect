@@ -26,12 +26,13 @@ internal sealed class IslandFlame(bool tab) : Control
         flame.AddBezier(19,19,23,14,18,8,17,7);
         flame.AddLine(17,7,16,12);
         flame.AddBezier(16,12,16,6,13,3,10,tip);
-        using var fire=new LinearGradientBrush(new Point(7,3),new Point(14,22),Color.FromArgb(255,176,69),Color.FromArgb(248,49,59));
+        using var fire=new LinearGradientBrush(new Point(7,3),new Point(14,22),Color.FromArgb(190,158,255),Color.FromArgb(108,72,205));
         g.FillPath(fire,flame);
         using var core=new GraphicsPath();
         core.AddBezier(12,13,12,16,7,19,12,22);
         core.AddBezier(12,22,17,20,15,16,12,13);
-        g.FillPath(Brushes.PapayaWhip,core);
+        using var coreBrush=new SolidBrush(Color.FromArgb(226,211,255));
+        g.FillPath(coreBrush,core);
     }
     internal void Prepare(){
         SetStyle(ControlStyles.SupportsTransparentBackColor|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
@@ -68,7 +69,7 @@ internal sealed partial class RemoteForm
         long ms=echo?Interlocked.Read(ref slot.InputRttMs):host?.AckMs??-1;
         string time=ms<0?"—":ms+" ms";
         string grade=LinkGrade(ms,healthy);
-        SetSessionDot(grade switch{"Excellent"=>Color.FromArgb(72,229,169),"Moderate"=>Color.FromArgb(255,188,77),"Poor"=>Color.FromArgb(255,83,92),_=>Theme.Muted});
+        SetSessionDot(grade switch{"Excellent"=>Color.FromArgb(198,178,255),"Moderate"=>Color.FromArgb(157,127,218),"Poor"=>Color.FromArgb(116,88,169),_=>Theme.Muted});
         islandMetrics=$"{time}   ·   {fps:F0} FPS";
         string rate=host==null?"—":$"{host.ActualKbps/1000d:F2} Mbps";
         string dimensions=host==null?"—":$"{host.Width} × {host.Height}";
