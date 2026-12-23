@@ -12,8 +12,7 @@ internal static class AppBrand
         image.Freeze();return image;
     });
     internal static M.Imaging.BitmapSource Logo=>logo.Value;
-    internal static C.Image CreateLogo(double size)=>new(){Source=Logo,Width=size,Height=size,
-        Stretch=M.Stretch.Uniform,SnapsToDevicePixels=true,IsHitTestVisible=false};
+    internal static C.Border CreateLogo(double size)=>CreateGradientLogo(size);
     internal static C.Border CreateGradientLogo(double size)
     {
         var gradient=new M.LinearGradientBrush();
