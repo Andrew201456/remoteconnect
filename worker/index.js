@@ -132,6 +132,7 @@ export class Room extends DurableObject {
         const key="unverified:v6:"+req.headers.get("X-Device");
         const attempts=((await tx.get(key))||[]).filter(a=>a.at>now-300000);
         const all=((await tx.get("unverified:v6:all"))||[]).filter(a=>a.at>now-300000);
+        // Slow restarts may need repeated handshakes; preserve a high ceiling for sustained abuse.
         if(attempts.length>=60||all.length>=180)return false;
         const entry={id:attemptId,at:now};
         attempts.push(entry);all.push(entry);
