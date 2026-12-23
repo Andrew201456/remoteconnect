@@ -144,6 +144,7 @@ internal sealed partial class RemoteForm : Form
         wpfHome?.InstallWindowActions(this);
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume){AudioHelp=ToggleSessionAudio};
         Theme.StyleMenu(historyMenu);
+        IslandMotion.Attach(historyMenu);
         sessionRoot=BuildSessionView();
         streamMenu.Closed+=(_,_)=>RestoreViewerFocus();
         streamOptionsButton.ContextMenuStrip=streamMenu;
