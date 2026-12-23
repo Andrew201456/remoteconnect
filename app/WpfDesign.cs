@@ -15,6 +15,7 @@ internal static class WpfDesign
         root.SetValue(C.TextBlock.FontFamilyProperty,new M.FontFamily("Segoe UI"));
         root.SetValue(C.TextBlock.ForegroundProperty,Brush("#F4EEFF"));
         root.SetValue(C.TextBlock.FontSizeProperty,14d);
+        if(root is C.ContextMenu popup)popup.Opened+=(_,_)=>Reveal(popup);
     }
     internal static C.TextBlock Text(string text,double size=14,bool strong=false)=>new(){Text=text,FontSize=size,
         FontWeight=strong?W.FontWeights.SemiBold:W.FontWeights.Normal,TextWrapping=W.TextWrapping.Wrap,Foreground=Brush(strong?"#FAF7FF":"#C0B6D3")};
