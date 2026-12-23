@@ -159,7 +159,7 @@ internal static class WpfUiChecks
         using var presentation=new WpfSettingsPresentation(workspace,form);presentation.Attach();form.Show();F.Application.DoEvents();
         var host=form.Controls.OfType<System.Windows.Forms.Integration.ElementHost>().Single();
         var root=(W.FrameworkElement)host.Child;
-        Check(Descendants<C.Image>(root).Any(image=>ReferenceEquals(image.Source,AppBrand.Logo)),"settings use the canonical application logo");
+        Check(Descendants<C.Border>(root).Any(mark=>mark.OpacityMask is M.ImageBrush mask&&ReferenceEquals(mask.ImageSource,AppBrand.Logo)),"settings use the canonical purple application mark");
         var password=Descendants<C.PasswordBox>(root).Single();Check(password.Password==secret.Text,"settings password is populated");
         password.Password="updated-password";Check(secret.Text==password.Password,"settings edits reach storage source");
         var toggle=Descendants<C.Primitives.ToggleButton>(root).Single();toggle.IsChecked=true;
@@ -196,7 +196,7 @@ internal static class WpfUiChecks
         var files=new F.ToolStripMenuItem("Μεταφορά αρχείων"){Checked=true};source.Items.Add(files);
         using var tray=new WpfTrayPresentation(owner,source,()=>{});tray.Show();F.Application.DoEvents();
         var menu=tray.View!;Check(menu.Items.Count==4,"tray retains separators and omits unavailable actions");
-        Check(((C.MenuItem)menu.Items[0]).Icon is C.Image logo&&ReferenceEquals(logo.Source,AppBrand.Logo),"tray popup shares the executable logo");
+        Check(((C.MenuItem)menu.Items[0]).Icon is C.Border logo&&logo.OpacityMask is M.ImageBrush mask&&ReferenceEquals(mask.ImageSource,AppBrand.Logo),"tray popup shares the purple executable mark");
         Check(!((C.MenuItem)menu.Items[0]).IsEnabled&&((C.MenuItem)menu.Items[3]).IsChecked,"tray preserves disabled and checked state");
         ((C.MenuItem)menu.Items[1]).RaiseEvent(new W.RoutedEventArgs(C.MenuItem.ClickEvent));
         Check(clicks==1&&!menu.IsOpen,"tray command executes once and dismisses popup");
