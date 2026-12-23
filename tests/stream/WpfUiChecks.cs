@@ -159,7 +159,7 @@ internal static class WpfUiChecks
         using var presentation=new WpfSettingsPresentation(workspace,form);presentation.Attach();form.Show();F.Application.DoEvents();
         var host=form.Controls.OfType<System.Windows.Forms.Integration.ElementHost>().Single();
         var root=(W.FrameworkElement)host.Child;
-        Check(Descendants<C.Border>(root).Any(mark=>mark.OpacityMask is M.ImageBrush mask&&ReferenceEquals(mask.ImageSource,AppBrand.Logo)),"settings use the canonical purple application mark");
+        Check(Descendants<C.Border>(root).Any(mark=>mark.Child is System.Windows.Shapes.Path flame&&flame.Data!=null&&flame.Fill is M.LinearGradientBrush),"settings render the transparent violet vector flame mark");
         var password=Descendants<C.PasswordBox>(root).Single();Check(password.Password==secret.Text,"settings password is populated");
         password.Password="updated-password";Check(secret.Text==password.Password,"settings edits reach storage source");
         var toggle=Descendants<C.Primitives.ToggleButton>(root).Single();toggle.IsChecked=true;
