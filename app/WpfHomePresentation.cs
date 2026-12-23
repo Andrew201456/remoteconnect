@@ -178,7 +178,7 @@ internal sealed class WpfHomePresentation : IDisposable
             if(element.RenderTransform is not M.TranslateTransform)
                 element.RenderTransform=new M.TranslateTransform();
             var slide=(M.TranslateTransform)element.RenderTransform;
-            var fade=new M.Animation.DoubleAnimation(0,1,TimeSpan.FromMilliseconds(390)){
+            var fade=new M.Animation.DoubleAnimation(0,1,TimeSpan.FromMilliseconds(420)){
                 BeginTime=TimeSpan.FromMilliseconds(item.Delay),
                 EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut},
                 FillBehavior=M.Animation.FillBehavior.Stop};
