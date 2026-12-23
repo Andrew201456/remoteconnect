@@ -134,12 +134,14 @@ internal sealed partial class RemoteForm
                 if(asHost&&accepted){hostFailures=0;nextListenAt=0;}
                 else if(asHost){hostFailures=Math.Min(hostFailures+1,6);nextListenAt=Environment.TickCount64+Math.Min(60000,2000*(1<<hostFailures));}
                 StreamTrace.Write($"connection {(asHost?"host":"viewer")} failed status={(int)code} {ex.GetType().Name}");
+                bool rejectedPassword=!asHost&&ex is CryptographicException;
                 End(code==System.Net.HttpStatusCode.Conflict
                     ? (asHost?"Αναμονή λήξης παλιάς σύνδεσης…":"Το άλλο PC είναι απασχολημένο ή δεν είναι ακόμη διαθέσιμο.")
                     :!asHost&&ex is OperationCanceledException?"Ο server δεν απάντησε έγκαιρα. Δοκίμασε ξανά."
                     :!asHost&&ex is WebSocketException?"Το PC δεν είναι διαθέσιμο. Έλεγξε το ID ή δοκίμασε αργότερα."
-                    :ex is CryptographicException?"Απορρίφθηκε: λάθος κωδικός ή μη έγκυρη συσκευή.":"Σύνδεση: "+ex.Message,
-                    connectionLost:!asHost&&ex is not CryptographicException);
+                    :rejectedPassword?"Λάθος κωδικός πρόσβασης. Δοκίμασε ξανά.":"Σύνδεση: "+ex.Message,
+                    connectionLost:!asHost&&!rejectedPassword);
+                if(rejectedPassword)ShowWrongPassword();
             }
         }
     }
