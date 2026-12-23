@@ -9,7 +9,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly Action<int> volumeChanged;
     readonly Dictionary<int,ActionButton> profileButtons=[];
     // Static row heights plus the outer padding; monitor and volume rows are dynamic.
-    const int BaseHeight=340,DisplayActionsWidth=170;
+    const int BaseHeight=322,DisplayActionsWidth=160;
     static readonly Color PanelBackground=Theme.GraphitePanel,OptionBackground=Theme.GraphiteButton;
     readonly RowStyle volumeRow=new(SizeType.Absolute,0);
     readonly TableLayoutPanel volumeControls;
@@ -27,7 +27,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly TableLayoutPanel panel;
     readonly SettingsHost host;
     bool fittingHost;
-    const int MenuInset=2,ContentWidth=424;
+    const int MenuInset=2,ContentWidth=432;
     LiveStreamOptions options=new();
     int selectedProfile=-1,volume=100,viewIndex;
     internal Action? AudioHelp;
@@ -50,31 +50,32 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         AutoSize=false;
         if(!SystemInformation.HighContrast)Renderer=new SettingsRenderer();
         panel=new BufferedLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(ContentWidth,BaseHeight+36),BackColor=PanelBackground,
-            ColumnCount=1,RowCount=13,Padding=new Padding(14,12,14,12),Margin=Padding.Empty };
+            ColumnCount=1,RowCount=13,Padding=new Padding(16,14,16,14),Margin=Padding.Empty };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        foreach(int h in new[]{36,9,20,94,23,9,23})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+        foreach(int h in new[]{34,8,18,88,20,8,20})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(monitorRow);
-        foreach(int h in new[]{9,25,34})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
+        foreach(int h in new[]{8,22,34})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(volumeRow);
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
         var header=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));
-        var heading=Theme.Caption("Ρυθμίσεις σύνδεσης",13,true);
+        var heading=Theme.Caption("Ρυθμίσεις σύνδεσης",14,true);
         heading.Anchor=AnchorStyles.Left;heading.Margin=Padding.Empty;
         heading.ForeColor=Theme.GraphiteText;
         header.Controls.Add(heading,0,0);
         peerIdLabel.Anchor=AnchorStyles.Right;peerIdLabel.Margin=new Padding(3,0,3,0);
         peerIdLabel.ForeColor=Theme.GraphiteMuted;
         header.Controls.Add(peerIdLabel,1,0);
-        copyId.Name="SessionCopyPeerId";copyId.Glyph=ButtonGlyph.Copy;copyId.Quiet=true;
+        copyId.Name="SessionCopyPeerId";copyId.Glyph=ButtonGlyph.Copy;copyId.Quiet=true;copyId.GraphiteStyle=true;
+        copyId.BackColor=OptionBackground;copyId.ForeColor=Theme.GraphiteMuted;
         copyId.MinimumSize=Size.Empty;copyId.AccessibleName="Αντιγραφή ID υπολογιστή";
         copyId.Enabled=false;
         copyId.Click+=(_,_)=>{if(peerId.Length>0)try{Clipboard.SetText(peerId);copyId.Glyph=ButtonGlyph.Check;}catch(System.Runtime.InteropServices.ExternalException){}};
         hints.SetToolTip(copyId,"Αντιγραφή ID υπολογιστή");
         header.Controls.Add(copyId,2,0);
-        copyMetrics.Name="SessionCopyMetrics";copyMetrics.Glyph=ButtonGlyph.Copy;
+        copyMetrics.Name="SessionCopyMetrics";copyMetrics.Glyph=ButtonGlyph.Copy;copyMetrics.GraphiteStyle=true;
         copyMetrics.AccessibleName="Αντιγραφή μετρήσεων";
         copyMetrics.Text=string.Empty;copyMetrics.Margin=Padding.Empty;
         copyMetrics.MinimumSize=Size.Empty;
@@ -99,8 +100,9 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
             profiles.Controls.Add(button,column%2,column/2);column++;
         }
         panel.Controls.Add(profiles,0,3);
-        profileHint.AutoSize=false;profileHint.Dock=DockStyle.Fill;profileHint.Margin=new Padding(3,2,3,0);
-        profileHint.BackColor=Color.FromArgb(31,32,36);
+        profileHint.Name="StreamProfileHint";profileHint.AutoSize=false;profileHint.Dock=DockStyle.Fill;
+        profileHint.Margin=new Padding(3,0,3,0);
+        profileHint.BackColor=Color.Transparent;
         profileHint.ForeColor=Theme.GraphiteMuted;
         profileHint.TextAlign=ContentAlignment.MiddleLeft;
         panel.Controls.Add(profileHint,0,4);
@@ -133,7 +135,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
         audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,54));
         audioRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
-        var volumeTitle=Theme.Caption("Ένταση",10);volumeTitle.Anchor=AnchorStyles.Left;
+        var volumeTitle=Theme.Caption("Ένταση",10);volumeTitle.Anchor=AnchorStyles.Left;volumeTitle.ForeColor=Theme.GraphiteMuted;
         volumeLabel.Anchor=AnchorStyles.None;volumeLabel.Margin=Padding.Empty;
         audioRow.Controls.Add(volumeTitle,0,0);audioRow.Controls.Add(volumeDown,1,0);audioRow.Controls.Add(volumeLabel,2,0);audioRow.Controls.Add(volumeUp,3,0);
         panel.Controls.Add(audioRow,0,11);
@@ -222,8 +224,8 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         peerIdLabel.Text=peerId.Length==0?string.Empty:"PC "+peerId;
         copyId.Enabled=peerId.Length>0;copyId.Visible=copyId.Enabled;
     }
-    static Control Divider()=>new Panel{BackColor=Color.FromArgb(47,49,54),Height=1,
-        Dock=DockStyle.Top,Margin=new Padding(2,4,2,0)};
+    static Control Divider()=>new Panel{BackColor=Theme.GraphiteLine,Height=1,
+        Dock=DockStyle.Top,Margin=new Padding(2,3,2,0)};
     static TableLayoutPanel SettingRow(string title,ActionButton action,MenuSymbol symbol){
         var row=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,24));
@@ -232,7 +234,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         var icon=new MenuSymbolView(symbol){Dock=DockStyle.Fill,Margin=new Padding(2,0,4,0)};
         row.Controls.Add(icon,0,0);
         action.MinimumSize=Size.Empty;
-        action.Margin=new Padding(2,4,2,4);
+        action.Margin=new Padding(2,3,2,3);
         action.StatusPill=true;action.Quiet=false;
         row.Controls.Add(Section(title),1,0);
         row.Controls.Add(action,2,0);

@@ -19,12 +19,11 @@ internal static class Theme
         SessionSelectedTop=Color.FromArgb(113,57,42),SessionSelectedBottom=Color.FromArgb(66,36,36),
         SessionSelectedEdge=Color.FromArgb(242,129,76);
 
-    // Neutral graphite palette for the session settings popover only.
-    internal static readonly Color GraphitePanel=Color.FromArgb(24,25,28),
-        GraphiteButton=Color.FromArgb(37,39,44),GraphiteHover=Color.FromArgb(48,50,56),
-        GraphiteLine=Color.FromArgb(62,64,70),GraphiteText=Color.FromArgb(242,243,245),
-        GraphiteMuted=Color.FromArgb(178,181,190),GraphiteSelected=Color.FromArgb(45,37,57),
-        GraphiteAccent=Color.FromArgb(193,159,255),GraphiteReady=Color.FromArgb(143,222,180);
+    // Session settings reuse the FlameDesk violet theme instead of a separate gray palette.
+    internal static readonly Color GraphitePanel=Color.FromArgb(23,21,44),
+        GraphiteButton=Button,GraphiteHover=Hover,GraphiteLine=Color.FromArgb(76,69,107),
+        GraphiteText=Text,GraphiteMuted=Muted,GraphiteSelected=Selected,
+        GraphiteAccent=Accent,GraphiteReady=Ready;
 
     internal static GraphicsPath Round(Rectangle r,int radius)
     {

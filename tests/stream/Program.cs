@@ -1494,7 +1494,12 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
         "four profile buttons with selected state");
     Check(panel.BackColor==Theme.GraphitePanel&&buttons.Where(x=>x.Name.StartsWith("StreamProfile")).All(b=>b.GraphiteStyle&&
         (b.BackColor==Theme.GraphiteButton||b.BackColor==Theme.GraphiteSelected)),
-        "session settings use neutral graphite colors with violet selection");
+        "session settings use the shared FlameDesk purple palette");
+    Check(Theme.GraphiteButton==Theme.Button&&Theme.GraphiteSelected==Theme.Selected&&
+        Theme.GraphiteAccent==Theme.Accent&&Theme.GraphiteReady==Theme.Ready,
+        "session settings reuse the main FlameDesk color tokens");
+    Check(Children(panel).OfType<Label>().Single(l=>l.Name=="StreamProfileHint").BackColor==Color.Transparent,
+        "profile helper text does not add a separate gray slab");
     Check(buttons.Where(x=>x.Name.StartsWith("StreamProfile")).All(b=>!string.IsNullOrEmpty(b.SecondaryText)&&b.LeadingSymbol!=MenuSymbol.None),
         "profile cards show concise descriptions without changing their actions");
     streamMenu.Show(form,new Point(20,35));Application.DoEvents();
