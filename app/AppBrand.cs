@@ -15,12 +15,22 @@ internal static class AppBrand
     internal static C.Border CreateLogo(double size)=>CreateGradientLogo(size);
     internal static C.Border CreateGradientLogo(double size)
     {
+        // Draw the flame as a vector instead of using the ICO as an opacity mask.
+        // Some Windows icon decoders flatten the ICO's purple tile into the mask.
         var gradient=new M.LinearGradientBrush();
-        gradient.StartPoint=new W.Point(0,0.15);gradient.EndPoint=new W.Point(1,0.85);
-        gradient.GradientStops.Add(new M.GradientStop(M.Color.FromRgb(190,158,255),0));
-        gradient.GradientStops.Add(new M.GradientStop(M.Color.FromRgb(112,72,205),1));
-        return new C.Border{Width=size,Height=size,Background=gradient,
-            OpacityMask=new M.ImageBrush(Logo){Stretch=M.Stretch.Uniform},
-            SnapsToDevicePixels=true,IsHitTestVisible=false};
+        gradient.StartPoint=new W.Point(.2,0);gradient.EndPoint=new W.Point(.85,1);
+        gradient.GradientStops.Add(new M.GradientStop(M.Color.FromRgb(213,190,255),0));
+        gradient.GradientStops.Add(new M.GradientStop(M.Color.FromRgb(158,111,246),.48));
+        gradient.GradientStops.Add(new M.GradientStop(M.Color.FromRgb(105,61,202),1));
+        var flame=M.Geometry.Parse("M50,3 C45,18 31,25 34,42 C26,36 23,29 25,20 C11,34 8,47 14,62 C20,79 35,91 52,91 C72,91 87,77 89,58 C91,42 80,25 68,16 C70,30 63,38 58,44 C59,28 55,14 50,3 Z M52,53 C46,60 40,66 42,74 C44,83 57,86 64,77 C70,68 62,58 52,53 Z");
+        flame.FillRule=M.FillRule.EvenOdd;
+        var mark=new System.Windows.Shapes.Path{
+            Data=flame,Fill=gradient,Stretch=M.Stretch.Uniform,
+            Width=size,Height=size,SnapsToDevicePixels=true,
+            HorizontalAlignment=W.HorizontalAlignment.Center,
+            VerticalAlignment=W.VerticalAlignment
+        };
+        return new C.Border{Width=size,Height=size,Background=M.Brushes.Transparent,
+            Child=mark,SnapsToDevicePixels=true,IsHitTestVisible=false};
     }
 }
