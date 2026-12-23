@@ -340,7 +340,7 @@ internal sealed partial class RemoteForm
                 continue;
             }
             if (s.Host || p.Type != "approved" || accepted) throw new InvalidDataException("Unexpected session packet.");
-            var installed=RemoteUpdateProgress.ParseVersion(p.AppVersion);
+            var installed=s.HostVersion=RemoteUpdateProgress.ParseVersion(p.AppVersion);
             StreamTrace.Write($"connect viewer approved_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} local_version={Updater.Current.ToString(3)} host_version={installed?.ToString(3)??"unknown"}");
             s.HostComputer=RemoteSystemActions.SafeIdentityText(p.HostComputer);
             s.HostUser=RemoteSystemActions.SafeIdentityText(p.HostUser);

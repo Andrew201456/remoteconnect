@@ -107,6 +107,8 @@ internal sealed partial class RemoteForm
         }
         if(motion&&active&&fullscreenBarProgress==1){
             islandFlame.Invalidate();
+            if(remoteUpdateButton.UpdateGlow)remoteUpdateButton.Invalidate();
+            if(islandMore.UpdateGlow)islandMore.Invalidate();
             peerLabel.Invalidate(new Rectangle(0,0,peerLabel.Padding.Left,peerLabel.Height));
         }
         if(fullscreenBarProgress==1){if(islandTab.Visible)islandTab.Hide();return;}
@@ -539,6 +541,7 @@ internal sealed partial class RemoteForm
                     sessionBar.Region=new Region(shape);
                 }
             }finally{sessionBar.ResumeLayout(true);}
+            SyncUpdateGlow();
             sessionBar.Invalidate();
         }
         refitToolbarActions=FitMonitors;
@@ -552,7 +555,7 @@ internal sealed partial class RemoteForm
         monitorTips.SetToolTip(systemActionsButton,"Επανεκκίνηση / Τερματισμός");
         monitorTips.SetToolTip(remoteStop,"Αποσύνδεση");
         ConfigureSystemActions();
-        remoteUpdateButton.Click+=async (_,_)=>await RequestRemoteUpdateAsync();
+        remoteUpdateButton.Click+=async (_,_)=>await ToolbarUpdateAsync();
         remoteStop.Click+=(_,_)=>End("Η σύνδεση τερματίστηκε.");
         status.TextChanged+=(_,_)=>RefreshSessionStatus();
 

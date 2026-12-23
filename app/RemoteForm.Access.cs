@@ -310,14 +310,22 @@ internal sealed partial class RemoteForm
         }
     }
 
+    void QueueViewerUpdate()
+    {
+        // Check the official manifest again once the connection has ended,
+        // even when a newer host was seen before the background check ran.
+        updateQueued=true;
+        update.Enabled=false;
+        monitorTips.SetToolTip(update,"Εγκατάσταση μετά την αποσύνδεση");
+        wpfHome?.ShowRelease(pendingRelease?.Version,true);
+        RefreshRemoteUpdateButton();
+        if(CanControl)ShowSessionNotice("Ενημέρωση μετά την αποσύνδεση");
+    }
+
     async Task CheckUpdatesAsync(bool installService=false)
     {
         if(!installService&&accepted&&pendingRelease!=null&&!closing){
-            updateQueued=true;
-            update.Enabled=false;
-            monitorTips.SetToolTip(update,"Εγκατάσταση μετά την αποσύνδεση");
-            wpfHome?.ShowRelease(pendingRelease.Version,true);
-            if(CanControl)ShowSessionNotice("Ενημέρωση μετά την αποσύνδεση");
+            QueueViewerUpdate();
             return;
         }
         if(busy||closing||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;

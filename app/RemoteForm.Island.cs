@@ -94,7 +94,7 @@ internal sealed partial class RemoteForm
                 g.DrawImage(bitmap,new Rectangle(0,0,54,4),(point.X-rect.Left)*x,(point.Y-rect.Top)*y,
                     sessionBar.Width*x,sessionBar.Height*y,GraphicsUnit.Pixel);
             }
-            sessionBar.Glass=(Bitmap)tiny.Clone();sessionBar.Invalidate();
+            sessionBar.SetGlass((Bitmap)tiny.Clone());
         }catch(Exception ex) when(ex is ArgumentException or System.Runtime.InteropServices.ExternalException){ }
     }
     void SaveIsland(){

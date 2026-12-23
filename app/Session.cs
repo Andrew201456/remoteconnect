@@ -86,6 +86,7 @@ internal sealed partial class Session : IDisposable
     internal void EnableRtcVideoReceive(){if(!Host&&HasRtcVideoLane)rtcTransport!.EnableVideoReceive();}
     internal volatile bool ClipboardFiles;
     internal string? HostComputer,HostUser;
+    internal Version? HostVersion;
     internal int HostWindowsSession=-1;
     internal string HostDescription=>HostComputer==null||HostUser==null?"":$"{HostComputer} / {HostUser} (Windows session {HostWindowsSession})";
     internal string TransportLabel=>rtcTransport!=null?"WebRTC P2P (UDP)":directClient!=null?"Direct LAN":"Cloudflare relay";

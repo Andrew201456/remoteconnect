@@ -1905,14 +1905,50 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
         Check(sessionStatus.Width>=TextRenderer.MeasureText(sessionStatus.Text,sessionStatus.Font,Size.Empty,TextFormatFlags.SingleLine).Width&&
             sessionPeer.Width-sessionPeer.Padding.Left>=TextRenderer.MeasureText(sessionPeer.Text,sessionPeer.Font,Size.Empty,TextFormatFlags.SingleLine).Width,
             "the full peer ID and frame status are readable beside the actions");
-        if(width==compactWidth&&captureUi){
+        void PreviewRail(string state){
+            if(width!=compactWidth||!captureUi)return;
             using var toolbarPreview=new Bitmap(sessionToolbar.Width,sessionToolbar.Height);
             sessionToolbar.DrawToBitmap(toolbarPreview,new Rectangle(Point.Empty,toolbarPreview.Size));
             using var buffer=new MemoryStream();
             toolbarPreview.Save(buffer,ImageFormat.Png);
             string encoded=Convert.ToBase64String(buffer.ToArray());
             for(int i=0;i<encoded.Length;i+=1_000)
-                Console.WriteLine("UI_SESSION_PREVIEW_PNG "+encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
+                Console.WriteLine("UI_SESSION_"+state+"_PNG "+encoded.Substring(i,Math.Min(1_000,encoded.Length-i)));
+        }
+        PreviewRail("PREVIEW");
+        if(!SystemInformation.HighContrast){
+            var rail=(BufferedLayoutPanel)sessionToolbar;
+            var sample=new Bitmap(54,4);
+            using(var paint=Graphics.FromImage(sample))paint.Clear(Color.SteelBlue);
+            rail.SetGlass(sample);
+            int CheckGlass(ActionButton action){
+                using var tile=new Bitmap(action.Width,action.Height);
+                action.DrawToBitmap(tile,action.ClientRectangle);
+                var origin=rail.PointToClient(action.PointToScreen(Point.Empty));
+                var glass=rail.SessionBackdrop();
+                foreach(int x in new[]{0,tile.Width-1})
+                    foreach(int y in new[]{0,tile.Height-1})
+                        Check((tile.GetPixel(x,y).ToArgb()&0xffffff)==(glass.GetPixel(origin.X+x,origin.Y+y).ToArgb()&0xffffff),
+                            $"toolbar corners match glass on {action.Name} at {x},{y}");
+                return tile.GetPixel(rail.LogicalToDeviceUnits(5),tile.Height/2).ToArgb();
+            }
+            bool savedEnabled=remoteUpdate.Enabled;
+            remoteUpdate.Enabled=false;remoteUpdate.Enabled=true;
+            int restingPixel=CheckGlass(remoteUpdate);
+            CheckGlass(visibleMonitors[0]);CheckGlass(visibleMonitors[1]);
+            typeof(ActionButton).GetMethod("OnMouseEnter",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(remoteUpdate,[EventArgs.Empty]);
+            WaitForHover(remoteUpdate,1);
+            Check(CheckGlass(remoteUpdate)!=restingPixel,"toolbar hover highlights the icon");
+            PreviewRail("HOVER");
+            typeof(ActionButton).GetMethod("OnMouseLeave",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(remoteUpdate,[EventArgs.Empty]);
+            WaitForHover(remoteUpdate,0);
+            remoteUpdate.SetUpdateGlow(true);
+            Check(CheckGlass(remoteUpdate)!=restingPixel,"update glow stays inside rounded corners");
+            PreviewRail("GLOW");
+            remoteUpdate.SetUpdateGlow(false);
+            Check(CheckGlass(remoteUpdate)==restingPixel,"toolbar restores the original glass after hover and glow");
+            remoteUpdate.Enabled=savedEnabled;
+            rail.ClearGlass();
         }
         if(width==compactWidth){
             toolbarMonitors.SetMonitors(Enumerable.Range(0,16).Select(i=>new MonitorInfo(i,1920,1080)).ToArray(),15);
@@ -2047,6 +2083,28 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         present.Invoke(form,null);
         Check(!waitSurface.Visible&&updateButton.Enabled&&ReferenceEquals(formType.GetField("session",ports)!.GetValue(form),viewer),
             "first fresh frame resumes the same viewer without reconnecting or opening another client");
+        var updateAction=(ActionButton)updateButton;
+        var refreshAction=formType.GetMethod("RefreshRemoteUpdateButton",ports)!;
+        viewer.HostVersion=Version.Parse(Updater.Current.ToString(3));
+        refreshAction.Invoke(form,null);
+        Check(!updateAction.UpdateGlow,"matching three-part host and assembly versions do not glow");
+        viewer.HostVersion=new Version(Updater.Current.Major,Updater.Current.Minor,Updater.Current.Build+1);
+        refreshAction.Invoke(form,null);
+        Check(updateAction.UpdateGlow&&updateAction.Enabled&&updateAction.AccessibleName=="Ενημέρωση αυτού του PC"&&
+            updateAction.AccessibleDescription!.Contains(viewer.HostVersion.ToString()),"newer host highlights the local update action");
+        updateAction.PerformClick();
+        var queuedField=formType.GetField("updateQueued",ports)!;
+        Check(queuedField.GetValue(form) is true&&!updateAction.Enabled&&updateAction.UpdateGlow&&
+            formType.GetField("remoteUpdatePending",ports)!.GetValue(form) is 0,
+            "version mismatch queues only the viewer update without starting a remote install");
+        queuedField.SetValue(form,false);
+        viewer.HostVersion=null;
+        refreshAction.Invoke(form,null);
+        Check(!updateAction.UpdateGlow,"unknown host version clears a previous mismatch");
+        viewer.HostVersion=new Version(0,0,0);
+        refreshAction.Invoke(form,null);
+        Check(updateAction.UpdateGlow&&updateAction.Enabled&&updateAction.AccessibleName=="Ενημέρωση απομακρυσμένου υπολογιστή",
+            "older host highlights the remote update action");
         // Verify actual viewer events and encrypted transport after unlock and
         // repeated monitor switching. Use the center of the presented frame.
         var viewBox=(ViewerBox)formType.GetField("screen",ports)!.GetValue(form)!;

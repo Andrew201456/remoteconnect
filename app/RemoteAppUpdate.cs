@@ -66,11 +66,40 @@ internal sealed partial class RemoteForm
 
     bool IsReconnectingAfterUpdate=>updateReconnect is {Deadline:>0};
 
+    // The approval packet uses three components, whereas assembly versions
+    // have a fourth revision. A peer version is a hint, never a download source.
+    static readonly Version ViewerVersion=new(Updater.Current.Major,Updater.Current.Minor,Updater.Current.Build);
+    bool ViewerBehind=>CanControl&&session?.HostVersion is Version host&&host>ViewerVersion;
+    bool RemoteUpdateEnabled=>CanControl&&session?.RemoteUpdates==true&&remoteUpdatePending==0&&TryDesktopInputEpoch(out _);
+
+    void SyncUpdateGlow(){
+        bool mismatch=CanControl&&session?.HostVersion is Version host&&host!=ViewerVersion;
+        bool glow=mismatch&&remoteUpdatePending==0&&(ViewerBehind||remoteUpdateButton.Enabled);
+        bool overflow=sessionBar.ClientSize.Width<LogicalToDeviceUnits(480);
+        remoteUpdateButton.SetUpdateGlow(glow&&!overflow);
+        islandMore.SetUpdateGlow(glow&&overflow);
+    }
+
+    async Task ToolbarUpdateAsync(){
+        if(!ViewerBehind){await RequestRemoteUpdateAsync();return;}
+        if(!updateQueued&&remoteUpdatePending==0&&!closing){
+            QueueViewerUpdate();
+            RestoreViewerFocus();
+        }
+    }
+
     void RefreshRemoteUpdateButton()
     {
-        bool supported=CanControl&&session?.RemoteUpdates==true;
-        remoteUpdateButton.Enabled=supported&&remoteUpdatePending==0&&TryDesktopInputEpoch(out _);
-        string description=CanControl&&!supported?$"Χρειάζεται νεότερο {Program.AppName} στο άλλο PC.":RemoteUpdateDescription;
+        bool local=ViewerBehind&&remoteUpdatePending==0;
+        remoteUpdateButton.Enabled=local?!updateQueued:RemoteUpdateEnabled;
+        string label=local?"Ενημέρωση αυτού του PC":RemoteUpdateLabel;
+        string description=CanControl&&session?.RemoteUpdates!=true?$"Χρειάζεται νεότερο {Program.AppName} στο άλλο PC.":RemoteUpdateDescription;
+        if(CanControl&&session?.HostVersion is Version host&&host!=ViewerVersion&&remoteUpdatePending==0){
+            string versions=$"Αυτό το PC v{ViewerVersion} · Άλλο PC v{host}";
+            description=versions+"\r\n"+(local
+                ? updateQueued?"Προγραμματίστηκε για μετά την αποσύνδεση.":"Έλεγχος και εγκατάσταση εδώ μετά την αποσύνδεση."
+                : description);
+        }
         if(remoteUpdatePercent is int percent&&remoteUpdatePending!=0){
             remoteUpdateButton.Glyph=ButtonGlyph.None;
             remoteUpdateButton.Text=remoteInstalling?$"Εγκατάσταση {percent}%":$"{percent}%";
@@ -82,8 +111,10 @@ internal sealed partial class RemoteForm
         bool wasProgress=remoteUpdateButton.ShowsUpdateProgress;
         remoteUpdateButton.SetUpdateIndicator(remoteUpdatePending!=0,remoteUpdatePercent);
         if(wasProgress!=remoteUpdateButton.ShowsUpdateProgress)refitToolbarActions?.Invoke();
+        SyncUpdateGlow();
+        remoteUpdateButton.AccessibleName=label;
         remoteUpdateButton.AccessibleDescription=description;
-        monitorTips.SetToolTip(remoteUpdateButton,RemoteUpdateLabel+"\r\n"+description);
+        monitorTips.SetToolTip(remoteUpdateButton,label+"\r\n"+description);
     }
 
     async Task RequestRemoteUpdateAsync()

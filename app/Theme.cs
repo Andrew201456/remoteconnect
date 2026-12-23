@@ -193,6 +193,11 @@ internal sealed class Surface : TableLayoutPanel
     internal static bool PaintParentInterior(Graphics g,Control owner){
         int x=owner.Left,y=owner.Top;
         for(Control? p=owner.Parent;p!=null;p=p.Parent){
+            if(p is BufferedLayoutPanel {SessionGlass:true} rail&&rail.CanPaintGlass){
+                g.DrawImage(rail.SessionBackdrop(),owner.ClientRectangle,
+                    new Rectangle(x,y,owner.Width,owner.Height),GraphicsUnit.Pixel);
+                return true;
+            }
             if(p is Surface surface){
                 if(surface.Width<2||surface.Height<2)return false;
                 using Brush brush=surface.InteriorBrush(new Rectangle(-x,-y,surface.Width,surface.Height));
@@ -250,8 +255,20 @@ internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
     internal bool SessionGlass,HomeFooter;
-    internal Bitmap? Glass;
-    internal void ClearGlass(){Glass?.Dispose();Glass=null;}
+    internal Bitmap? Glass {get;private set;}
+    Bitmap? backdrop;
+    internal bool CanPaintGlass=>SessionGlass&&!SystemInformation.HighContrast&&Width>4&&Height>4;
+    internal void ClearGlass()=>SetGlass(null);
+    internal void SetGlass(Bitmap? sample){
+        Glass?.Dispose();Glass=sample;
+        ClearBackdrop();
+        if(!Disposing&&!IsDisposed)Invalidate(true);
+    }
+    void ClearBackdrop(){backdrop?.Dispose();backdrop=null;}
+    protected override void OnLayout(LayoutEventArgs e){
+        if(SessionGlass)ClearBackdrop();
+        base.OnLayout(e);
+    }
     protected override void Dispose(bool disposing){if(disposing)ClearGlass();base.Dispose(disposing);}
     internal BufferedLayoutPanel(){
         SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
@@ -270,9 +287,18 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
             using var edge=new Pen(Color.FromArgb(67,66,108));surface.DrawPath(edge,outline);
             return;
         }
-        base.OnPaintBackground(e);
-        if(!SessionGlass||SystemInformation.HighContrast||Width<5||Height<5)return;
-        var g=e.Graphics;
+        if(!CanPaintGlass){base.OnPaintBackground(e);return;}
+        e.Graphics.DrawImageUnscaled(SessionBackdrop(),0,0);
+    }
+
+    // Child windows sample the same pixels as the rail, including through
+    // transparent containers such as the multi-monitor picker.
+    internal Bitmap SessionBackdrop(){
+        if(backdrop!=null&&backdrop.Size==ClientSize)return backdrop;
+        ClearBackdrop();
+        backdrop=new Bitmap(ClientSize.Width,ClientSize.Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using var g=Graphics.FromImage(backdrop);
+        g.Clear(BackColor);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-4),LogicalToDeviceUnits(21));
@@ -290,6 +316,7 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
             using var divider=new Pen(Color.FromArgb(71,64,83));
             g.DrawLine(divider,x,LogicalToDeviceUnits(10),x,Height-LogicalToDeviceUnits(10));
         }
+        return backdrop;
     }
 }
 
@@ -299,6 +326,11 @@ internal sealed class ActionButton : Button
     internal bool VioletAccent;
     internal bool HomePrimary;
     internal bool SessionGlass,SessionDanger,SessionIconLabel,SessionBareIcon;
+    internal bool UpdateGlow {get;private set;}
+    internal void SetUpdateGlow(bool value){
+        if(UpdateGlow==value)return;
+        UpdateGlow=value;Invalidate();
+    }
     internal float PressAmount=>pressAmount;
     internal float ClickGlow=>clickGlow;
     float pressAmount,pressFrom,pressTo,clickGlow;
@@ -487,11 +519,14 @@ internal sealed class ActionButton : Button
         }
 
         bool bare=SessionGlass&&SessionBareIcon&&!selected&&!ShowsUpdateProgress;
-        int inset=1+(int)Math.Round(pressAmount);
+        bool glow=UpdateGlow&&!ShowsUpdateProgress;
+        int inset=(bare?LogicalToDeviceUnits(2):1)+(int)Math.Round(pressAmount);
         using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),
-            StatusPill?Height/2:HomePrimary?13:SessionGlass?10:10);
+            StatusPill?Height/2:HomePrimary?13:SessionGlass?LogicalToDeviceUnits(10):10);
         if((!Quiet&&!bare)||hover>0){
-            using Brush fill=SessionGlass
+            using Brush fill=bare
+                ? new SolidBrush(Color.FromArgb((int)Math.Round(32*hover),255,242,230))
+                : SessionGlass
                 ? new LinearGradientBrush(ClientRectangle,
                     SessionDanger?Blend(Color.FromArgb(218,53,68),Color.FromArgb(250,79,75),hover):
                         Blend(selected||ShowsUpdateProgress?Theme.SessionSelectedTop:Theme.SessionButtonTop,
@@ -543,6 +578,7 @@ internal sealed class ActionButton : Button
                 SettingsNavStyle&&Quiet?Blend(background,SettingsNavBorder,hover):Blend(edge,accent,hover*.35f);
             if(SessionGlass)line=SessionDanger?Blend(Color.FromArgb(139,70,94),Color.FromArgb(211,117,147),hover):
                 selected||ShowsUpdateProgress?Theme.SessionSelectedEdge:Blend(Theme.SessionButtonEdge,Theme.SessionSelectedEdge,hover*.55f);
+            if(bare)line=Focused&&ShowFocusCues?accent:Color.FromArgb((int)Math.Round(48*hover),255,232,218);
             if(SettingsNavStyle&&Enabled&&selected){
                 using var halo=new Pen(Color.FromArgb(100,180,69,255),3f);
                 g.DrawPath(halo,shape);
@@ -551,6 +587,16 @@ internal sealed class ActionButton : Button
             g.DrawPath(border,shape);
         }
         Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):StatusPill?ForeColor:muted;
+        if(glow){
+            double pulse=SystemInformation.IsMenuAnimationEnabled ? .5-.5*Math.Cos(Environment.TickCount64*Math.PI/950):.65;
+            using var wash=new SolidBrush(Color.FromArgb(25+(int)(29*pulse),255,120,48));
+            using var halo=new Pen(Color.FromArgb(22+(int)(38*pulse),255,109,45),LogicalToDeviceUnits(3));
+            using var rim=new Pen(Color.FromArgb(104+(int)(112*pulse),255,157,83));
+            g.FillPath(wash,shape);g.DrawPath(halo,shape);g.DrawPath(rim,shape);
+            ink=Color.FromArgb(255,195,126);
+            int dot=LogicalToDeviceUnits(5),offset=LogicalToDeviceUnits(5);
+            g.FillEllipse(Brushes.Orange,Width-offset-dot,offset,dot,dot);
+        }
         if(ShowsUpdateProgress){
             int pad=LogicalToDeviceUnits(5),height=LogicalToDeviceUnits(5);
             var track=new Rectangle(pad,Height-height-LogicalToDeviceUnits(6),Math.Max(1,Width-pad*2),height);

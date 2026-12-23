@@ -46,14 +46,16 @@ internal sealed partial class RemoteForm
         var power=Item("Τροφοδοσία…",()=>systemActionsMenu.Show(islandMore,new Point(0,islandMore.Height)));
         var upgrade=Item("Ενημέρωση άλλου PC",()=>_=RequestRemoteUpdateAsync());
         Item("Επαναφορά στο κέντρο",()=>{islandPosition=500;PositionFullscreenBar();SaveIsland();});
-        var localUpdate=Item("Update Available",()=>_=CheckUpdatesAsync());
+        var localUpdate=Item("Update Available",()=>_=(ViewerBehind?ToolbarUpdateAsync():CheckUpdatesAsync()));
         islandMenu.Opening+=(_,_)=>{
             nextDisplay.Enabled=remoteMonitors.Length>1;
-            localUpdate.Visible=pendingRelease!=null;localUpdate.Enabled=!updateQueued;
-            localUpdate.Text=updateQueued?"Ενημέρωση μετά την αποσύνδεση":"Update Available   "+pendingRelease?.Version.ToString(3);
+            localUpdate.Visible=ViewerBehind||pendingRelease!=null;
+            localUpdate.Enabled=!updateQueued&&remoteUpdatePending==0;
+            localUpdate.Text=updateQueued?"Ενημέρωση μετά την αποσύνδεση":
+                ViewerBehind?$"●  Ενημέρωση αυτού του PC  ·  v{ViewerVersion}":"Update Available   "+pendingRelease?.Version.ToString(3);
             chat.Enabled=sas.Enabled=session?.Conversation==true;
             power.Visible=!systemActionsButton.Visible;power.Enabled=systemActionsButton.Enabled;
-            upgrade.Visible=!remoteUpdateButton.Visible;upgrade.Enabled=remoteUpdateButton.Enabled;
+            upgrade.Visible=!remoteUpdateButton.Visible||ViewerBehind;upgrade.Enabled=RemoteUpdateEnabled;
         };
     }
 
