@@ -6,6 +6,7 @@ internal enum UpdatePanelStage
     Checking, Downloading, Installing, Restarting, Reconnecting, Installed, Current, Unconfirmed, Failed, Unavailable
 }
 
+// Reconnecting is a session state, not an updater stage; no download/install checklist.
 // Viewer-only, modeless surface. It stays outside the scrollable image and
 // never forwards a click on the panel to the remote desktop.
 internal sealed class RemoteUpdatePanel : Control
