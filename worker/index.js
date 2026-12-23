@@ -102,7 +102,9 @@ export class Room extends DurableObject {
   async fetch(req) {
     const path=new URL(req.url).pathname;
     if(req.method==="GET"&&path==="/status")
-      return Response.json({online:!!this.live("host")[0]});
+      // "Online" here means a new viewer can actually join, not just that
+      // the host listener is connected. A paired viewer makes it unavailable.
+      return Response.json({online:!!this.live("host")[0]&&!this.live("viewer")[0]});
     if(req.method==="POST"&&path.includes("/authenticated/"))return this.creditAuthenticated(req,path.split("/").pop());
     const role=path.split("/").pop();
     let host=this.live("host")[0], viewer=this.live("viewer")[0];

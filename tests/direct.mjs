@@ -28,7 +28,13 @@ test('signed direct routing, persistent IDs, replay rejection, exclusivity and r
  }
  const a=await device(),b=await device();assert.notEqual(a.id,b.id);
  const path='/v2/direct/'+a.id+'/';
+ const presence=async(d,id)=>{
+  const response=await dir.fetch(await d.request('/v2/presence/'+id,d.id,'GET'));
+  assert.equal(response.status,200);
+  return (await response.json()).online;
+ };
  const call=async(d,role,id=d.id)=> (await dir.fetch(await d.request(path+role,id))).status;
+ assert.equal(await presence(b,a.id),false);
  assert.equal(await call(b,'host',a.id),403);
  assert.equal(await call(b,'host'),403);
  assert.equal(await call(b,'viewer'),409);
@@ -40,8 +46,10 @@ test('signed direct routing, persistent IDs, replay rejection, exclusivity and r
  assert.equal(idle.readyState,3);
  await room.webSocketClose(idle);
  assert.equal(sockets.host.readyState,1);
+ assert.equal(await presence(b,a.id),true);
  assert.equal(await call(a,'viewer'),403);
  assert.equal(await call(b,'viewer'),101);
+ assert.equal(await presence(a,a.id),false);
  assert.equal(await call(a,'host'),409);
  assert.equal(await call(b,'viewer'),409);
  assert.deepEqual(sockets.host.messages,['paired:'+b.id]);
@@ -52,6 +60,7 @@ test('signed direct routing, persistent IDs, replay rejection, exclusivity and r
  const oldViewer=sockets.viewer;oldViewer.close();
  await room.webSocketClose(oldViewer);
  assert.equal(sockets.host.readyState,3);
+ assert.equal(await presence(b,a.id),false);
  assert.equal(await call(a,'host'),101);
  assert.equal(await call(b,'viewer'),101);
  await room.webSocketClose(oldViewer);

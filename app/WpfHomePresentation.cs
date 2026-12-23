@@ -44,7 +44,7 @@ internal sealed class WpfHomePresentation : IDisposable
         if(disposed)return;
         peerPresenceBadge.Visibility=online.HasValue?W.Visibility.Visible:W.Visibility.Collapsed;
         var text=Find<C.TextBlock>("PeerPresence");
-        text.Text=online==true?"●  Online":online==false?"●  Offline":"";
+        text.Text=online==true?"●  Διαθέσιμο":online==false?"●  Μη διαθέσιμο":"";
         text.Foreground=WpfDesign.Brush(online==true?"#63DAB7":"#E3A0A9");
         peerPresenceBadge.Background=WpfDesign.Brush(online==true?"#263D3A":"#432A35");
         peerPresenceBadge.BorderBrush=WpfDesign.Brush(online==true?"#4E8D79":"#80505E");
