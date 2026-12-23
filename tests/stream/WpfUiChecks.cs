@@ -27,8 +27,8 @@ internal static class WpfUiChecks
         int clicks=0;join.Click+=(_,_)=>clicks++;
         using(var view=new WpfHomePresentation(owner,native,own,peer,password,copy,join,settings,history,update,exit,stop,resume,retry,status,progress,connecting,_=>{})){
             owner.Show();F.Application.DoEvents();
-            Check(view.Find<C.ContentControl>("BrandIcon").Content is C.Image logo&&ReferenceEquals(logo.Source,AppBrand.Logo),"home uses the executable's canonical logo");
-            Check(view.Find<C.ContentControl>("FooterLogo").Content is C.Image footerLogo&&ReferenceEquals(footerLogo.Source,AppBrand.Logo),"footer shares the same logo");
+            Check(view.Find<C.ContentControl>("BrandIcon").Content is C.Border logo&&logo.OpacityMask is M.ImageBrush logoMask&&ReferenceEquals(logoMask.ImageSource,AppBrand.Logo),"home gradient logo uses the executable's canonical mark");
+            Check(view.Find<C.ContentControl>("FooterLogo").Content is C.Border footerLogo&&footerLogo.OpacityMask is M.ImageBrush footerMask&&ReferenceEquals(footerMask.ImageSource,AppBrand.Logo),"footer gradient logo uses the executable's canonical mark");
             Check(view.Find<C.TextBox>("DeviceId").IsReadOnly,"local ID is selectable and read-only");
             view.Find<C.TextBox>("PeerId").Text="987 654 321";
             Check(peer.Text=="987 654 321","peer edit reaches existing connection state");
