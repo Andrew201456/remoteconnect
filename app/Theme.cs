@@ -4,24 +4,24 @@ using System.Drawing.Drawing2D;
 
 internal static class Theme
 {
-    internal static readonly Color Night=Color.FromArgb(16,18,31), Card=Color.FromArgb(25,28,47),
-        Device=Color.FromArgb(31,35,59), Field=Color.FromArgb(17,20,37),
-        Line=Color.FromArgb(53,61,92), Muted=Color.FromArgb(169,177,209),
-        Text=Color.FromArgb(245,245,255), Accent=Color.FromArgb(166,159,255), OnAccent=Color.FromArgb(24,18,55),
-        Button=Color.FromArgb(39,44,73), Selected=Color.FromArgb(62,54,112), Danger=Color.FromArgb(102,45,49),
-        Hover=Color.FromArgb(54,63,103), Ready=Color.FromArgb(151,221,176), Error=Color.FromArgb(255,163,153),
-        Viewer=Color.FromArgb(11,13,13);
+    internal static readonly Color Night=Color.FromArgb(15,11,27), Card=Color.FromArgb(27,21,44),
+        Device=Color.FromArgb(39,30,62), Field=Color.FromArgb(19,14,34),
+        Line=Color.FromArgb(78,63,110), Muted=Color.FromArgb(181,169,207),
+        Text=Color.FromArgb(247,243,255), Accent=Color.FromArgb(185,160,255), OnAccent=Color.FromArgb(28,19,49),
+        Button=Color.FromArgb(48,39,71), Selected=Color.FromArgb(82,63,132), Danger=Color.FromArgb(59,39,86),
+        Hover=Color.FromArgb(67,53,99), Ready=Color.FromArgb(198,178,255), Error=Color.FromArgb(213,194,255),
+        Viewer=Color.FromArgb(9,7,17);
 
-    // Connected-session palette, separate from the main application theme.
-    internal static readonly Color SessionRail=Color.FromArgb(24,22,33),
-        SessionLine=Color.FromArgb(83,75,99),SessionButtonTop=Color.FromArgb(51,48,61),
-        SessionButtonBottom=Color.FromArgb(39,36,49),SessionButtonEdge=Color.FromArgb(75,69,87),
-        SessionSelectedTop=Color.FromArgb(76,53,125),SessionSelectedBottom=Color.FromArgb(43,34,76),
-        SessionSelectedEdge=Color.FromArgb(166,125,255);
+    // Connected-session palette follows the same deep-violet product identity.
+    internal static readonly Color SessionRail=Color.FromArgb(24,18,39),
+        SessionLine=Color.FromArgb(78,63,110),SessionButtonTop=Color.FromArgb(55,43,82),
+        SessionButtonBottom=Color.FromArgb(39,30,61),SessionButtonEdge=Color.FromArgb(82,66,113),
+        SessionSelectedTop=Color.FromArgb(91,64,151),SessionSelectedBottom=Color.FromArgb(52,37,89),
+        SessionSelectedEdge=Color.FromArgb(185,160,255);
 
     // Session settings reuse the FlameDesk violet theme instead of a separate gray palette.
-    internal static readonly Color GraphitePanel=Color.FromArgb(23,21,44),
-        GraphiteButton=Button,GraphiteHover=Hover,GraphiteLine=Color.FromArgb(76,69,107),
+    internal static readonly Color GraphitePanel=Color.FromArgb(26,20,45),
+        GraphiteButton=Button,GraphiteHover=Hover,GraphiteLine=Color.FromArgb(76,61,108),
         GraphiteText=Text,GraphiteMuted=Muted,GraphiteSelected=Selected,
         GraphiteAccent=Accent,GraphiteReady=Ready;
 
