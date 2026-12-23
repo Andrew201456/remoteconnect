@@ -45,9 +45,9 @@ internal sealed class WpfHomePresentation : IDisposable
         peerPresenceBadge.Visibility=online.HasValue?W.Visibility.Visible:W.Visibility.Collapsed;
         var text=Find<C.TextBlock>("PeerPresence");
         text.Text=online==true?"●  Διαθέσιμο":online==false?"●  Μη διαθέσιμο":"";
-        text.Foreground=WpfDesign.Brush(online==true?"#C9B2FF":"#A995C7");
-        peerPresenceBadge.Background=WpfDesign.Brush(online==true?"#392B59":"#2D2346");
-        peerPresenceBadge.BorderBrush=WpfDesign.Brush(online==true?"#A783E8":"#69558D");
+        text.Foreground=WpfDesign.Brush(online==true?"#8FE6B8":"#B69BCF");
+        peerPresenceBadge.Background=WpfDesign.Brush(online==true?"#173C31":"#2D2346");
+        peerPresenceBadge.BorderBrush=WpfDesign.Brush(online==true?"#3D9B70":"#69558D");
     }
     internal W.FrameworkElement View=>root;
     internal WpfHomePresentation(F.Control container,F.Control native,F.TextBox own,F.TextBox peer,F.TextBox secret,
@@ -128,11 +128,13 @@ internal sealed class WpfHomePresentation : IDisposable
         void SyncStatus(){
             bool online=status.Text.StartsWith("Online",StringComparison.Ordinal);
             bool active=status.Text.StartsWith("Ενεργή",StringComparison.Ordinal);
-            var color=WpfDesign.Brush(online||active?"#C9B2FF":"#B69BCF");
+            var color=WpfDesign.Brush(online||active?"#65DDA5":"#B69BCF");
             Find<C.TextBlock>("ConnectionStatus").Text=status.Text;
             Find<System.Windows.Shapes.Ellipse>("StatusDot").Fill=color;
             Find<System.Windows.Shapes.Ellipse>("HeaderStatusDot").Fill=color;
-            Find<C.TextBlock>("HeaderStatus").Text=connecting.Visible?"Σύνδεση…":active?"Σε σύνδεση":online?"Διαθέσιμο":"Σε αναμονή";
+            var headerStatus=Find<C.TextBlock>("HeaderStatus");
+            headerStatus.Text=connecting.Visible?"Σύνδεση…":active?"Σε σύνδεση":online?"Online":"Σε αναμονή";
+            headerStatus.Foreground=WpfDesign.Brush(online||active?"#8FE6B8":"#D4C7EA");
             SetOnlinePulse(online&&!connecting.Visible);
             Find<C.ProgressBar>("Connecting").Visibility=connecting.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
         }
@@ -182,8 +184,8 @@ internal sealed class WpfHomePresentation : IDisposable
         // A short staggered reveal makes the home screen feel intentional without
         // running a permanent animation loop or touching the remote video pipeline.
         var sequence=new (string Name,int Delay,int Distance)[]{
-            ("HomeHeaderFrame",0,8),("Introduction",65,12),
-            ("LocalCard",130,16),("RemoteCard",205,16)};
+            ("HomeHeaderFrame",0,8),
+            ("LocalCard",90,16),("RemoteCard",165,16)};
         foreach(var item in sequence){
             var element=Find<W.FrameworkElement>(item.Name);
             if(element.Visibility!=W.Visibility.Visible)continue;
@@ -454,7 +456,7 @@ internal sealed class WpfHomePresentation : IDisposable
         remote.Margin=new W.Thickness(stack?0:12,0,0,0);
         cards.ColumnDefinitions[0].Width=new W.GridLength(1,W.GridUnitType.Star);
         cards.ColumnDefinitions[1].Width=stack?new W.GridLength(0):new W.GridLength(1,W.GridUnitType.Star);
-        Find<C.StackPanel>("Introduction").Visibility=stack||root.ActualHeight<590?W.Visibility.Collapsed:W.Visibility.Visible;
+        Find<C.StackPanel>("Introduction").Visibility=W.Visibility.Collapsed;
         Find<C.Border>("HeaderBadge").Visibility=root.ActualWidth<1040?W.Visibility.Collapsed:W.Visibility.Visible;
         Find<C.Grid>("HomeHeader").Margin=new W.Thickness(stack?16:28,10,12,10);
         Find<C.ScrollViewer>("WorkspaceScroll").Padding=new W.Thickness(stack?20:42,roomy?24:8,stack?20:42,roomy?32:16);
@@ -464,7 +466,7 @@ internal sealed class WpfHomePresentation : IDisposable
         Find<C.Button>("Connect").Height=stack?47:50;
         Find<C.TextBlock>("BrandSubtitle").Visibility=root.ActualWidth<1380?W.Visibility.Collapsed:W.Visibility.Visible;
         Find<C.TextBlock>("BrandTitle").FontSize=stack?23:30;
-        Find<C.TextBlock>("IntroTitle").FontSize=roomy?36:30;
+        
         Find<C.StackPanel>("Introduction").Margin=new W.Thickness(0,0,0,roomy?24:18);
         foreach(var name in new[]{"LocalTitle","RemoteTitle"})Find<C.TextBlock>(name).FontSize=stack?18:23;
         foreach(var name in new[]{"LocalIcon","RemoteIcon"}){
