@@ -1732,7 +1732,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     var sessionRoot=(TableLayoutPanel)sessionToolbar.Parent!;
     var settingsButton=controls.OfType<Button>().Single(b=>b.Name=="LiveStreamOptionsButton");
     Check(!controls.Any(c=>c.Name=="SessionUac"),"viewer toolbar has no external RDP launcher");
-    Check(Theme.SessionSelectedTop==Color.FromArgb(76,53,125)&&Theme.SessionSelectedBottom==Color.FromArgb(43,34,76)&&Theme.SessionSelectedEdge==Color.FromArgb(166,125,255),
+    Check(Theme.SessionSelectedTop==Color.FromArgb(91,64,151)&&Theme.SessionSelectedBottom==Color.FromArgb(52,37,89)&&Theme.SessionSelectedEdge==Color.FromArgb(185,160,255),
         "connected toolbar selected states use violet instead of orange");
     Check(controls.OfType<Control>().Single(c=>c.Name=="SessionHandle").Cursor==Cursors.SizeAll,
         "collapsed session toolbar handle uses the Windows move cursor");
