@@ -82,7 +82,7 @@ test('signed direct routing, persistent IDs, replay rejection, exclusivity and r
    assert.equal(await credit(),204);
  }
  // The very first uncredited connection remains counted; successes cannot clear it.
- for(let i=0;i<11;i++){
+ for(let i=0;i<59;i++){
    sockets.viewer.close();await room.webSocketClose(sockets.viewer);
    assert.equal(await call(a,'host'),101);
    assert.equal(await call(b,'viewer'),101);
