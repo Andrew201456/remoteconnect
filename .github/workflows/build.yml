@@ -21,7 +21,7 @@ permissions:
   actions: write
 concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'remoteconnect-stable' || github.ref }}
-  # Only an explicitly marked superseding build may interrupt a running build.
+  # Explicit superseding release commits replace stale or stalled builds.
   cancel-in-progress: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[supersede-build]') }}
 jobs:
   build:
