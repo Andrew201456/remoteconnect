@@ -27,7 +27,7 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      APP_VERSION: ${{ github.event.inputs.release_version || format('1.0.{0}', github.run_number) }}
+      APP_VERSION: ${{ contains(github.event.head_commit.message, '[release-v1.1.0]') && '1.1.0' || github.event.inputs.release_version || format('1.0.{0}', github.run_number) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -180,6 +180,12 @@ jobs:
             installer-output/FlameDesk-Setup.exe
             installer-output/FlameDesk-Service-Setup.exe
           if-no-files-found: error
+      - name: Verify presence-aware relay deployment
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $relay = Invoke-RestMethod -Uri 'https://remoteconnect.asmylonas8.workers.dev/health' -TimeoutSec 15
+          if (!$relay.ok -or $relay.version -lt 8) { throw "Presence-aware relay v8 is not deployed; refusing to publish an incomplete release." }
       - name: Publish stable Windows release
         if: github.ref == 'refs/heads/main'
         shell: pwsh
