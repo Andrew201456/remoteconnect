@@ -74,7 +74,7 @@ export class Directory extends DurableObject {
     const presence=/^\/v2\/presence\/([1-9]\d{8})$/.exec(path);
     if(presence&&req.method==="GET"){
       if(!await store.get("device:"+presence[1]))return fail(404);
-      return this.env.ROOMS.get(this.env.ROOMS.idFromName("direct:"+presence[1])).fetch("https://room/status");
+      return this.env.ROOMS.get(this.env.ROOMS.idFromName("direct:"+presence[1])).fetch(new Request("https://room/status"));
     }
     // Only the registered host may credit an authenticated connection, bound to its exact listener nonce.
     const authenticated=/^\/v2\/direct\/([1-9]\d{8})\/authenticated\/([a-f0-9]{32})$/.exec(path);
