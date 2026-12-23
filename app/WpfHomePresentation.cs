@@ -18,7 +18,7 @@ internal sealed class WpfHomePresentation : IDisposable
     static bool MotionAllowed=>W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast;
     Version? availableVersion;
     bool deferred;
-    string ReleaseCaption=>deferred?"Μετά τη σύνδεση":availableVersion!=null?"Update Available":"Έλεγχος νέων εκδόσεων";
+    string ReleaseCaption=>deferred?"Μετά τη σύνδεση":availableVersion!=null?"Νέα έκδοση διαθέσιμη":"Έλεγχος ενημερώσεων";
     internal void ShowRelease(Version? version,bool queued){
         availableVersion=version;deferred=queued;
         var button=Find<C.Button>("Update");
