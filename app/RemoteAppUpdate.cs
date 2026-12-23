@@ -74,7 +74,8 @@ internal sealed partial class RemoteForm
     bool RemoteUpdateEnabled=>CanControl&&session?.RemoteUpdates==true&&remoteUpdatePending==0&&TryDesktopInputEpoch(out _);
 
     void SyncUpdateGlow(){
-        bool mismatch=CanControl&&session?.HostVersion is Version host&&host!=ViewerVersion;
+        bool mismatch=CanControl&&session?.HostVersion is Version host&&
+            (host!=ViewerVersion||(pendingRelease is Version latest&&host<latest));
         bool glow=mismatch&&remoteUpdatePending==0&&(ViewerBehind||remoteUpdateButton.Enabled);
         bool overflow=sessionBar.ClientSize.Width<LogicalToDeviceUnits(480);
         remoteUpdateButton.SetUpdateGlow(glow&&!overflow);
