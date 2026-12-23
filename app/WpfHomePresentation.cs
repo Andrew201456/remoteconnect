@@ -531,7 +531,7 @@ internal sealed class WpfHomePresentation : IDisposable
  <LinearGradientBrush x:Key="HomeButton" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#4A3A6B"/><GradientStop Offset="1" Color="#302447"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeIcon" StartPoint="0,0" EndPoint=".85,1"><GradientStop Color="#B995FF"/><GradientStop Offset=".48" Color="#895BE5"/><GradientStop Offset="1" Color="#6840C4"/></LinearGradientBrush>
  <Style x:Key="HomeCard" TargetType="Border"><Setter Property="CornerRadius" Value="20"/><Setter Property="Padding" Value="24"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#46536A"/><Setter Property="Background" Value="{StaticResource HomeGlass}"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#030711" BlurRadius="30" ShadowDepth="9" Opacity=".42"/></Setter.Value></Setter></Style>
- <Style x:Key="IconBadge" TargetType="Border"><Setter Property="Width" Value="58"/><Setter Property="Height" Value="58"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="{StaticResource HomeIcon}"/><Setter Property="BorderBrush" Value="#FFB16B"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="14"/></Style>
+ <Style x:Key="IconBadge" TargetType="Border"><Setter Property="Width" Value="58"/><Setter Property="Height" Value="58"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="{StaticResource HomeIcon}"/><Setter Property="BorderBrush" Value="#A783E8"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="14"/></Style>
 </ResourceDictionary>
 """;
     const string Layout="""
