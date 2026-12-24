@@ -17,6 +17,17 @@ export default {
   async fetch(req,env) {
     const path=new URL(req.url).pathname;
     if(path==="/"||path==="/health") return Response.json({app:"RemoteConnect",version:8,ok:true});
+    if(path==="/updates/latest"&&req.method==="GET") {
+      const key=new Request(new URL("/updates/latest",req.url).href);
+      const cache=caches.default;
+      const hit=await cache.match(key); if(hit)return hit;
+      const upstream=await fetch("https://api.github.com/repos/Andrew201456/remoteconnect/releases/latest",{headers:{"User-Agent":"FlameDesk-Update-Relay","Accept":"application/vnd.github+json"},cf:{cacheTtl:300,cacheEverything:true}});
+      if(!upstream.ok)return new Response("Update metadata temporarily unavailable",{status:503,headers:{"Retry-After":"300"}});
+      const data=await upstream.json();
+      if(data.draft||data.prerelease||!/^v\d+\.\d+\.\d+$/.test(data.tag_name)||!Array.isArray(data.assets))return fail(502);
+      const response=Response.json(data,{headers:{"Cache-Control":"public, max-age=300"}});
+      await cache.put(key,response.clone()); return response;
+    }
     if(!path.startsWith("/v2/")) return fail(404);
     return env.DIRECTORY.get(env.DIRECTORY.idFromName("private-v2")).fetch(req);
   }
