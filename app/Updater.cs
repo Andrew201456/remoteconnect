@@ -114,15 +114,15 @@ internal static class Updater
         try{
         var now=DateTimeOffset.UtcNow;
         if(cachedManifest!=null&&now<manifestExpires)return cachedManifest;
-        if(now<manifestRetryAt)throw new IOException("Το GitHub έχει περιορίσει προσωρινά τους ελέγχους ενημερώσεων. Δοκίμασε αργότερα.");
+        if(now<manifestRetryAt)throw new IOException("Ο διακομιστής ενημερώσεων δεν είναι προσωρινά διαθέσιμος. Δοκίμασε αργότερα.");
         using var request=new HttpRequestMessage(HttpMethod.Get,
-            "https://api.github.com/repos/"+Repo+"/releases/latest");
+            "https://remoteconnect.asmylonas8.workers.dev/updates/latest");
         using var response=await Http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
-        if((int)response.StatusCode==429||response.StatusCode==System.Net.HttpStatusCode.Forbidden){
+        if((int)response.StatusCode==429||response.StatusCode==System.Net.HttpStatusCode.Forbidden||response.StatusCode==System.Net.HttpStatusCode.ServiceUnavailable){
             manifestRetryAt=response.Headers.RetryAfter?.Date??(DateTimeOffset.UtcNow+(response.Headers.RetryAfter?.Delta??TimeSpan.FromMinutes(15)));
             if(response.Headers.TryGetValues("X-RateLimit-Reset",out var resets)&&long.TryParse(resets.FirstOrDefault(),out long reset)&&reset>0&&reset<253402300799L)
                 manifestRetryAt=DateTimeOffset.FromUnixTimeSeconds(reset).AddSeconds(5)>manifestRetryAt?DateTimeOffset.FromUnixTimeSeconds(reset).AddSeconds(5):manifestRetryAt;
-            throw new IOException("Το GitHub έχει περιορίσει προσωρινά τους ελέγχους ενημερώσεων. Δοκίμασε αργότερα.");
+            throw new IOException("Ο διακομιστής ενημερώσεων δεν είναι προσωρινά διαθέσιμος. Δοκίμασε αργότερα.");
         }
         response.EnsureSuccessStatusCode();
         cachedManifest=await response.Content.ReadAsStringAsync(token);
