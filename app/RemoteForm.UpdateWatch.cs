@@ -1,6 +1,6 @@
 internal sealed partial class RemoteForm
 {
-    readonly System.Windows.Forms.Timer releaseTimer=new(){Interval=30*1000};
+    readonly System.Windows.Forms.Timer releaseTimer=new(){Interval=15*60*1000};
     CancellationTokenSource? releaseCheck;
     Updater.Release? pendingRelease;
     bool updateQueued;
