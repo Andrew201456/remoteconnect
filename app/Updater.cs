@@ -105,14 +105,30 @@ internal static class Updater
         return new(appVersion,new Uri(url),size,digest[7..]);
     }
 
+    static readonly SemaphoreSlim ManifestGate=new(1,1);
+    static string? cachedManifest;
+    static DateTimeOffset manifestExpires,manifestRetryAt;
     static async Task<string> FetchManifestAsync(CancellationToken token)
     {
+        await ManifestGate.WaitAsync(token);
+        try{
+        var now=DateTimeOffset.UtcNow;
+        if(cachedManifest!=null&&now<manifestExpires)return cachedManifest;
+        if(now<manifestRetryAt)throw new IOException("Το GitHub έχει περιορίσει προσωρινά τους ελέγχους ενημερώσεων. Δοκίμασε αργότερα.");
         using var request=new HttpRequestMessage(HttpMethod.Get,
-            "https://api.github.com/repos/"+Repo+"/releases/latest?check="+DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        request.Headers.CacheControl=new System.Net.Http.Headers.CacheControlHeaderValue{NoCache=true,NoStore=true};
+            "https://api.github.com/repos/"+Repo+"/releases/latest");
         using var response=await Http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
+        if((int)response.StatusCode==429||response.StatusCode==System.Net.HttpStatusCode.Forbidden){
+            manifestRetryAt=response.Headers.RetryAfter?.Date??(DateTimeOffset.UtcNow+(response.Headers.RetryAfter?.Delta??TimeSpan.FromMinutes(15)));
+            if(response.Headers.TryGetValues("X-RateLimit-Reset",out var resets)&&long.TryParse(resets.FirstOrDefault(),out long reset)&&reset>0&&reset<253402300799L)
+                manifestRetryAt=DateTimeOffset.FromUnixTimeSeconds(reset).AddSeconds(5)>manifestRetryAt?DateTimeOffset.FromUnixTimeSeconds(reset).AddSeconds(5):manifestRetryAt;
+            throw new IOException("Το GitHub έχει περιορίσει προσωρινά τους ελέγχους ενημερώσεων. Δοκίμασε αργότερα.");
+        }
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsStringAsync(token);
+        cachedManifest=await response.Content.ReadAsStringAsync(token);
+        manifestExpires=DateTimeOffset.UtcNow.AddMinutes(15);
+        return cachedManifest;
+        }finally{ManifestGate.Release();}
     }
 
     public static async Task<Release?> CheckAsync(CancellationToken token)=>
