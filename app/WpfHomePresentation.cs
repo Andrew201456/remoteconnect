@@ -129,11 +129,11 @@ internal sealed class WpfHomePresentation : IDisposable
             bool online=status.Text.StartsWith("Online",StringComparison.Ordinal);
             bool active=status.Text.StartsWith("Ενεργή",StringComparison.Ordinal);
             var color=WpfDesign.Brush(online||active?"#65DDA5":"#B69BCF");
-            Find<C.TextBlock>("ConnectionStatus").Text=status.Text;
+            Find<C.TextBlock>("ConnectionStatus").Text=connecting.Visible?"Σύνδεση":status.Text;
             Find<System.Windows.Shapes.Ellipse>("StatusDot").Fill=color;
             Find<System.Windows.Shapes.Ellipse>("HeaderStatusDot").Fill=color;
             var headerStatus=Find<C.TextBlock>("HeaderStatus");
-            headerStatus.Text=connecting.Visible?"Σύνδεση…":active?"Σε σύνδεση":online?"Online":"Σε αναμονή";
+            headerStatus.Text=connecting.Visible?"Σύνδεση":active?"Σε σύνδεση":online?"Online":"Σε αναμονή";
             headerStatus.Foreground=WpfDesign.Brush(online||active?"#8FE6B8":"#D4C7EA");
             SetOnlinePulse(online&&!connecting.Visible);
             Find<C.ProgressBar>("Connecting").Visibility=connecting.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
