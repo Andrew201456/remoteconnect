@@ -56,8 +56,11 @@ internal static class WpfUiChecks
             Check(clicks==1,"one click executes one existing command");
             join.Enabled=false;Check(!view.Find<C.Button>("Connect").IsEnabled,"busy state disables connection");join.Enabled=true;
             status.Text="Έλεγχος WebRTC P2P…";connecting.Visible=true;
-            Check(view.Find<C.TextBlock>("ConnectionStatus").Text==status.Text&&view.Find<C.ProgressBar>("Connecting").Visibility==W.Visibility.Visible,"handshake state and progress stay synchronized");
-            connecting.Visible=false;Check(view.Find<C.ProgressBar>("Connecting").Visibility==W.Visibility.Collapsed,"idle removes connection progress");
+            Check(view.Find<C.TextBlock>("ConnectionStatus").Text=="Σύνδεση"&&view.Find<C.ProgressBar>("Connecting").Visibility==W.Visibility.Visible,"connection progress hides technical handshake status");
+            status.Text="Έλεγχος κωδικού στο άλλο PC…";
+            Check(view.Find<C.TextBlock>("ConnectionStatus").Text=="Σύνδεση","technical status changes remain hidden while connecting");
+            connecting.Visible=false;status.Text="Λάθος κωδικός πρόσβασης.";
+            Check(view.Find<C.ProgressBar>("Connecting").Visibility==W.Visibility.Collapsed&&view.Find<C.TextBlock>("ConnectionStatus").Text==status.Text,"idle removes progress and displays connection errors");
             update.SetUpdateIndicator(true,52);progress.Text="Λήψη νέας έκδοσης · 52%";progress.Visible=true;
             Check(view.Find<C.TextBlock>("UpdateStatus").Text==progress.Text&&view.Find<C.ProgressBar>("Download").Visibility==W.Visibility.Visible,"update progress remains visible outside scrolling content");
             progress.Visible=false;
