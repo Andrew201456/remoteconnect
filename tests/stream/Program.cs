@@ -1781,11 +1781,11 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     form.SetConnectionProgress(true);
     connectionStatus.Text="Έλεγχος WebRTC P2P…";
     statusStrip.PerformLayout();form.PerformLayout();Application.DoEvents();
-    Check(!connectionStatus.Visible&&connectingTitle.Visible&&connectingTitle.Text=="Έλεγχος WebRTC P2P…"&&
+    Check(!connectionStatus.Visible&&connectingTitle.Visible&&connectingTitle.Text=="Σύνδεση"&&
         connectionLoading.Visible&&statusStrip.ClientRectangle.Contains(connectionLoading.Bounds)&&
         connectionLoading.Width>100&&connectionLoading.Top-connectingTitle.Bottom>=8&&
         statusStrip.Margin.Bottom>=8,
-        "outgoing connection shows its current handshake stage with a spaced loading bar");
+        "outgoing connection hides technical handshake stages and shows a spaced loading bar");
     form.SetConnectionProgress(false);
     connectionStatus.Text="Το άλλο PC δεν είναι διαθέσιμο.";
     Check(connectionStatus.Visible&&!connectionLoading.Visible&&!connectingTitle.Visible&&
