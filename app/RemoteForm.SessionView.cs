@@ -214,6 +214,8 @@ internal sealed partial class RemoteForm
     void PresentLatestDesktop()
     {
         if(!CanControl||!Visible||WindowState==FormWindowState.Minimized||latestDesktop is not { } slot)return;
+        if(Interlocked.Exchange(ref slot.ClickRejected,0)!=0)
+            ShowSessionNotice("Απορρίφθηκε κλικ στο άλλο PC · Έλεγξε τα δικαιώματα του παραθύρου");
         if(Interlocked.Exchange(ref slot.SystemActionResult,null) is { } result){
             ShowSessionNotice(result);
         }

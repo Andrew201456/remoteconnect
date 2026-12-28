@@ -170,6 +170,8 @@ internal sealed partial class RemoteForm
         var point=ViewerBox.RemotePoint(e.Location,imageRect);
         int x=point.X,y=point.Y;
         int button = PointerButton(e.Button);
+        // Multiple pressed buttons are still a drag. A zero move means none.
+        if(type=="move"&&button==0&&e.Button!=MouseButtons.None)button=1;
         if ((type == "down" || type == "up") && button == 0) return;
         long stamp=0;
         if(type=="move"){
@@ -229,11 +231,20 @@ internal sealed partial class RemoteForm
                 return true;
             }
         }else if(p.Type=="move"){
+            // Capture loss or a desktop switch can swallow MouseUp. Balance only
+            // this session's presses, before moving, never replay a blocked click.
+            ReleaseOrphanedDrag(heldButtons,p.Button,MouseButton);
             return heldButtons.Count==0&&p.Button==0
                 ?RemotePointer.MoveForHover(point,virtualScreen)
                 :RemotePointer.Send(point,virtualScreen);
         }
         return false;
+    }
+
+    internal static void ReleaseOrphanedDrag(HashSet<int> held,int movingButton,Action<int,bool> send){
+        if(movingButton!=0||held.Count==0)return;
+        foreach(int button in held)send(button,true);
+        held.Clear();
     }
 
     internal static int PointerButton(MouseButtons button) => button switch {

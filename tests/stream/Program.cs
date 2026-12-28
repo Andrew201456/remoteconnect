@@ -244,6 +244,26 @@ Check(RemoteForm.PointerButton(MouseButtons.XButton1)==4&&RemoteForm.PointerButt
 Check(RemoteForm.MouseButtonEvent(4,false)==(0x0080u,1)&&RemoteForm.MouseButtonEvent(4,true)==(0x0100u,1),"back button press and release");
 Check(RemoteForm.MouseButtonEvent(5,false)==(0x0080u,2)&&RemoteForm.MouseButtonEvent(5,true)==(0x0100u,2),"forward button press and release");
 Check(RemoteForm.MouseButtonEvent(1,false)==(2u,0)&&RemoteForm.MouseButtonEvent(1,true)==(4u,0),"left button unchanged");
+Check(RemoteForm.CanStartInstallationSession(true,false,false,false)&&
+    !RemoteForm.CanStartInstallationSession(true,true,false,false)&&
+    !RemoteForm.CanStartInstallationSession(true,false,true,false)&&
+    !RemoteForm.CanStartInstallationSession(true,false,false,true)&&
+    !RemoteForm.CanStartInstallationSession(false,false,false,false),
+    "local installation mode requires a configured idle unpaused host");
+{
+    var stuck=new HashSet<int>{1,4};
+    var releases=new List<int>();
+    void Balance(int b,bool up){Check(up,"drag recovery never presses");releases.Add(b);}
+    RemoteForm.ReleaseOrphanedDrag(stuck,1,Balance);
+    Check(releases.Count==0&&stuck.Count==2,"normal drag survives movement");
+    RemoteForm.ReleaseOrphanedDrag(stuck,0,Balance);
+    RemoteForm.ReleaseOrphanedDrag(stuck,0,Balance);
+    Check(stuck.Count==0&&releases.Count==2&&releases.Contains(1)&&releases.Contains(4),
+        "first hover after lost button-up releases owned buttons exactly once");
+    Check(!new Packet("auth").ClickFeedback&&
+        System.Text.Json.JsonSerializer.Deserialize<Packet>(System.Text.Json.JsonSerializer.Serialize(new Packet("auth",ClickFeedback:true)))!.ClickFeedback,
+        "click feedback is opt-in and survives handshake serialization");
+}
 var virtualScreen=new Rectangle(-1920,-240,4480,1680);
 Check(RemoteForm.MouseQueued(0x00020000)&&RemoteForm.MouseQueued(0x00040000)&&
     !RemoteForm.MouseQueued(0x00000006)&&!RemoteForm.MouseQueued(0x00080000),

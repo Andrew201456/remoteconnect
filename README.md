@@ -9,6 +9,12 @@ Use **FlameDesk.exe** or **FlameDesk-Setup.exe** from GitHub Releases on both Wi
 
 Existing restricted settings still require the previous peer identity. To switch to access from any PC with the password, explicitly save a fresh password in Settings. Do not reuse the old password. The host stores its password locally under Windows DPAPI. The viewer clears the password field on connection. Use only with permission.
 
+## Installer windows on Windows
+
+If a normal session can see the desktop but Windows rejects clicks in an elevated application, disconnect first. At the host, right-click the FlameDesk tray icon and select **Εγκαταστάσεις για μία σύνδεση**. This option is available on an idle, configured host with incoming access enabled. Approve Windows elevation as the same Windows account. Changing users is unsupported.
+
+Connect again and have the person at the host verify the authenticated viewer ID before accepting. Only do this for a trusted operator. This grants full administrator control for the session, not just access to the installer. The app closes on disconnect. Open it normally for subsequent sessions. No service change is required.
+
 ## Updates
 With no active session, select Έλεγχος για ενημερώσεις at the bottom of the main window. If a newer stable version exists, the app downloads it from this repository’s GitHub Releases, checks the size, SHA-256 digest and version, replaces itself and restarts. The previous executable is kept alongside it with a .previous suffix. Older FlameSupport and RemoteConnect installs can update in place with their existing device keys and access settings. Updates trust this GitHub repository and HTTPS. This is not an Authenticode signature. No GitHub token is embedded in the client.
 

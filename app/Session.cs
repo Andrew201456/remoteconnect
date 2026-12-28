@@ -40,6 +40,8 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     uint KeyboardLayout=0,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     bool PauseNoticeUpdates=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    bool ClickFeedback=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Conversation=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? ChatText=null);
 
@@ -118,7 +120,7 @@ internal sealed partial class Session : IDisposable
         LiveAudio=true;
         return true;
     }
-    public bool LiveTuning,WindowsEncoder,FfmpegEncoder,DesktopStatus,SystemActions,RemoteUpdates,KeyboardLayoutSync,PauseNoticeUpdates;
+    public bool LiveTuning,WindowsEncoder,FfmpegEncoder,DesktopStatus,SystemActions,RemoteUpdates,KeyboardLayoutSync,PauseNoticeUpdates,ClickFeedback;
     public int HardwareEncoders;
     int disposed, closing;
     public Session(string room, bool host)

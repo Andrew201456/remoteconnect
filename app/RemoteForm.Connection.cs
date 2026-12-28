@@ -53,7 +53,7 @@ internal sealed partial class RemoteForm
     }
     async Task StartAsync(bool asHost,string password,string hostId,bool preferRelay=false,ViewerUpdateReconnect? reconnect=null)
     {
-        if(session!=null||busy||closing)return;
+        if(session!=null||busy||closing||(!asHost&&Program.InstallationSession))return;
         Session? current=null;
         try {
             if(directory.Id==null||(asHost&&!Configured))return;
@@ -220,7 +220,7 @@ internal sealed partial class RemoteForm
                         StreamTrace.Write($"H264 viewer decoder ready={viewerVideoAvailable}");
                         await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:true,
                             Quality:qualityMode,StreamV3:true,StreamV4:true,ClipboardText:true,ClipboardImages:true,ClipboardFiles:allowClipboardFiles,ClipboardFileOptIn:true,
-                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,AudioOptIn:true,IdleProbe:true,Conversation:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true,RtcVideoLane:!preferRelay,KeyboardLayoutSync:true,PauseNoticeUpdates:true));
+                            MultiMonitor:true,CursorSync:true,VideoH264:viewerVideoAvailable,Avc444:viewerAvc444Available,LiveTuning:true,LiveAudio:true,AudioOptIn:true,IdleProbe:true,Conversation:true,DesktopStatus:true,LanTransport:!preferRelay,SystemActions:true,RtcTransport:!preferRelay,DirtyTiles:viewerAvc444Available,RemoteUpdates:true,RtcVideoLane:!preferRelay,KeyboardLayoutSync:true,PauseNoticeUpdates:true,ClickFeedback:true));
                     }
                 }
                 else throw new CryptographicException("Invalid peer identity.");
@@ -273,9 +273,10 @@ internal sealed partial class RemoteForm
                 s.RtcCapable=s.StreamV4&&p.RtcTransport;
                 s.RtcVideoLane=s.RtcCapable&&p.RtcVideoLane;
                 s.SystemActions=s.StreamV4&&p.SystemActions;
-                s.RemoteUpdates=s.DesktopStatus&&p.RemoteUpdates;
+                s.RemoteUpdates=!Program.InstallationSession&&s.DesktopStatus&&p.RemoteUpdates;
                 s.KeyboardLayoutSync=s.DesktopStatus&&p.KeyboardLayoutSync;
                 s.PauseNoticeUpdates=s.DesktopStatus&&p.PauseNoticeUpdates;
+                s.ClickFeedback=s.DesktopStatus&&p.ClickFeedback;
                 s.IdleProbe=s.StreamV4&&p.IdleProbe;
                 s.Conversation=s.StreamV4&&p.Conversation;
                 BindConversation(s);
@@ -294,7 +295,7 @@ internal sealed partial class RemoteForm
                 s.Authenticated = true;
                 if(s.Host)
                     await s.SendAsync(new Packet("auth",BinaryFrames:true,DeltaFrames:true,StreamV2:s.StreamV2,StreamV3:s.StreamV3,StreamV4:s.StreamV4,ClipboardText:s.ClipboardText,MultiMonitor:s.MultiMonitor,CursorSync:s.CursorSync,VideoH264:s.VideoH264,Avc444:s.Avc444,LiveTuning:s.LiveTuning,LiveAudio:s.LiveAudio,AudioOptIn:s.AudioOptIn,IdleProbe:s.IdleProbe,Conversation:s.Conversation,
-                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates,ClipboardFileOptIn:s.ClipboardFileOptIn,RtcVideoLane:s.RtcVideoLane,KeyboardLayoutSync:s.KeyboardLayoutSync,PauseNoticeUpdates:s.PauseNoticeUpdates));
+                        WindowsEncoder:s.WindowsEncoder,FfmpegEncoder:s.FfmpegEncoder,HardwareEncoders:s.HardwareEncoders,DesktopStatus:s.DesktopStatus,LanTransport:s.LanCapable,SystemActions:s.SystemActions,RtcTransport:s.RtcCapable,DirtyTiles:s.DirtyTiles,ClipboardImages:s.ClipboardImages,ClipboardFiles:s.ClipboardFiles,RemoteUpdates:s.RemoteUpdates,ClipboardFileOptIn:s.ClipboardFileOptIn,RtcVideoLane:s.RtcVideoLane,KeyboardLayoutSync:s.KeyboardLayoutSync,PauseNoticeUpdates:s.PauseNoticeUpdates,ClickFeedback:s.ClickFeedback));
                 if(session!=s)return;
                 if(!s.VideoH264){
                     End(!s.StreamV4?$"Απαιτείται ενημερωμένο {Program.AppName} και στα δύο PC για H.264."
@@ -413,6 +414,18 @@ internal sealed partial class RemoteForm
     async Task ApproveAsync()
     {
         if (session is not { Host: true, Authenticated: true } s || accepted) return;
+        if(Program.InstallationSession){
+            if(closing||s.Token.IsCancellationRequested||string.IsNullOrEmpty(s.PeerId))return;
+            RestoreFromTray();
+            var choice=MessageBox.Show(this,
+                $"Το ID {DeviceDirectory.Format(s.PeerId)} ζητά πλήρη έλεγχο με δικαιώματα διαχειριστή. "+
+                "Επιβεβαίωσε το ID με τον χειριστή. Να επιτραπεί η σύνδεση;",
+                "FlameDesk · Έγκριση εγκαταστάσεων",MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+            if(session!=s||closing||s.Token.IsCancellationRequested)return;
+            if(choice!=DialogResult.Yes){End("Η πρόσβαση απορρίφθηκε.");return;}
+            AccessAudit.Record(s.PeerId,"Τοπική έγκριση μίας σύνδεσης διαχειριστή");
+        }
         accepted = true; listening = false; lock(inputGate)inputSession=s; UpdateButtons();
         Text = $"{Program.AppName} — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
@@ -549,6 +562,11 @@ internal sealed partial class RemoteForm
         if(accepted&&session is {Host:true,Authenticated:true} ended)
             AccessAudit.Record(ended.PeerId,"Λήξη εισερχόμενης σύνδεσης");
         var s=session;
+        if(Program.InstallationSession&&accepted&&s is {Host:true}&&!closing){
+            // No second connection or elevated background listener.
+            paused=true;busy=true;
+            BeginInvoke((Action)RequestAppExit);
+        }
         if(connectionLost&&!keepViewer&&s is {Host:false,UsingRtc:true,PeerId:{ } peer}){
             failedRtcPeer=peer;retryViaRelayUntil=Environment.TickCount64+120_000;
             message="Η σύνδεση WebRTC έκλεισε. Δοκίμασε ξανά μέσω relay.";

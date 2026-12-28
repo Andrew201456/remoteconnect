@@ -42,7 +42,7 @@ internal static class DesktopHostStream
             using var clipboardUpdates=new LatestViewerClipboard(clipboard,token);
             Task? inputEcho=null, imagePaste=null;
             Task<bool>? clipboardApplied=null;
-            long lastEcho=0,lastInputRejected=0,lastInputReceived=0,lastInputApplied=0,lastInputFailed=0;
+            long lastClickNotice=0,lastEcho=0,lastInputRejected=0,lastInputReceived=0,lastInputApplied=0,lastInputFailed=0;
             bool requestedVideoRestart=false;
             while(!token.IsCancellationRequested){
                 if(inputEcho is {IsCompleted:true}){await inputEcho.ConfigureAwait(false);inputEcho=null;}
@@ -184,6 +184,11 @@ internal static class DesktopHostStream
                         }else if(userInput&&!applied&&(lastInputFailed==0||now-lastInputFailed>=2000)){
                             lastInputFailed=now;
                             StreamTrace.Write("host input dispatch rejected");
+                        }
+                        if(s.ClickFeedback&&!applied&&packet.Type=="down"&&CurrentInput()&&
+                            (lastClickNotice==0||now-lastClickNotice>=5000)){
+                            lastClickNotice=now;
+                            await s.SendAsync(new Packet("clickRejected")).ConfigureAwait(false);
                         }
                         if(applied&&packet.Type=="move")Interlocked.Exchange(ref lastMotionAt,now);
                         if(applied&&packet.Type=="move"&&packet.InputStamp>0&&inputEcho==null&&now-lastEcho>=150){

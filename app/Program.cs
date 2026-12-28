@@ -2,6 +2,9 @@ internal static class Program
 {
     internal const string AppName="FlameDesk";
 
+    internal const string SupportSwitch="--installation-session";
+    internal static bool InstallationSession { get; private set; }
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -10,14 +13,21 @@ internal static class Program
         bool atLogon=AppStartup.IsLogonLaunch(args);
         bool inTray=atLogon;
         try {
+            if(args is [SupportSwitch,var expectedUser]){
+                using var user=System.Security.Principal.WindowsIdentity.GetCurrent();
+                if(user.User?.Value!=expectedUser||
+                   !new System.Security.Principal.WindowsPrincipal(user).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+                    throw new InvalidOperationException("Χρειάζεται έγκριση διαχειριστή με τον ίδιο λογαριασμό Windows.");
+                InstallationSession=true;
+            }
             // Update helpers do not own the interactive app's mutex.
             if(Updater.Handle(args,out updated))return;
             inTray|=updated==UpdateStartup.Tray;
             using var activation=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FlameSupport.Activate.v1");
             using var single=new Mutex(false,@"Local\FlameSupport.Interactive.v1");
             bool owner;
-            try{owner=single.WaitOne(0);}catch(AbandonedMutexException){owner=true;}
-            if(!owner){if(!inTray)activation.Set();return;}
+            try{owner=single.WaitOne(InstallationSession?10000:0);}catch(AbandonedMutexException){owner=true;}
+            if(!owner){if(InstallationSession)throw new InvalidOperationException("Κλείσε πρώτα το άλλο FlameDesk.");if(!inTray)activation.Set();return;}
             try{
                 // Give interactive capture, encoding and presentation a scheduling
                 // preference over ordinary background processes; never use realtime.

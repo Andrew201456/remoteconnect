@@ -5,6 +5,46 @@ using Microsoft.Win32;
 internal sealed partial class RemoteForm
 {
     WpfTrayPresentation? wpfTray;
+    ToolStripItem? installationItem;
+    internal static bool CanStartInstallationSession(bool configured,bool occupied,bool connected,bool pausedAccess)=>
+        configured&&!occupied&&!connected&&!pausedAccess;
+    bool CanStartInstallationHere()=>CanStartInstallationSession(Configured,
+        Program.InstallationSession||closing||busy||IsReconnectingAfterUpdate||updateQueued||
+        startupCodecCancel!=null||updateCancel!=null||settingsDialog!=null,
+        accepted||session!=null&&!listening,paused);
+
+    // Local tray only. Stop listening before opening any consent UI.
+    void StartInstallationHere(){
+        if(!CanStartInstallationHere())return;
+        busy=true;
+        if(listening)End("Παύση για έγκριση διαχειριστή");
+        UpdateButtons();
+        bool launched=false;
+        try{
+            RestoreApp();
+            if(MessageBox.Show(this,"Το FlameDesk θα ανοίξει ως διαχειριστής για μία σύνδεση. "+
+                "Ο χειριστής θα έχει πλήρη δικαιώματα διαχειριστή. Θα επιβεβαιώσεις το ID του πριν συνδεθεί. "+
+                "Με την αποσύνδεση το FlameDesk θα κλείσει. Συνέχεια;",
+                "FlameDesk · Εγκαταστάσεις",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2)!=DialogResult.Yes||closing||session!=null)return;
+            using var user=System.Security.Principal.WindowsIdentity.GetCurrent();
+            if(user.User==null||Environment.ProcessPath==null)throw new InvalidOperationException();
+            using var child=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo{
+                FileName=Environment.ProcessPath,UseShellExecute=true,Verb="runas",
+                Arguments=Program.SupportSwitch+" "+user.User.Value
+            });
+            launched=child!=null;
+        }catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223){
+            status.Text="Η έγκριση ακυρώθηκε.";
+        }catch(Exception ex){
+            StreamTrace.Write("Local installation session failed: "+ex.GetType().Name);
+            status.Text="Δεν ξεκίνησε η λειτουργία εγκατάστασης.";
+        }finally{
+            busy=false;
+            if(launched)RequestAppExit();
+            else if(!closing){UpdateButtons();_=ListenAsync();}
+        }
+    }
     void InitializeAppTray()
     {
         if(appTray!=null||closing)return;
@@ -15,6 +55,8 @@ internal sealed partial class RemoteForm
         clipboardNoticeItem.Enabled=false;clipboardNoticeItem.Available=false;
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add($"Άνοιγμα {Program.AppName}",null,(_,_)=>RestoreApp());
+        installationItem=menu.Items.Add("Εγκαταστάσεις για μία σύνδεση",null,
+            (_,_)=>BeginInvoke((Action)StartInstallationHere));
         activeNoticeItem=menu.Items.Add("Εμφάνιση ενεργής σύνδεσης",null,(_,_)=>RestoreAccessNotice());
         var files=new ToolStripMenuItem(ClipboardBridge.FileSettingLabel){Name="TrayClipboardFiles"};
         files.Click+=(_,_)=>{
@@ -58,6 +100,8 @@ internal sealed partial class RemoteForm
         string state=IsReconnectingAfterUpdate?"Επανασύνδεση μετά την ενημέρωση":
             TrayState(incoming,outgoing,paused,Configured,listening&&session?.Socket.State==WebSocketState.Open);
         if(incoming&&accessNoticeAudio)state+=" · Ήχος";
+        if(Program.InstallationSession)state="Διαχειριστής · "+state;
+        if(installationItem!=null)installationItem.Available=CanStartInstallationHere();
         if(trayStatusItem!=null)trayStatusItem.Text=state;
         if(activeNoticeItem!=null)activeNoticeItem.Available=incoming;
         if(trayClipboardFiles!=null){
@@ -170,7 +214,7 @@ internal sealed partial class RemoteForm
         copy.Enabled=registered;
         settings.Enabled=CanOpenSettings;
         updates.Visible=!accepted||pendingRelease!=null;
-        update.Enabled=(idle||accepted&&pendingRelease!=null&&!busy&&!updateQueued)&&startupCodecCancel==null;
+        update.Enabled=!Program.InstallationSession&&(idle||accepted&&pendingRelease!=null&&!busy&&!updateQueued)&&startupCodecCancel==null;
         if(updateQueued&&idle&&startupCodecCancel==null&&!closing&&IsHandleCreated){
             if(viewerIdle!=null){viewerIdle.TrySetResult();idle=false;update.Enabled=false;}
             else{
@@ -178,7 +222,7 @@ internal sealed partial class RemoteForm
                 BeginInvoke((Action)(()=>_=CheckUpdatesAsync()));
             }
         }
-        join.Enabled=registered&&idle&&startupCodecCancel==null;
+        join.Enabled=!Program.InstallationSession&&registered&&idle&&startupCodecCancel==null;
         targetId.Enabled=remotePassword.Enabled=idle;
         historyButton.Enabled=idle;
         stop.Visible=session!=null&&!listening;
@@ -228,13 +272,13 @@ internal sealed partial class RemoteForm
     {
         if(servicesStarted||closing)return;
         servicesStarted=true;
-        StartUpdateWatch();
+        if(!Program.InstallationSession)StartUpdateWatch();
         // A transient directory failure after an update must not leave the host offline.
         if(atLogon||afterUpdate)nextLogonRegistration=Environment.TickCount64+30_000;
         InitializeAppTray();
         listener.Start();
         MfVideo.WarmUp();
-        if(afterUpdate||atLogon){
+        if(afterUpdate||atLogon||Program.InstallationSession){
             Avc444.WarmUp();
             // App updates never install or update the optional Windows service.
             if(closing||IsDisposed)return;
@@ -378,6 +422,7 @@ internal sealed partial class RemoteForm
 
     async Task CheckUpdatesAsync(bool installService=false)
     {
+        if(Program.InstallationSession)return;
         if(!installService&&accepted&&pendingRelease!=null&&!closing){
             QueueViewerUpdate();
             return;
