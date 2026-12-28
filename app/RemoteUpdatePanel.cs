@@ -81,7 +81,7 @@ internal sealed class RemoteUpdatePanel : Control
 
     internal void Present(UpdatePanelStage next,string computer,Version? release=null,int? progress=null){
         // The session toolbar already reports this result. Remove the checking card immediately.
-        if(next==UpdatePanelStage.Current){Clear();return;}
+        if(next is UpdatePanelStage.Current or UpdatePanelStage.Installed){Clear();return;}
         dismiss.Stop();
         if(!open||next==UpdatePanelStage.Checking){
             peer=computer;

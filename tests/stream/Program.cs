@@ -2226,6 +2226,10 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             !updateCard.Percent.HasValue&&Math.Abs(updateCard.Left*2+updateCard.Width-form.ClientSize.Width)<=1&&
             Math.Abs(updateCard.Top*2+updateCard.Height-form.ClientSize.Height)<=1,
             "automatic reconnect restores and centers the update card without reporting premature completion");
+        updateCard.Present(UpdatePanelStage.Installed,"PC",new Version(1,1,12));
+        Check(!updateCard.Visible&&!updateCard.IsOpen&&updateCard.Percent==null,
+            "confirmed installation immediately removes the reconnect card without a timer or click");
+        updateCard.Present(UpdatePanelStage.Reconnecting,"PC");
         Check(Press(Keys.Escape)&&formType.GetProperty("IsReconnectingAfterUpdate",ports)!.GetValue(form) is false,
             "Escape cancels an automatic reconnect without forwarding input to the host");
         Check(!updateCard.Visible&&!updateCard.IsOpen,"returning home removes the remote progress panel");
