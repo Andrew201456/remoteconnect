@@ -32,6 +32,7 @@ internal sealed partial class RemoteForm
         internal Version Version {get;}=version;
         internal int Monitor {get;}=monitor;
         internal bool SystemRestart {get;}=systemRestart;
+        internal bool Installation {get;init;}
         internal int? InstallPercent {get;init;}
         internal long Deadline {get;private set;}
         internal void Begin(int seconds=75)

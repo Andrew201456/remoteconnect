@@ -76,7 +76,7 @@ internal static class DesktopHostStream
                 }
                 var packet=System.Text.Json.JsonSerializer.Deserialize<Packet>(payload)??throw new InvalidDataException();
                 if(checkIdle&&packet.Type=="idleReply")continue;
-                if(s.ReadChat(packet))continue;
+                if(s.ReadChat(packet)||s.ConsumeInstallationRequest(packet))continue;
                 if(packet.Type==Session.ClipboardFilePermissionType){
                     if(s.ReceiveClipboardFilePermission()&&filePermissionChanged!=null)
                         await filePermissionChanged().ConfigureAwait(false);
@@ -175,6 +175,7 @@ internal static class DesktopHostStream
                             if(!desktopGate.AllowsInput(packet.DesktopEpoch,s.DesktopStatus)||
                                 probeDesktop()!=DesktopAvailability.Interactive)continue;
                         }
+                        s.LastClickFailure=0;
                         bool applied=await input(packet,displays[current.Index],CurrentInput).ConfigureAwait(false);
                         // Do not acknowledge motion rejected by the local desktop check.
                         long now=Environment.TickCount64;
@@ -188,7 +189,7 @@ internal static class DesktopHostStream
                         if(s.ClickFeedback&&!applied&&packet.Type is ("down" or "up")&&CurrentInput()&&
                             (lastClickNotice==0||now-lastClickNotice>=5000)){
                             lastClickNotice=now;
-                            await s.SendAsync(new Packet("clickRejected")).ConfigureAwait(false);
+                            await s.SendAsync(new Packet("clickRejected",ClickFailure:s.LastClickFailure)).ConfigureAwait(false);
                         }
                         if(applied&&packet.Type=="move")Interlocked.Exchange(ref lastMotionAt,now);
                         if(applied&&packet.Type=="move"&&packet.InputStamp>0&&inputEcho==null&&now-lastEcho>=150){

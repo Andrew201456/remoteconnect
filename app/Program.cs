@@ -3,6 +3,7 @@ internal static class Program
     internal const string AppName="FlameDesk";
 
     internal const string SupportSwitch="--installation-session";
+    internal static string? InstallationPeer { get; private set; }
     internal static bool InstallationSession { get; private set; }
 
     [STAThread]
@@ -13,7 +14,11 @@ internal static class Program
         bool atLogon=AppStartup.IsLogonLaunch(args);
         bool inTray=atLogon;
         try {
-            if(args is [SupportSwitch,var expectedUser]){
+            if(args.Length>0&&args[0]==SupportSwitch){
+                if(args.Length is not (2 or 3)||args.Length==3&&!DeviceDirectory.ValidId(args[2]))
+                    throw new InvalidOperationException("Μη έγκυρο αίτημα εγκατάστασης.");
+                string expectedUser=args[1];
+                if(args.Length==3)InstallationPeer=args[2];
                 using var user=System.Security.Principal.WindowsIdentity.GetCurrent();
                 if(user.User?.Value!=expectedUser||
                    !new System.Security.Principal.WindowsPrincipal(user).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))

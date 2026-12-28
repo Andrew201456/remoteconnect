@@ -11,6 +11,8 @@ Existing restricted settings still require the previous peer identity. To switch
 
 ## Installer windows on Windows
 
+From a normal session, use **⋯ → Ζήτησε λειτουργία εγκατάστασης** when both computers have version 1.1.16 or later. This ends remote control before the host sees the request. Someone at the host must confirm locally, approve the Windows prompt under the same account, and verify the requesting ID before allowing the new session. The viewer attempts to reconnect automatically. A rejected request does not grant administrator access.
+
 If a normal session can see the desktop but Windows rejects clicks in an elevated application, disconnect first. At the host, right-click the FlameDesk tray icon and select **Εγκαταστάσεις για μία σύνδεση**. This option is available on an idle, configured host with incoming access enabled. Approve Windows elevation as the same Windows account. Changing users is unsupported.
 
 Connect again and have the person at the host verify the authenticated viewer ID before accepting. Only do this for a trusted operator. This grants full administrator control for the session, not just access to the installer. The app closes on disconnect. Open it normally for subsequent sessions. No service change is required.

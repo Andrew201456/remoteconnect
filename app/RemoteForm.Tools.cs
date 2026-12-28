@@ -22,6 +22,16 @@ internal sealed partial class RemoteForm
     TextBox? transcript;
     readonly Queue<string> messages=new();
     Button? chatNotice;
+    async Task AskForInstallationAsync(){
+        if(!CanControl||session is not {Host:false,Authenticated:true,CanAskForInstallation:true,AskedForInstallation:false} active||
+            remoteUpdatePending!=0||updateQueued||closing)return;
+        if(MessageBox.Show(this,"Θα διακοπεί προσωρινά η σύνδεση. Κάποιος στο άλλο PC πρέπει να εγκρίνει το αίτημα, τα Windows και το ID σου. Συνέχεια;",
+            "Εγκαταστάσεις για μία σύνδεση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2)!=DialogResult.Yes||session!=active||!CanControl)return;
+        active.AskedForInstallation=true;
+        ShowSessionNotice("Αίτημα τοπικής έγκρισης…");
+        await SafeSend(new Packet("askInstallation"));
+    }
     void ConfigureTools(){
         ToolStripMenuItem Item(string title,Action action){
             var item=new ToolStripMenuItem(title);
@@ -31,6 +41,7 @@ internal sealed partial class RemoteForm
 
         Item("Πρόχειρο και αρχεία  ·  F9",OpenStreamSettings);
         Item("Ποιότητα και προβολή  ·  F9",OpenStreamSettings);
+        var install=Item("Ζήτησε λειτουργία εγκατάστασης",()=>_=AskForInstallationAsync());
         var recover=Item("Επαναφορά χειρισμού",()=>_=RecoverViewerInputAsync());
         var modeInfo=Item("Λειτουργία άλλου PC",()=>{});
         modeInfo.Enabled=false;
@@ -51,6 +62,8 @@ internal sealed partial class RemoteForm
         Item("Επαναφορά στο κέντρο",()=>{islandPosition=500;PositionFullscreenBar();SaveIsland();});
         var localUpdate=Item("Update Available",()=>_=(ViewerBehind?ToolbarUpdateAsync():CheckUpdatesAsync()));
         islandMenu.Opening+=(_,_)=>{
+            install.Visible=session?.CanAskForInstallation==true;
+            install.Enabled=CanControl&&session?.AskedForInstallation==false&&remoteUpdatePending==0&&!updateQueued;
             recover.Enabled=CanControl&&session?.MultiMonitor==true&&remoteMonitors.Length>0;
             modeInfo.Text=session?.HostInstallationMode switch{
                 true=>"Άλλο PC · Λειτουργία εγκατάστασης",

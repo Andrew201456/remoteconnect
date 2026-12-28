@@ -76,9 +76,13 @@ internal static class DesktopViewerStream
                         if(KeyboardLayouts.Valid(packet.KeyboardLayout)&&slot.Desktop.Available&&
                             packet.DesktopEpoch==slot.Desktop.Epoch)
                             slot.KeyboardLayoutState=new KeyboardLayoutSnapshot(packet.KeyboardLayout,packet.DesktopEpoch);
+                    }else if(packet.Type=="installationUnavailable"&&s.CanAskForInstallation){
+                        Interlocked.Exchange(ref slot.InstallationUnavailable,1);
+                        slot.FrameAvailable?.Invoke();
                     }else if(packet.Type=="clickRejected"&&s.ClickFeedback){
-                        StreamTrace.Write("viewer received host click rejection");
-                        Interlocked.Exchange(ref slot.ClickRejected,1);
+                        int reason=packet.ClickFailure is >=2 and <=4?packet.ClickFailure:1;
+                        StreamTrace.Write($"viewer received host click rejection reason={reason}");
+                        Interlocked.Exchange(ref slot.ClickRejected,reason);
                         slot.FrameAvailable?.Invoke();
                     }else if(packet.Type=="inputAck"&&packet.InputStamp>0){
                         slot.RecordInputEcho(packet.InputStamp,Stopwatch.GetTimestamp());

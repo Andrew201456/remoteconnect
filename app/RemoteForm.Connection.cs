@@ -105,7 +105,7 @@ internal sealed partial class RemoteForm
             if(asHost){hostFailures=0;nextListenAt=0;status.Text=OnlineStatus();RefreshTray();}
             if(!asHost){
                 status.Text="Αναμονή απάντησης από το άλλο PC…";
-                int pendingMs=reconnect==null?25000:(int)Math.Clamp(reconnect.Deadline-Environment.TickCount64,1,25000);
+                int pendingMs=reconnect==null?25000:(int)Math.Clamp(reconnect.Deadline-Environment.TickCount64,1,reconnect.Installation?90000:25000);
                 _=ExpirePendingConnection(current,TimeSpan.FromMilliseconds(pendingMs),
                     "Το άλλο PC δεν ολοκλήρωσε τη σύνδεση. Έλεγξε ότι είναι Online.");
             }
@@ -175,6 +175,8 @@ internal sealed partial class RemoteForm
                 if(helloSent||!notice.StartsWith("paired:",StringComparison.Ordinal))throw new InvalidDataException();
                 var peer=notice[7..];
                 if(!DeviceDirectory.ValidId(peer)||peer==directory.Id||(!s.Host&&peer!=hostId))throw new CryptographicException();
+                if(s.Host&&Program.InstallationPeer is string onlyPeer&&peer!=onlyPeer)
+                    throw new CryptographicException("Η έγκριση αφορά άλλο ID.");
                 if(s.Host&&allowedPeers.Count!=0&&!allowedPeers.ContainsKey(peer))throw new CryptographicException("Το ID δεν επιτρέπεται.");
                 pairedAt=Stopwatch.GetTimestamp();
                 StreamTrace.Write($"connect {role} relay_pair_wait_ms={Stopwatch.GetElapsedTime(relayOpenedAt,pairedAt).TotalMilliseconds:F2}");
@@ -344,6 +346,7 @@ internal sealed partial class RemoteForm
             }
             if (s.Host || p.Type != "approved" || accepted) throw new InvalidDataException("Unexpected session packet.");
             s.HostInstallationMode=p.InstallationMode;
+            s.CanAskForInstallation=p.InstallationRequest&&p.InstallationMode==false;
             StreamTrace.Write($"viewer host installation_mode={p.InstallationMode?.ToString()??"unknown"}");
             var installed=s.HostVersion=RemoteUpdateProgress.ParseVersion(p.AppVersion);
             StreamTrace.Write($"connect viewer approved_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} local_version={Updater.Current.ToString(3)} host_version={installed?.ToString(3)??"unknown"}");
@@ -363,11 +366,14 @@ internal sealed partial class RemoteForm
             UpdateButtons(); ApplyViewerLayout(); screen.Focus(); timer.Start();
             if(reconnect!=null){
                 if(reconnect.SystemRestart){
+                    bool support=reconnect.Installation;
                     updateReconnect=null;
                     updatePanel.Clear();
                     desktopPaused.Hide();
                     status.Text="Η σύνδεση επανήλθε.";
-                    StreamTrace.Write("viewer reconnected after remote PC restart");
+                    if(support)ShowSessionNotice(s.HostInstallationMode==true?
+                        "Σύνδεση για εγκαταστάσεις":"Κανονική σύνδεση · Δεν δόθηκε έγκριση");
+                    StreamTrace.Write($"viewer reconnected installation_request={support}");
                 }else if(installed!=null&&installed>=reconnect.Version)
                     FinishRemoteUpdate($"Εγκατάσταση 100% · v{installed} · Η σύνδεση επανήλθε.",UpdatePanelStage.Installed,installed);
                 else FinishRemoteUpdate("Η σύνδεση επανήλθε. Η εγκατάσταση της νέας έκδοσης δεν επιβεβαιώθηκε.",UpdatePanelStage.Unconfirmed);
@@ -432,12 +438,14 @@ internal sealed partial class RemoteForm
         Text = $"{Program.AppName} — ΕΝΕΡΓΟΣ ΑΠΟΜΑΚΡΥΣΜΕΝΟΣ ΧΕΙΡΙΣΜΟΣ";
         status.Text = "Ενεργή πρόσβαση από "+DeviceDirectory.Format(s.PeerId!);
         AccessAudit.Record(s.PeerId,"Έναρξη εισερχόμενης σύνδεσης");
+        s.CanAskForInstallation=!Program.InstallationSession&&Configured&&!paused;
+        if(s.CanAskForInstallation)BindInstallationRequest(s);
         ShowAccessNotice();
         if(session!=s||!accepted)return;
         StreamTrace.Write($"host windows_client_animations={RemotePointer.ClientAnimationsEnabled() switch {true=>"on",false=>"off",_=>"unknown"}}");
         using var hostProcess=Process.GetCurrentProcess();
         await SafeSend(new Packet("approved",HostComputer:Environment.MachineName,HostUser:Environment.UserName,
-            HostWindowsSession:hostProcess.SessionId,AppVersion:Updater.Current.ToString(3),InstallationMode:Program.InstallationSession));
+            HostWindowsSession:hostProcess.SessionId,AppVersion:Updater.Current.ToString(3),InstallationMode:Program.InstallationSession,InstallationRequest:s.CanAskForInstallation));
         if(session==s){StartClipboard(s);_=directory.CreditAuthenticatedAsync(s);}
     }
 
@@ -548,7 +556,7 @@ internal sealed partial class RemoteForm
     {
         if(connectionLost&&accepted&&session is {Host:false,Authenticated:true,PeerKey:{Length:>0} key} active&&
             viewerJoin!=null&&updateReconnect==null&&!closing){
-            updateReconnect=new ViewerUpdateReconnect(active,key,ViewerVersion,requestedMonitor,systemRestart:true);
+            updateReconnect=new ViewerUpdateReconnect(active,key,ViewerVersion,requestedMonitor,systemRestart:true){Installation=active.AskedForInstallation};
             updateReconnect.Begin(300);
             StreamTrace.Write("viewer reconnect armed after remote connection loss");
         }
@@ -602,12 +610,13 @@ internal sealed partial class RemoteForm
         HideAccessNotice();
         desktopPaused.UpdateBackdrop=keepViewer;
         if(keepViewer){
-            updatePanel.Present(UpdatePanelStage.Reconnecting,peerLabel.Text,
-                updateReconnect!.SystemRestart?null:updateReconnect.Version);
+            if(updateReconnect!.Installation)updatePanel.Clear();
+            else updatePanel.Present(UpdatePanelStage.Reconnecting,peerLabel.Text,
+                updateReconnect.SystemRestart?null:updateReconnect.Version);
             desktopPaused.SetState(DesktopWaitState.Reconnecting,
                 (updateReconnect?.InstallPercent is int installPercent?$"Εγκατάσταση · {installPercent}%\r\n":"")+
                 (updateReconnect!.SystemRestart
-                    ?"Ο υπολογιστής επανεκκινείται. Περιμένουμε να επανέλθει η σύνδεση…"
+                    ?updateReconnect.Installation?"Αναμονή τοπικής έγκρισης στο άλλο PC…":"Ο υπολογιστής επανεκκινείται. Περιμένουμε να επανέλθει η σύνδεση…"
                     :UpdateReconnectMessage)+"\r\nEsc για ακύρωση");desktopPaused.Show();
         }else{
             updatePanel.Clear();
@@ -621,7 +630,7 @@ internal sealed partial class RemoteForm
         screen.Visible=keepViewer;UpdateButtons();ApplyViewerLayout();
         screen.FrameReadyAt=0;screen.RenderWait=screen.RenderDraw=default;
         var im = screen.Image; screen.Image = null; im?.Dispose();
-        status.Text=keepViewer?UpdateReconnectMessage:message;
+        status.Text=keepViewer?(updateReconnect?.Installation==true?"Αναμονή τοπικής έγκρισης…":UpdateReconnectMessage):message;
         RefreshSessionStatus();
         // A delayed async continuation could post to a torn-down WinForms context.
         // Keep the short retry on the owning form and never arm it in preview mode.

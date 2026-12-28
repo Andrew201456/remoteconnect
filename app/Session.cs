@@ -44,7 +44,9 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     bool ClickFeedback=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Conversation=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? ChatText=null,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? InstallationMode=null);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? InstallationMode=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool InstallationRequest=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] int ClickFailure=0);
 
 internal sealed class Identity : IDisposable
 {
@@ -91,6 +93,15 @@ internal sealed partial class Session : IDisposable
     internal string? HostComputer,HostUser;
     internal Version? HostVersion;
     internal bool? HostInstallationMode;
+    internal bool CanAskForInstallation,AskedForInstallation;
+    internal Action? OnInstallationRequest;
+    internal int LastClickFailure;
+    internal bool ConsumeInstallationRequest(Packet p){
+        if(p.Type!="askInstallation")return false;
+        if(Host&&Authenticated&&CanAskForInstallation&&!Token.IsCancellationRequested)
+            OnInstallationRequest?.Invoke();
+        return true;
+    }
     internal int HostWindowsSession=-1;
     internal string HostDescription=>HostComputer==null||HostUser==null?"":$"{HostComputer} / {HostUser} (Windows session {HostWindowsSession})";
     internal string TransportLabel=>rtcTransport!=null?"WebRTC P2P (UDP)":directClient!=null?"Direct LAN":"Cloudflare relay";

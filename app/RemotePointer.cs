@@ -30,8 +30,12 @@ internal static class RemotePointer
         return Send(point,desktop);
     }
 
-    internal static unsafe bool Send(Point point,Rectangle desktop,uint action=0,int data=0)
+    internal static bool Send(Point point,Rectangle desktop,uint action=0,int data=0)=>
+        SendChecked(point,desktop,action,data,out _);
+
+    internal static unsafe bool SendChecked(Point point,Rectangle desktop,uint action,int data,out int failure)
     {
+        failure=2; // The intended pixel could not be verified.
         if(!desktop.Contains(point))return false;
         // Motion is one queued event. For clicks and scrolling use the same
         // screen coordinate space as WinForms and SystemInformation.VirtualScreen.
@@ -47,7 +51,8 @@ internal static class RemotePointer
         }
         // Keep the move and a click/wheel action adjacent in the Windows input queue.
         uint submitted=SendInput(count,events,sizeof(Input));
-        if(submitted==count)return true;
+        if(submitted==count){failure=0;return true;}
+        failure=3; // Windows rejected some or all events. Never replay a partial click.
         int error=Marshal.GetLastWin32Error();
         TraceFailure($"native mouse action rejected: flags=0x{action:X} submitted={submitted}/{count} win32={error}");
         return false;

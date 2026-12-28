@@ -13,8 +13,44 @@ internal sealed partial class RemoteForm
         startupCodecCancel!=null||updateCancel!=null||settingsDialog!=null,
         accepted||session!=null&&!listening,paused);
 
-    // Local tray only. Stop listening before opening any consent UI.
-    void StartInstallationHere(){
+    // Never present a consent dialog while a remote session can send input.
+    long nextInstallationRequest;
+    void BindInstallationRequest(Session active){
+        int pending=0;
+        active.OnInstallationRequest=()=>{
+            if(Interlocked.Exchange(ref pending,1)!=0||!IsHandleCreated||active.Token.IsCancellationRequested)return;
+            try{
+                BeginInvoke((Action)(async ()=>{
+                    try{await OfferLocalInstallationAsync(active);}
+                    catch(Exception ex){StreamTrace.Write("Local consent unavailable: "+ex.GetType().Name);}
+                    finally{Interlocked.Exchange(ref pending,0);}
+                }));
+            }catch(InvalidOperationException){Interlocked.Exchange(ref pending,0);}
+        };
+    }
+
+    async Task OfferLocalInstallationAsync(Session active){
+        if(session!=active||!accepted||!active.Host||!active.Authenticated||active.Token.IsCancellationRequested||
+            active.PeerId is not string peer||!DeviceDirectory.ValidId(peer))return;
+        if(!Configured||paused||closing||busy||Program.InstallationSession||settingsDialog!=null||
+            startupCodecCancel!=null||updateCancel!=null||hostUpdate!=null||updateQueued||
+            Environment.TickCount64<nextInstallationRequest){
+            await SafeSend(new Packet("installationUnavailable"));
+            return;
+        }
+        nextInstallationRequest=Environment.TickCount64+60000;
+        AccessAudit.Record(peer,"Αίτημα τοπικής έγκρισης για εγκαταστάσεις");
+        busy=true;
+        try{
+            End("Η απομακρυσμένη σύνδεση έκλεισε πριν την έγκριση.");
+            await disconnecting;
+        }finally{busy=false;}
+        if(closing||IsDisposed||session!=null||!active.Token.IsCancellationRequested)return;
+        StartInstallationHere(peer);
+    }
+
+    void StartInstallationHere()=>StartInstallationHere(null);
+    void StartInstallationHere(string? requestedBy){
         if(!CanStartInstallationHere())return;
         busy=true;
         if(listening)End("Παύση για έγκριση διαχειριστή");
@@ -22,7 +58,8 @@ internal sealed partial class RemoteForm
         bool launched=false;
         try{
             RestoreApp();
-            if(MessageBox.Show(this,"Το FlameDesk θα ανοίξει ως διαχειριστής για μία σύνδεση. "+
+            string intro=requestedBy==null?"":$"Το ID {DeviceDirectory.Format(requestedBy)} ζητά λειτουργία εγκατάστασης. Η προηγούμενη σύνδεση έκλεισε.\n\n";
+            if(MessageBox.Show(this,intro+"Το FlameDesk θα ανοίξει ως διαχειριστής για μία σύνδεση. "+
                 "Ο χειριστής θα έχει πλήρη δικαιώματα διαχειριστή. Θα επιβεβαιώσεις το ID του πριν συνδεθεί. "+
                 "Με την αποσύνδεση το FlameDesk θα κλείσει. Συνέχεια;",
                 "FlameDesk · Εγκαταστάσεις",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
@@ -31,7 +68,7 @@ internal sealed partial class RemoteForm
             if(user.User==null||Environment.ProcessPath==null)throw new InvalidOperationException();
             using var child=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo{
                 FileName=Environment.ProcessPath,UseShellExecute=true,Verb="runas",
-                Arguments=Program.SupportSwitch+" "+user.User.Value
+                Arguments=Program.SupportSwitch+" "+user.User.Value+(requestedBy==null?"":" "+requestedBy)
             });
             launched=child!=null;
         }catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==1223){

@@ -244,6 +244,33 @@ Check(RemoteForm.PointerButton(MouseButtons.XButton1)==4&&RemoteForm.PointerButt
 Check(RemoteForm.MouseButtonEvent(4,false)==(0x0080u,1)&&RemoteForm.MouseButtonEvent(4,true)==(0x0100u,1),"back button press and release");
 Check(RemoteForm.MouseButtonEvent(5,false)==(0x0080u,2)&&RemoteForm.MouseButtonEvent(5,true)==(0x0100u,2),"forward button press and release");
 Check(RemoteForm.MouseButtonEvent(1,false)==(2u,0)&&RemoteForm.MouseButtonEvent(1,true)==(4u,0),"left button unchanged");
+{
+    using var requesterHost=new Session("installation-request",true);
+    using var requesterViewer=new Session("installation-request",false);
+    int receivedRequests=0;
+    requesterHost.OnInstallationRequest=requesterViewer.OnInstallationRequest=()=>receivedRequests++;
+    var consentPacket=new Packet("askInstallation");
+    requesterHost.ConsumeInstallationRequest(consentPacket);
+    requesterHost.Authenticated=true;
+    requesterHost.ConsumeInstallationRequest(consentPacket);
+    requesterViewer.Authenticated=requesterViewer.CanAskForInstallation=true;
+    requesterViewer.ConsumeInstallationRequest(consentPacket);
+    Check(receivedRequests==0,"installation offers require an authenticated enabled host");
+    requesterHost.CanAskForInstallation=true;
+    Check(!requesterHost.ConsumeInstallationRequest(new Packet("down"))&&receivedRequests==0,
+        "ordinary input cannot request a mode switch");
+    Check(requesterHost.ConsumeInstallationRequest(consentPacket)&&receivedRequests==1,
+        "installation request routes only to the local approval handler");
+    requesterHost.Dispose();
+    requesterHost.ConsumeInstallationRequest(consentPacket);
+    Check(receivedRequests==1,"disconnected peer cannot request a consent prompt");
+    Check(!new Packet("approved").InstallationRequest&&
+        System.Text.Json.JsonSerializer.Deserialize<Packet>(System.Text.Json.JsonSerializer.Serialize(
+            new Packet("approved",InstallationMode:false,InstallationRequest:true))) is
+            {InstallationRequest:true,InstallationMode:false},"installation requests are opt-in and separate from active mode");
+    Check(!RemotePointer.SendChecked(new Point(120,1),new Rectangle(0,0,100,100),2,0,out int clickCause)&&clickCause==2,
+        "invalid click destination is distinguished before submitting any click");
+}
 Check(RemoteForm.CanStartInstallationSession(true,false,false,false)&&
     !RemoteForm.CanStartInstallationSession(true,true,false,false)&&
     !RemoteForm.CanStartInstallationSession(true,false,true,false)&&

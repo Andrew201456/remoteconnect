@@ -47,6 +47,7 @@ internal sealed partial class RemoteForm
         var availability=DesktopAvailabilityCheck.ProbeRaw();
         if(availability!=DesktopAvailability.Interactive)
         {
+            active.LastClickFailure=4;
             // Opportunistic helper path for UAC / Winlogon.
             if(availability==DesktopAvailability.Protected &&
                (SecureDesktopBridge.RecentlyAvailable(Environment.TickCount64) ||
@@ -65,6 +66,7 @@ internal sealed partial class RemoteForm
             if(inputSession!=active||!active.Host||!active.Authenticated||
                 active.Token.IsCancellationRequested||!current())return false;
             if(DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive){
+                active.LastClickFailure=4;
                 TraceInput(ref lastHostInputRejected,"host input rejected after desktop change");
                 return false;
             }
@@ -220,10 +222,11 @@ internal sealed partial class RemoteForm
         }else if((p.Type is "down" or "up")&&p.Button is >=1 and <=5){
             bool down=p.Type=="down";
             var action=MouseButtonEvent(p.Button,!down);
-            if(RemotePointer.Send(point,virtualScreen,action.Flag,action.Data)){
+            if(RemotePointer.SendChecked(point,virtualScreen,action.Flag,action.Data,out int failure)){
                 if(down)heldButtons.Add(p.Button);else heldButtons.Remove(p.Button);
                 return true;
             }
+            if(inputSession!=null)inputSession.LastClickFailure=failure;
             // A clipped destination may prevent the last move. Balance only a
             // press owned by this session, without moving or pressing again.
             if(!down&&heldButtons.Remove(p.Button)){

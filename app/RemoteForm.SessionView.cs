@@ -237,9 +237,18 @@ internal sealed partial class RemoteForm
     void PresentLatestDesktop()
     {
         if(!CanControl||!Visible||WindowState==FormWindowState.Minimized||latestDesktop is not { } slot)return;
-        if(Interlocked.Exchange(ref slot.ClickRejected,0)!=0)
-            ShowSessionNotice(session?.HostInstallationMode==false?
-                "Κλικ απορρίφθηκε · Κανονική λειτουργία":"Κλικ απορρίφθηκε · Δοκίμασε επαναφορά");
+        if(Interlocked.Exchange(ref slot.InstallationUnavailable,0)!=0&&session!=null){
+            session.AskedForInstallation=false;
+            ShowSessionNotice("Άλλο PC απασχολημένο · Δοκίμασε σε 1 λεπτό");
+        }
+        int clickFailure=Interlocked.Exchange(ref slot.ClickRejected,0);
+        if(clickFailure!=0)ShowSessionNotice(clickFailure switch{
+            2=>"Θέση δείκτη · Επαναφορά χειρισμού",
+            3 when session?.CanAskForInstallation==true=>"Windows · ⋯ Ζήτησε εγκατάσταση",
+            3=>"Τα Windows απέρριψαν το κλικ",
+            4=>"Η επιφάνεια άλλαξε · Δοκίμασε ξανά",
+            _=>"Κλικ απορρίφθηκε · Έλεγξε τη σύνδεση"
+        });
         if(Interlocked.Exchange(ref slot.SystemActionResult,null) is { } result){
             ShowSessionNotice(result);
         }

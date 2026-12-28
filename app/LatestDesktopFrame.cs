@@ -28,7 +28,7 @@ internal sealed class LatestDesktopFrame : IDisposable
         if(ms>max)Interlocked.Exchange(ref InputRttMaxMs,ms);
         Interlocked.Exchange(ref InputEchoAt,Environment.TickCount64);
     }
-    internal int ClickRejected;
+    internal int ClickRejected,InstallationUnavailable;
     internal string? SystemActionResult;
     internal CursorSnapshot? CursorState=>Volatile.Read(ref cursor);
     internal void SetCursor(int kind,int epoch)
