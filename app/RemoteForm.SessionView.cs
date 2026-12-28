@@ -176,6 +176,7 @@ internal sealed partial class RemoteForm
     void SetMonitors(MonitorInfo[] monitors)
     {
         remoteMonitors=monitors;
+        refreshingInputEpoch=-1;
         requestedMonitor=0;requestedMonitorEpoch=0;presentedMonitorEpoch=-1;
         RefreshMonitorMenu();
     }
@@ -186,11 +187,33 @@ internal sealed partial class RemoteForm
         refitToolbarActions?.Invoke();
     }
 
+    int refreshingInputEpoch=-1;
+    async Task RecoverViewerInputAsync()
+    {
+        if(!CanControl||session is not {MultiMonitor:true} active||
+            requestedMonitor<0||requestedMonitor>=remoteMonitors.Length)return;
+        if(active.DesktopStatus&&latestDesktop?.Desktop.Available!=true){
+            ShowSessionNotice("Αναμονή επιφάνειας εργασίας");return;
+        }
+        // Re-select the current display. The host releases session-owned input
+        // before switching epochs. Keep the last image until a fresh frame arrives.
+        CancelClipboardImagePaste();
+        latestMove=null;
+        displayedCursor=-1;
+        screen.Cursor=Cursors.Default;
+        refreshingInputEpoch=++requestedMonitorEpoch;
+        ShowSessionNotice("Επαναφορά χειρισμού…");
+        StreamTrace.Write($"viewer input reset requested epoch={refreshingInputEpoch}");
+        await SafeSend(new Packet("monitorSelect",Monitor:requestedMonitor,MonitorEpoch:refreshingInputEpoch));
+        if(session==active)RestoreViewerFocus();
+    }
+
     async Task SelectMonitorAsync(int index)
     {
         if(!CanControl||session is not {MultiMonitor:true} active||index<0||index>=remoteMonitors.Length)return;
         if(index==requestedMonitor){screen.Focus();return;}
         CancelClipboardImagePaste();
+        refreshingInputEpoch=-1;
         requestedMonitor=index;requestedMonitorEpoch++;
         int epoch=requestedMonitorEpoch;
         latestMove=null;displayedCursor=-1;screen.Cursor=Cursors.Default;RefreshMonitorMenu();
@@ -215,7 +238,8 @@ internal sealed partial class RemoteForm
     {
         if(!CanControl||!Visible||WindowState==FormWindowState.Minimized||latestDesktop is not { } slot)return;
         if(Interlocked.Exchange(ref slot.ClickRejected,0)!=0)
-            ShowSessionNotice("Απορρίφθηκε κλικ στο άλλο PC · Έλεγξε τα δικαιώματα του παραθύρου");
+            ShowSessionNotice(session?.HostInstallationMode==false?
+                "Κλικ απορρίφθηκε · Κανονική λειτουργία":"Κλικ απορρίφθηκε · Δοκίμασε επαναφορά");
         if(Interlocked.Exchange(ref slot.SystemActionResult,null) is { } result){
             ShowSessionNotice(result);
         }
@@ -252,6 +276,12 @@ internal sealed partial class RemoteForm
         bool firstFrame=presentedDesktopEpoch!=next.DesktopEpoch;
         presentedDesktopEpoch=next.DesktopEpoch;
         presentedMonitorEpoch=next.Epoch;
+        if(refreshingInputEpoch>=0&&refreshingInputEpoch==next.Epoch){
+            refreshingInputEpoch=-1;
+            StreamTrace.Write($"viewer input reset fresh frame epoch={next.Epoch}");
+            ShowSessionNotice("Νέα εικόνα · Δοκίμασε κλικ");
+            RestoreViewerFocus();
+        }
         if(desktopPaused.Visible){
             desktopPaused.Hide();
             status.Text="Η σύνδεση συνεχίζεται";

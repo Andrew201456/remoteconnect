@@ -31,6 +31,9 @@ internal sealed partial class RemoteForm
 
         Item("Πρόχειρο και αρχεία  ·  F9",OpenStreamSettings);
         Item("Ποιότητα και προβολή  ·  F9",OpenStreamSettings);
+        var recover=Item("Επαναφορά χειρισμού",()=>_=RecoverViewerInputAsync());
+        var modeInfo=Item("Λειτουργία άλλου PC",()=>{});
+        modeInfo.Enabled=false;
         var nextDisplay=Item("Επόμενη οθόνη",()=>_=SelectNextMonitorAsync());
         islandMenu.Items.Add(new ToolStripSeparator());
         void Shortcut(params Keys[] keys){
@@ -48,6 +51,12 @@ internal sealed partial class RemoteForm
         Item("Επαναφορά στο κέντρο",()=>{islandPosition=500;PositionFullscreenBar();SaveIsland();});
         var localUpdate=Item("Update Available",()=>_=(ViewerBehind?ToolbarUpdateAsync():CheckUpdatesAsync()));
         islandMenu.Opening+=(_,_)=>{
+            recover.Enabled=CanControl&&session?.MultiMonitor==true&&remoteMonitors.Length>0;
+            modeInfo.Text=session?.HostInstallationMode switch{
+                true=>"Άλλο PC · Λειτουργία εγκατάστασης",
+                false=>"Άλλο PC · Κανονική λειτουργία",
+                _=>"Άλλο PC · Άγνωστη λειτουργία"
+            };
             nextDisplay.Enabled=remoteMonitors.Length>1;
             localUpdate.Visible=ViewerBehind||pendingRelease!=null;
             localUpdate.Enabled=!updateQueued&&remoteUpdatePending==0;

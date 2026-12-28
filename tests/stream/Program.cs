@@ -2111,6 +2111,22 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         present.Invoke(form,null);
         Check(!waitSurface.Visible&&updateButton.Enabled&&ReferenceEquals(formType.GetField("session",ports)!.GetValue(form),viewer),
             "first fresh frame resumes the same viewer without reconnecting or opening another client");
+        var originalInputImage=screenImageForReset();
+        Bitmap? screenImageForReset()=>((ViewerBox)formType.GetField("screen",ports)!.GetValue(form)!).Image as Bitmap;
+        var resetting=(Task)formType.GetMethod("RecoverViewerInputAsync",ports)!.Invoke(form,null)!;
+        while(!resetting.IsCompleted){timeout.Token.ThrowIfCancellationRequested();Application.DoEvents();Thread.Sleep(5);}
+        resetting.GetAwaiter().GetResult();
+        Packet resetRequest;
+        do{resetRequest=ReadMonitor();}while(resetRequest.Type=="release");
+        Check(resetRequest is {Type:"monitorSelect",Monitor:0,MonitorEpoch:6}&&originalInputImage!=null&&
+            ReferenceEquals(originalInputImage,screenImageForReset()),"input recovery keeps the last image on the same display");
+        slot.Publish(new Bitmap(16,16),43,5);
+        present.Invoke(form,null);
+        Check(ReferenceEquals(screenImageForReset(),originalInputImage),"input recovery ignores late frames from the old monitor epoch");
+        slot.Publish(new Bitmap(16,16),44,6);
+        present.Invoke(form,null);
+        Check(!ReferenceEquals(screenImageForReset(),originalInputImage)&&ReferenceEquals(formType.GetField("session",ports)!.GetValue(form),viewer),
+            "input recovery receives a fresh image in the same session");
         var updateAction=(ActionButton)updateButton;
         var refreshAction=formType.GetMethod("RefreshRemoteUpdateButton",ports)!;
         viewer.HostVersion=Version.Parse(Updater.Current.ToString(3));
@@ -2155,7 +2171,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
                 var messageIn=Pump(host.ReceiveAsync(timeout.Token));
                 pointerPacket=host.Open(messageIn!.Value.Data);
             }while(pointerPacket.Type=="release");
-            Check(pointerPacket.Type==expectedType&&pointerPacket.DesktopEpoch==2&&pointerPacket.MonitorEpoch==5&&
+            Check(pointerPacket.Type==expectedType&&pointerPacket.DesktopEpoch==2&&pointerPacket.MonitorEpoch==6&&
                 pointerPacket.X==5000&&pointerPacket.Y==5000&&pointerPacket.Button==(mouseButton==MouseButtons.Left?1:0),
                 "restored viewer sends ordered "+expectedType+" on the active monitor and desktop");
         }

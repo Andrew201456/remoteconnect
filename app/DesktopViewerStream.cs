@@ -77,6 +77,7 @@ internal static class DesktopViewerStream
                             packet.DesktopEpoch==slot.Desktop.Epoch)
                             slot.KeyboardLayoutState=new KeyboardLayoutSnapshot(packet.KeyboardLayout,packet.DesktopEpoch);
                     }else if(packet.Type=="clickRejected"&&s.ClickFeedback){
+                        StreamTrace.Write("viewer received host click rejection");
                         Interlocked.Exchange(ref slot.ClickRejected,1);
                         slot.FrameAvailable?.Invoke();
                     }else if(packet.Type=="inputAck"&&packet.InputStamp>0){

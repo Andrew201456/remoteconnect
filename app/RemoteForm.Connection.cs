@@ -343,6 +343,8 @@ internal sealed partial class RemoteForm
                 continue;
             }
             if (s.Host || p.Type != "approved" || accepted) throw new InvalidDataException("Unexpected session packet.");
+            s.HostInstallationMode=p.InstallationMode;
+            StreamTrace.Write($"viewer host installation_mode={p.InstallationMode?.ToString()??"unknown"}");
             var installed=s.HostVersion=RemoteUpdateProgress.ParseVersion(p.AppVersion);
             StreamTrace.Write($"connect viewer approved_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} local_version={Updater.Current.ToString(3)} host_version={installed?.ToString(3)??"unknown"}");
             s.HostComputer=RemoteSystemActions.SafeIdentityText(p.HostComputer);
@@ -435,7 +437,7 @@ internal sealed partial class RemoteForm
         StreamTrace.Write($"host windows_client_animations={RemotePointer.ClientAnimationsEnabled() switch {true=>"on",false=>"off",_=>"unknown"}}");
         using var hostProcess=Process.GetCurrentProcess();
         await SafeSend(new Packet("approved",HostComputer:Environment.MachineName,HostUser:Environment.UserName,
-            HostWindowsSession:hostProcess.SessionId,AppVersion:Updater.Current.ToString(3)));
+            HostWindowsSession:hostProcess.SessionId,AppVersion:Updater.Current.ToString(3),InstallationMode:Program.InstallationSession));
         if(session==s){StartClipboard(s);_=directory.CreditAuthenticatedAsync(s);}
     }
 

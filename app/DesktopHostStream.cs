@@ -185,7 +185,7 @@ internal static class DesktopHostStream
                             lastInputFailed=now;
                             StreamTrace.Write("host input dispatch rejected");
                         }
-                        if(s.ClickFeedback&&!applied&&packet.Type=="down"&&CurrentInput()&&
+                        if(s.ClickFeedback&&!applied&&packet.Type is ("down" or "up")&&CurrentInput()&&
                             (lastClickNotice==0||now-lastClickNotice>=5000)){
                             lastClickNotice=now;
                             await s.SendAsync(new Packet("clickRejected")).ConfigureAwait(false);

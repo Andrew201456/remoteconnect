@@ -228,7 +228,8 @@ internal sealed partial class RemoteForm
             // press owned by this session, without moving or pressing again.
             if(!down&&heldButtons.Remove(p.Button)){
                 MouseButton(p.Button,true);
-                return true;
+                // The fallback is cleanup only. It cannot confirm delivery at the target.
+                return false;
             }
         }else if(p.Type=="move"){
             // Capture loss or a desktop switch can swallow MouseUp. Balance only

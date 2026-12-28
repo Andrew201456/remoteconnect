@@ -43,7 +43,8 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     bool ClickFeedback=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Conversation=false,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? ChatText=null);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? ChatText=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? InstallationMode=null);
 
 internal sealed class Identity : IDisposable
 {
@@ -89,6 +90,7 @@ internal sealed partial class Session : IDisposable
     internal volatile bool ClipboardFiles;
     internal string? HostComputer,HostUser;
     internal Version? HostVersion;
+    internal bool? HostInstallationMode;
     internal int HostWindowsSession=-1;
     internal string HostDescription=>HostComputer==null||HostUser==null?"":$"{HostComputer} / {HostUser} (Windows session {HostWindowsSession})";
     internal string TransportLabel=>rtcTransport!=null?"WebRTC P2P (UDP)":directClient!=null?"Direct LAN":"Cloudflare relay";
