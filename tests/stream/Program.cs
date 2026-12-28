@@ -295,6 +295,18 @@ var virtualScreen=new Rectangle(-1920,-240,4480,1680);
 Check(RemoteForm.MouseQueued(0x00020000)&&RemoteForm.MouseQueued(0x00040000)&&
     !RemoteForm.MouseQueued(0x00000006)&&!RemoteForm.MouseQueued(0x00080000),
     "queued mouse movement and clicks take precedence over video, stale queue flags do not");
+{
+    var limitedArea=new Rectangle(-250,30,420,310);
+    Check(RemotePointer.DestinationFailure(new Point(-250,30),virtualScreen,limitedArea,true)==0&&
+        RemotePointer.DestinationFailure(new Point(169,339),virtualScreen,limitedArea,true)==0,
+        "an allowed target is independent of the current pointer position");
+    Check(RemotePointer.DestinationFailure(new Point(170,170),virtualScreen,limitedArea,true)==6&&
+        RemotePointer.DestinationFailure(new Point(-50,340),virtualScreen,limitedArea,true)==6,
+        "the exclusive right and bottom edges of a confined cursor are out of range");
+    Check(RemotePointer.DestinationFailure(new Point(10,110),virtualScreen,limitedArea,false)==7&&
+        RemotePointer.DestinationFailure(new Point(-1921,60),virtualScreen,limitedArea,true)==2,
+        "reject monitor gaps and destinations outside the virtual screen");
+}
 Check(!RemotePointer.Send(new Point(virtualScreen.Right,0),virtualScreen),"invalid pointer destination is rejected before native dispatch");
 var pointerPositions=new[]{virtualScreen.Location,new Point(-1600,100),new Point(0,0),
     new Point(virtualScreen.Right-1,virtualScreen.Bottom-1)};
@@ -1453,6 +1465,13 @@ if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
             while(clicks<2&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
             Application.DoEvents();
             Check(clicks==2&&Cursor.Position==target,"direct click reaches the requested button exactly once");
+            // Queue a move away immediately before clicking, without waiting for cursor readback.
+            Check(RemotePointer.Send(away,nativeBounds)&&Deliver("down",1)&&Deliver("up",1),
+                "queued motion does not prevent the following direct click");
+            deadline=Environment.TickCount64+1000;
+            while(clicks<3&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
+            Application.DoEvents();
+            Check(clicks==3&&Cursor.Position==target,"queued move followed by a click acts once on the intended control");
         }finally{
             activeInput.SetValue(form,inputPrior);
             RemotePointer.Send(target,nativeBounds,4);RemotePointer.Send(saved,nativeBounds);form.Controls.Remove(pointerTarget);Application.DoEvents();

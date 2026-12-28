@@ -40,7 +40,22 @@ internal static class RemotePointer
         // Motion is one queued event. For clicks and scrolling use the same
         // screen coordinate space as WinForms and SystemInformation.VirtualScreen.
         // A click can arrive without a prior move (e.g. after coalescing).
-        if(action!=0&&!ConfirmDestination(point))return false;
+        // Validate the target, not a synchronous readback of a moving cursor.
+        // SetCursorPos followed by GetCursorPos could race an earlier queued move.
+        if(action!=0){
+            if(!GetClipCursor(out var clip)){
+                failure=5;
+                TraceFailure($"cursor limits unavailable win32={Marshal.GetLastWin32Error()}");
+                return false;
+            }
+            failure=DestinationFailure(point,desktop,
+                Rectangle.FromLTRB(clip.Left,clip.Top,clip.Right,clip.Bottom),
+                MonitorFromPoint(point,0)!=0);
+            if(failure!=0){
+                TraceFailure($"mouse destination withheld reason={failure}");
+                return false;
+            }
+        }
         Point normalized=ToAbsolute(point,desktop);
         Input* events=stackalloc Input[2];
         events[0]=new Input{Mouse=new MouseInput{X=normalized.X,Y=normalized.Y,Flags=Move|Absolute|VirtualDesk}};
@@ -58,23 +73,17 @@ internal static class RemotePointer
         return false;
     }
 
-    static bool ConfirmDestination(Point target)
+    // Never relax a clip set by another application or target a gap between monitors.
+    internal static int DestinationFailure(Point point,Rectangle desktop,Rectangle clip,bool onMonitor)
     {
-        if(TryGetPosition(out var actual)&&actual==target)return true;
-        if(!SetCursorPos(target.X,target.Y)){
-            TraceFailure($"cursor move failed win32={Marshal.GetLastWin32Error()}");
-            return false;
-        }
-        // Windows may clip an otherwise successful move. Never act at
-        // a different position or relax another application's cursor clip.
-        if(!TryGetPosition(out actual)){
-            TraceFailure($"cursor check failed win32={Marshal.GetLastWin32Error()}");
-            return false;
-        }
-        if(actual==target)return true;
-        TraceFailure("cursor destination mismatch; mouse action withheld");
-        return false;
+        if(!desktop.Contains(point))return 2;
+        if(!onMonitor)return 7;
+        if(!clip.Contains(point))return 6;
+        return 0;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect { public int Left,Top,Right,Bottom; }
 
     internal static bool Near(Point actual,Point target)=>
         Math.Abs((long)actual.X-target.X)<=2&&Math.Abs((long)actual.Y-target.Y)<=2;
@@ -116,7 +125,10 @@ internal static class RemotePointer
 
     [DllImport("user32.dll",SetLastError=true)]
     [return:MarshalAs(UnmanagedType.Bool)]
-    static extern bool SetCursorPos(int x,int y);
+    static extern bool GetClipCursor(out NativeRect rect);
+
+    [DllImport("user32.dll",ExactSpelling=true)]
+    static extern nint MonitorFromPoint(Point point,uint flags);
 
     [DllImport("user32.dll",SetLastError=true)]
     [return:MarshalAs(UnmanagedType.Bool)]

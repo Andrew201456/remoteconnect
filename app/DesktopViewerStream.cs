@@ -80,7 +80,7 @@ internal static class DesktopViewerStream
                         Interlocked.Exchange(ref slot.InstallationUnavailable,1);
                         slot.FrameAvailable?.Invoke();
                     }else if(packet.Type=="clickRejected"&&s.ClickFeedback){
-                        int reason=packet.ClickFailure is >=2 and <=4?packet.ClickFailure:1;
+                        int reason=packet.ClickFailure is >=2 and <=7?packet.ClickFailure:1;
                         StreamTrace.Write($"viewer received host click rejection reason={reason}");
                         Interlocked.Exchange(ref slot.ClickRejected,reason);
                         slot.FrameAvailable?.Invoke();

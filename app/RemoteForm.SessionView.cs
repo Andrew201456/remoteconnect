@@ -247,6 +247,9 @@ internal sealed partial class RemoteForm
             3 when session?.CanAskForInstallation==true=>"Windows · ⋯ Ζήτησε εγκατάσταση",
             3=>"Τα Windows απέρριψαν το κλικ",
             4=>"Η επιφάνεια άλλαξε · Δοκίμασε ξανά",
+            5=>"Δεν διαβάστηκαν τα όρια του δείκτη",
+            6=>"Ο δείκτης περιορίζεται στο άλλο PC",
+            7=>"Ο στόχος βρίσκεται εκτός οθόνης",
             _=>"Κλικ απορρίφθηκε · Έλεγξε τη σύνδεση"
         });
         if(Interlocked.Exchange(ref slot.SystemActionResult,null) is { } result){
