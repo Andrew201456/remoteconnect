@@ -172,8 +172,11 @@ internal sealed partial class RemoteForm
         updates.Visible=!accepted||pendingRelease!=null;
         update.Enabled=(idle||accepted&&pendingRelease!=null&&!busy&&!updateQueued)&&startupCodecCancel==null;
         if(updateQueued&&idle&&startupCodecCancel==null&&!closing&&IsHandleCreated){
-            updateQueued=false;
-            BeginInvoke((Action)(()=>_=CheckUpdatesAsync()));
+            if(viewerIdle!=null){viewerIdle.TrySetResult();idle=false;update.Enabled=false;}
+            else{
+                updateQueued=false;
+                BeginInvoke((Action)(()=>_=CheckUpdatesAsync()));
+            }
         }
         join.Enabled=registered&&idle&&startupCodecCancel==null;
         targetId.Enabled=remotePassword.Enabled=idle;
@@ -310,6 +313,56 @@ internal sealed partial class RemoteForm
         }
     }
 
+    TaskCompletionSource? viewerIdle;
+
+    async Task PrepareViewerUpdateAsync()
+    {
+        using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
+        updateCancel=cancel;
+        viewerIdle=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool restart=false;
+        try{
+            void Report(string message){
+                if(CanControl)ShowRemoteUpdateNotice("Αυτό το PC · "+message,finished:true);
+                else if(!closing)SetUpdateProgress(message);
+            }
+            Report("Έλεγχος έκδοσης…");
+            using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
+            check.CancelAfter(TimeSpan.FromSeconds(15));
+            var release=await Updater.CheckAsync(check.Token,refresh:true);
+            cancel.Token.ThrowIfCancellationRequested();
+            if(release==null){
+                pendingRelease=null;
+                Report("Η νέα έκδοση δεν είναι ακόμη διαθέσιμη. Δοκίμασε ξανά σε λίγο.");
+                return;
+            }
+            restart=await Updater.InstallAsync(release,Report,cancel.Token,
+                paused?UpdateStartup.Paused:UpdateStartup.Show,async ()=>{
+                    cancel.CancelAfter(Timeout.InfiniteTimeSpan);
+                    Report("Η λήψη ολοκληρώθηκε. Επανεκκίνηση μετά την αποσύνδεση.");
+                    while(!closing&&(busy||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))){
+                        viewerIdle=new(TaskCreationOptions.RunContinuationsAsynchronously);
+                        await viewerIdle.Task.WaitAsync(cancel.Token);
+                    }
+                    return !closing&&!closeAfterCancel;
+                });
+        }catch(Exception ex){
+            StreamTrace.Write("Viewer update: "+ex.GetType().Name);
+            if(!closeAfterCancel){
+                if(CanControl)ShowRemoteUpdateNotice("Αποτυχία ενημέρωσης αυτού του PC. Δοκίμασε ξανά.",true);
+                else SetUpdateResult("Η ενημέρωση δεν ολοκληρώθηκε. Δοκίμασε ξανά.");
+            }
+        }finally{
+            viewerIdle=null;updateCancel=null;updateQueued=false;
+            if(!restart&&!closing&&!IsDisposed){
+                SetRelease(pendingRelease);
+                UpdateButtons();
+            }
+        }
+        if(restart)await CloseForUpdateAsync();
+        else if(closeAfterCancel){exitRequested=true;Close();}
+    }
+
     void QueueViewerUpdate()
     {
         // Check the official manifest again once the connection has ended,
@@ -319,7 +372,8 @@ internal sealed partial class RemoteForm
         monitorTips.SetToolTip(update,"Εγκατάσταση μετά την αποσύνδεση");
         wpfHome?.ShowRelease(pendingRelease?.Version,true);
         RefreshRemoteUpdateButton();
-        if(CanControl)ShowSessionNotice("Ενημέρωση μετά την αποσύνδεση");
+        if(CanControl&&updateCancel==null&&IsHandleCreated)_=PrepareViewerUpdateAsync();
+        else if(CanControl)ShowSessionNotice("Ενημέρωση μετά την αποσύνδεση");
     }
 
     async Task CheckUpdatesAsync(bool installService=false)
@@ -328,7 +382,7 @@ internal sealed partial class RemoteForm
             QueueViewerUpdate();
             return;
         }
-        if(busy||closing||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;
+        if(updateCancel!=null||busy||closing||IsReconnectingAfterUpdate||startupCodecCancel!=null||(session!=null&&!listening))return;
         using var cancel=new CancellationTokenSource(TimeSpan.FromMinutes(6));
         updateCancel=cancel;
         busy=true;
@@ -353,7 +407,7 @@ internal sealed partial class RemoteForm
                     result=completed?"Η υπηρεσία Windows εγκαταστάθηκε.":"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
                 }else result="Η υπηρεσία Windows είναι ήδη ενημερωμένη.";
             }else{
-                var release=await Updater.CheckAsync(check.Token);
+                var release=await Updater.CheckAsync(check.Token,refresh:true);
                 cancel.Token.ThrowIfCancellationRequested();
                 SetRelease(release);
                 if(release==null)result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";

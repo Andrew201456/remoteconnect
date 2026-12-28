@@ -2100,7 +2100,12 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         refreshAction.Invoke(form,null);
         Check(updateAction.UpdateGlow&&updateAction.Enabled&&updateAction.AccessibleName=="Ενημέρωση αυτού του PC"&&
             updateAction.AccessibleDescription!.Contains(viewer.HostVersion.ToString()),"newer host highlights the local update action");
+        // Keep this synthetic peer away from the real release endpoint and installer.
+        var cancelField=formType.GetField("updateCancel",ports)!;
+        using var reservedUpdate=new CancellationTokenSource();
+        cancelField.SetValue(form,reservedUpdate);
         updateAction.PerformClick();
+        cancelField.SetValue(form,null);
         var queuedField=formType.GetField("updateQueued",ports)!;
         Check(queuedField.GetValue(form) is true&&!updateAction.Enabled&&updateAction.UpdateGlow&&
             formType.GetField("remoteUpdatePending",ports)!.GetValue(form) is 0,
@@ -2138,9 +2143,8 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         var collapse=Children(updateCard).OfType<Button>().Single(b=>b.Name=="RemoteUpdateFold");
         Children(form).Single(c=>c.Name=="SessionPeer").Text="PC 123 456 789";
         updateButton.PerformClick();
-        Check(updateCard.Visible&&updateCard.Stage==UpdatePanelStage.Checking&&updateCard.Percent==null&&
-            form.ClientRectangle.Contains(updateCard.Bounds)&&updateCard.Top>overlay.Bottom,
-            "remote update opens a separate card below the toolbar before a percentage is known");
+        Check(!updateCard.Visible&&!updateCard.IsOpen&&!updateButton.Enabled,
+            "checking a remote release uses the toolbar without flashing a card");
         Packet request;
         do{request=ReadMonitor();}while(request.Type=="release");
         Check(request is {Type:"appUpdateRequest",DesktopEpoch:2,UpdateRequestId:>0}&&!updateButton.Enabled,
@@ -2158,7 +2162,8 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(updateButton.Text=="42%"&&!updateButton.Enabled&&updateStatus.Text.Contains("42%")&&
             updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:42},
             "authenticated download progress appears in the toolbar without enabling another request");
-        Check(updateCard.Stage==UpdatePanelStage.Downloading&&updateCard.Percent==42&&
+        Check(updateCard.Visible&&form.ClientRectangle.Contains(updateCard.Bounds)&&updateCard.Top>overlay.Bottom&&
+            updateCard.Stage==UpdatePanelStage.Downloading&&updateCard.Percent==42&&
             updateCard.AccessibleDescription!.Contains("v1.0.125")&&updateCard.AccessibleDescription.Contains("42%"),
             "remote card shows authenticated download version and percentage");
         if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){

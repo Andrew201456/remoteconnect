@@ -75,7 +75,7 @@ internal sealed partial class RemoteForm
 
     void SyncUpdateGlow(){
         bool mismatch=CanControl&&session?.HostVersion is Version host&&
-            (host!=ViewerVersion||(pendingRelease is { Version: var latest }&&host<latest));
+            (host!=ViewerVersion||(pendingRelease is { Version: var latest }&&host<new Version(latest.Major,latest.Minor,latest.Build)));
         bool glow=mismatch&&remoteUpdatePending==0&&(ViewerBehind||remoteUpdateButton.Enabled);
         bool overflow=sessionBar.ClientSize.Width<LogicalToDeviceUnits(480);
         remoteUpdateButton.SetUpdateGlow(glow&&!overflow);
@@ -99,7 +99,7 @@ internal sealed partial class RemoteForm
         if(CanControl&&session?.HostVersion is Version host&&host!=ViewerVersion&&remoteUpdatePending==0){
             string versions=$"Αυτό το PC v{ViewerVersion} · Άλλο PC v{host}";
             description=versions+"\r\n"+(local
-                ? updateQueued?"Προγραμματίστηκε για μετά την αποσύνδεση.":"Έλεγχος και εγκατάσταση εδώ μετά την αποσύνδεση."
+                ? updateQueued?"Εγκατάσταση μετά την αποσύνδεση.":"Λήψη εδώ και επανεκκίνηση μετά την αποσύνδεση."
                 : description);
         }
         if(remoteUpdatePercent is int percent&&remoteUpdatePending!=0){
@@ -128,7 +128,7 @@ internal sealed partial class RemoteForm
         }
         remoteInstalling=false;remoteUpdatePercent=null;
         remoteUpdatePending=checked(++updateRequestId);
-        updatePanel.Present(UpdatePanelStage.Checking,peerLabel.Text);
+        updatePanel.Clear();
         ShowRemoteUpdateNotice("Έλεγχος έκδοσης στο άλλο PC…");
         RefreshRemoteUpdateButton();
         await SafeSend(new Packet("appUpdateRequest",DesktopEpoch:epoch,UpdateRequestId:remoteUpdatePending));
@@ -167,7 +167,7 @@ internal sealed partial class RemoteForm
             if(!await Send(RemoteUpdateStage.Checking))return;
             using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
             check.CancelAfter(TimeSpan.FromSeconds(12));
-            var release=await Updater.CheckAsync(check.Token);
+            var release=await Updater.CheckAsync(check.Token,refresh:true);
             if(release==null){await Send(RemoteUpdateStage.Current);return;}
             string version=release.Version.ToString(3);
             if(!await Send(RemoteUpdateStage.Downloading,version,0))return;
@@ -252,7 +252,10 @@ internal sealed partial class RemoteForm
                 RefreshRemoteUpdateButton();
                 return true;
             case RemoteUpdateStage.Current:
-                FinishRemoteUpdate("Το άλλο PC έχει την τελευταία έκδοση.",UpdatePanelStage.Current);
+                bool behind=active.HostVersion is Version actual&&(actual<ViewerVersion||
+                    (pendingRelease is {Version:var wanted}&&actual<new Version(wanted.Major,wanted.Minor,wanted.Build)));
+                FinishRemoteUpdate(behind?"Το άλλο PC δεν βλέπει ακόμη τη νέα έκδοση. Δοκίμασε ξανά σε λίγο.":
+                    "Το άλλο PC έχει την τελευταία έκδοση.",UpdatePanelStage.Current);
                 break;
             case RemoteUpdateStage.Unavailable:
                 FinishRemoteUpdate("Η ενημέρωση δεν μπορεί να ξεκινήσει ή να συνεχιστεί τώρα στο άλλο PC.",UpdatePanelStage.Unavailable);

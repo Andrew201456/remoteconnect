@@ -108,12 +108,12 @@ internal static class Updater
     static readonly SemaphoreSlim ManifestGate=new(1,1);
     static string? cachedManifest;
     static DateTimeOffset manifestExpires,manifestRetryAt;
-    static async Task<string> FetchManifestAsync(CancellationToken token)
+    static async Task<string> FetchManifestAsync(CancellationToken token,bool refresh=false)
     {
         await ManifestGate.WaitAsync(token);
         try{
         var now=DateTimeOffset.UtcNow;
-        if(cachedManifest!=null&&now<manifestExpires)return cachedManifest;
+        if(!refresh&&cachedManifest!=null&&now<manifestExpires)return cachedManifest;
         if(now<manifestRetryAt)throw new IOException("Ο διακομιστής ενημερώσεων δεν είναι προσωρινά διαθέσιμος. Δοκίμασε αργότερα.");
         using var request=new HttpRequestMessage(HttpMethod.Get,
             "https://remoteconnect.asmylonas8.workers.dev/updates/latest");
@@ -131,8 +131,8 @@ internal static class Updater
         }finally{ManifestGate.Release();}
     }
 
-    public static async Task<Release?> CheckAsync(CancellationToken token)=>
-        Parse(await FetchManifestAsync(token),Current);
+    public static async Task<Release?> CheckAsync(CancellationToken token,bool refresh=false)=>
+        Parse(await FetchManifestAsync(token,refresh),Current);
 
     internal static async Task<(Release? App,Release? Service)> CheckLocalAsync(CancellationToken token){
         string manifest=await FetchManifestAsync(token);
