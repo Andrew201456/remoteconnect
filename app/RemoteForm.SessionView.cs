@@ -565,11 +565,11 @@ internal sealed partial class RemoteForm
                 if(available<D(420))slots=1;
                 toolbarMonitors.SetSlots(slots);
                 int shown=available<D(420)?0:Math.Min(slots,remoteMonitors.Length);
-                var flags=TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix;
+                var flags=TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;
                 string peerText=string.IsNullOrEmpty(peerLabel.Text)?"PC":peerLabel.Text;
                 string statText=string.IsNullOrEmpty(remoteStats.Text)?"—":remoteStats.Text;
-                int peerW=TextRenderer.MeasureText(peerText,peerLabel.Font,Size.Empty,flags).Width+peerLabel.Padding.Left+D(4);
-                int statW=TextRenderer.MeasureText(statText,remoteStats.Font,Size.Empty,flags).Width+remoteStats.Margin.Left+D(4);
+                int peerW=TextRenderer.MeasureText(peerText,peerLabel.Font,Size.Empty,flags).Width+peerLabel.Padding.Horizontal+D(12);
+                int statW=TextRenderer.MeasureText(statText,remoteStats.Font,Size.Empty,flags).Width+remoteStats.Margin.Horizontal+remoteStats.Padding.Horizontal+D(12);
                 int detailsW=Math.Max(peerW,statW);
                 int flameW=D(30);
                 int monitorGap=shown==0?0:D(8);
@@ -634,7 +634,7 @@ internal sealed partial class RemoteForm
         peerLabel.TextChanged+=(_,_)=>{if(!toolbarFitting)FitMonitors();};
         remoteStats.TextChanged+=(_,_)=>{
             if(toolbarFitting||sessionBar.ColumnStyles.Count<2)return;
-            int need=TextRenderer.MeasureText(remoteStats.Text,remoteStats.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix).Width+remoteStats.Margin.Left+LogicalToDeviceUnits(4);
+            int need=TextRenderer.MeasureText(remoteStats.Text,remoteStats.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width+remoteStats.Margin.Horizontal+remoteStats.Padding.Horizontal+LogicalToDeviceUnits(12);
             if(need>sessionBar.ColumnStyles[1].Width)FitMonitors();
         };
         DpiChanged+=(_,_)=>FitMonitors();
