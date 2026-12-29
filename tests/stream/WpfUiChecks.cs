@@ -164,6 +164,7 @@ internal static class WpfUiChecks
         var root=(W.FrameworkElement)host.Child;
         Check(Descendants<C.Border>(root).Any(mark=>mark.Child is System.Windows.Shapes.Path flame&&flame.Data!=null&&flame.Fill is M.LinearGradientBrush),"settings render the transparent violet vector flame mark");
         var password=Descendants<C.PasswordBox>(root).Single();Check(password.Password==secret.Text,"settings password is populated");
+        root.UpdateLayout();Capture(root,"settings-access");
         password.Password="updated-password";Check(secret.Text==password.Password,"settings edits reach storage source");
         var toggle=Descendants<C.Primitives.ToggleButton>(root).Single();toggle.IsChecked=true;
         toggle.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));

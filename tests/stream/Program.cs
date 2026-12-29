@@ -9,6 +9,18 @@ if(args is ["--image-quality"]){
 }
 ApplicationConfiguration.Initialize();
 WpfUiChecks.Verify();
+static void CaptureSurface(Control control,string name){
+    if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")!="1")return;
+    using var image=new Bitmap(control.Width,control.Height);
+    control.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+    using var data=new MemoryStream();
+    image.Save(data,ImageFormat.Png);
+    Directory.CreateDirectory("ui-previews");
+    File.WriteAllBytes("ui-previews/"+name+".png",data.ToArray());
+    string encoded=Convert.ToBase64String(data.ToArray());
+    for(int i=0;i<encoded.Length;i+=1000)
+        Console.WriteLine("WPF_PREVIEW "+name+" "+encoded.Substring(i,Math.Min(1000,encoded.Length-i)));
+}
 static void Check(bool ok,string name){
     if(!ok)throw new Exception(name);
     Console.WriteLine("PASS "+name);
@@ -2131,6 +2143,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(Press(Keys.F11),"leave fullscreen to use the update toolbar");
         Check(overlay.Parent==form&&fullscreenRoot.RowStyles[0].Height==0&&overlay.Visible&&overlay.Width<form.ClientSize.Width,
             "leaving fullscreen keeps the floating island without reserving desktop space");
+        CaptureSurface(overlay,"session-toolbar");
         var updateButton=Children(form).OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
         Check(!updateButton.Enabled,"older peers cannot receive update requests");
@@ -2308,6 +2321,15 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             !updateCard.Percent.HasValue&&Math.Abs(updateCard.Left*2+updateCard.Width-form.ClientSize.Width)<=1&&
             Math.Abs(updateCard.Top*2+updateCard.Height-form.ClientSize.Height)<=1,
             "automatic reconnect restores and centers the update card without reporting premature completion");
+        CaptureSurface(updateCard,"session-reconnect");
+        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+            using var sample=new RemoteUpdatePanel();
+            sample.Present(UpdatePanelStage.Reconnecting,"ANDREAS");
+            foreach(int zoom in new[]{125,150,200}){
+                sample.Size=new Size(472*zoom/100,206*zoom/100);
+                CaptureSurface(sample,"session-reconnect-"+zoom);
+            }
+        }
         updateCard.Present(UpdatePanelStage.Installed,"PC",new Version(1,1,12));
         Check(!updateCard.Visible&&!updateCard.IsOpen&&updateCard.Percent==null,
             "confirmed installation immediately removes the reconnect card without a timer or click");

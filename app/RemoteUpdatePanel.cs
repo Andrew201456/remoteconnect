@@ -1,5 +1,4 @@
 using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 
 internal enum UpdatePanelStage
 {
@@ -14,9 +13,35 @@ internal sealed class RemoteUpdatePanel : Control
     const int CardWidth=472,CardHeight=206,StripWidth=322,StripHeight=58;
     readonly UpdateProgressMotion motion;
     readonly System.Windows.Forms.Timer dismiss=new(){Interval=7500};
-    readonly Bitmap mark=FlameMark.AppIcon.ToBitmap();
-    readonly Button fold=new(){Name="RemoteUpdateFold",FlatStyle=FlatStyle.Flat,TabStop=true,
-        Font=new Font("Segoe UI",13),BackColor=Color.FromArgb(49,45,68),ForeColor=Theme.Text,Padding=Padding.Empty};
+    sealed class PanelButton : Button
+    {
+        bool over,pressed;
+        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);over=true;Invalidate();}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);over=pressed=false;Invalidate();}
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);pressed=true;Invalidate();}
+        protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);pressed=false;Invalidate();}
+        protected override void OnPaint(PaintEventArgs e){
+            var g=e.Graphics;
+            bool hc=SystemInformation.HighContrast;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),Width/4);
+            using var fill=new SolidBrush(hc?SystemColors.Control:pressed?Theme.Selected:over?Theme.Hover:Theme.Button);
+            g.FillPath(fill,shape);
+            using var pen=new Pen(hc?SystemColors.ControlText:over||Focused?Theme.Text:Theme.Muted,Math.Max(1.5f,Width/18f)){
+                StartCap=LineCap.Round,EndCap=LineCap.Round};
+            if(Focused&&ShowFocusCues)g.DrawPath(pen,shape);
+            int c=Width/2,d=Width/6;
+            if(Text=="×"){
+                g.DrawLine(pen,c-d,c-d,c+d,c+d);
+                g.DrawLine(pen,c+d,c-d,c-d,c+d);
+            }else{
+                g.DrawLine(pen,c-d,c,c+d,c);
+                if(Text=="+")g.DrawLine(pen,c,c-d,c,c+d);
+            }
+        }
+    }
+    readonly Button fold=new PanelButton(){Name="RemoteUpdateFold",FlatStyle=FlatStyle.Flat,TabStop=true,
+        Font=new Font("Segoe UI",13),BackColor=Color.Transparent,ForeColor=Theme.Text,Padding=Padding.Empty};
     string peer="",version="";
     bool open,compact;
     UpdatePanelStage stage;
@@ -148,63 +173,68 @@ internal sealed class RemoteUpdatePanel : Control
         if(Width<2||Height<2)return;
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
         bool hc=SystemInformation.HighContrast;
         var ink=hc?SystemColors.WindowText:Theme.Text;
-        var muted=hc?ink:Color.FromArgb(194,192,218);
-        var accent=hc?ink:Problem?Theme.Error:Done?Color.FromArgb(95,235,185):Color.FromArgb(193,163,255);
-        var dim=hc?ink:Color.FromArgb(80,73,109);
+        var muted=hc?ink:Theme.Muted;
+        var accent=hc?ink:Problem?Theme.Error:Done?Color.FromArgb(95,235,185):Theme.Accent;
+        var dim=hc?ink:Theme.Line;
         var state=g.Save();
-        g.ScaleTransform((float)Width/LogicalWidth,(float)Height/LogicalHeight);
+        float scale=(float)Width/LogicalWidth;
+        g.ScaleTransform(scale,scale);
         var box=new Rectangle(0,0,LogicalWidth,LogicalHeight);
-        using var fill=new LinearGradientBrush(box,Color.FromArgb(48,34,84),Color.FromArgb(15,19,35),24f);
-        fill.InterpolationColors=new ColorBlend{Colors=[Color.FromArgb(51,35,86),Color.FromArgb(27,25,48),Color.FromArgb(16,21,36)],Positions=[0,.47f,1]};
+        using var fill=new LinearGradientBrush(box,Theme.Device,Theme.Card,32f);
+        fill.InterpolationColors=new ColorBlend{Colors=[Color.FromArgb(46,39,71),Color.FromArgb(31,30,46),Color.FromArgb(23,23,35)],Positions=[0,.44f,1]};
         if(hc)g.Clear(SystemColors.Window);else g.FillRectangle(fill,box);
-        void Label(string value,float size,float x,float y,float width,float height,Color color,bool bold=false,bool center=false,bool wrap=false){
-            using var font=new Font(bold?"Segoe UI Semibold":"Segoe UI",size,FontStyle.Regular,GraphicsUnit.Pixel);
-            using var brush=new SolidBrush(color);
-            using var format=new StringFormat{Alignment=center?StringAlignment.Center:StringAlignment.Near,
-                LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,
-                FormatFlags=wrap?StringFormatFlags.LineLimit:StringFormatFlags.NoWrap};
-            g.DrawString(value,font,brush,new RectangleF(x,y,width,height),format);
+        // Keep vector geometry in DIPs. Rasterize each line once at its final pixel size.
+        void Label(string value,float size,int x,int y,int width,int height,Color color,bool bold=false,bool center=false,bool wrap=false){
+            var saved=g.Save();
+            g.ResetTransform();
+            int D(int n)=>(int)Math.Round(n*scale);
+            using var font=new Font(bold?"Segoe UI Semibold":"Segoe UI",Math.Max(1,size*scale),FontStyle.Regular,GraphicsUnit.Pixel);
+            var boxPx=Rectangle.FromLTRB(D(x),D(y),D(x+width),D(y+height));
+            var flags=TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|
+                (center?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left)|
+                (wrap?TextFormatFlags.WordBreak:TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g,value,font,boxPx,color,flags);
+            g.Restore(saved);
         }
         if(compact){
-            g.DrawImage(mark,new Rectangle(16,16,24,24));
+            FlameMark.DrawVector(g,new Rectangle(16,16,24,24));
             Label(Title+(percent.HasValue?"  ·  "+percent+"%":""),15,48,6,224,40,ink,true);
             motion.Draw(g,new Rectangle(17,48,288,3));
         }else{
-            g.DrawImage(mark,new Rectangle(20,15,23,23));
-            Label("FlameDesk",14,49,12,80,30,ink,true);
-            Label(peer,13,137,12,156,30,muted);
-            if(version.Length>0)Label(version,13,298,12,118,30,accent,true,true);
-            using var divider=new Pen(hc?dim:Color.FromArgb(44,211,200,255));
-            g.DrawLine(divider,125,20,125,34);
+            FlameMark.DrawVector(g,new Rectangle(20,15,22,22));
+            Label("FlameDesk",14,50,11,80,30,ink,true);
+            Label(peer,13,143,11,150,30,muted);
+            if(version.Length>0)Label(version,13,298,11,118,30,accent,true,true);
+            using var divider=new Pen(hc?dim:Color.FromArgb(34,211,200,255),1f/scale);
+            g.DrawLine(divider,130,19,130,33);
             g.DrawLine(divider,20,154,452,154);
-            var ring=new RectangleF(29,57,82,82);
-            using var track=new Pen(hc?SystemColors.GrayText:Color.FromArgb(64,55,94),7);
+            var ring=new RectangleF(28,60,76,76);
+            if(!hc){
+                using var inset=new SolidBrush(Color.FromArgb(35,12,8,24));
+                g.FillEllipse(inset,ring);
+            }
+            using var track=new Pen(hc?SystemColors.GrayText:Color.FromArgb(62,57,83),4);
             g.DrawEllipse(track,ring);
             float sweep=Finished?360:percent.HasValue?360*motion.Fraction:96;
             float start=percent.HasValue||Finished||hc?-90:(Environment.TickCount64%1450)*360f/1450-90;
             if(sweep>0){
-                using var gradient=new LinearGradientBrush(ring,Done||Problem||hc?accent:Color.FromArgb(142,101,255),
-                    Done||Problem||hc?accent:Color.FromArgb(110,225,255),45f);
-                using var progress=new Pen(gradient,7){StartCap=LineCap.Round,EndCap=LineCap.Round};
-                if(!hc){
-                    using var halo=new Pen(Color.FromArgb(29,accent),15){StartCap=LineCap.Round,EndCap=LineCap.Round};
-                    g.DrawArc(halo,ring,start,sweep);
-                }
+                using var gradient=new LinearGradientBrush(ring,Done||Problem||hc?accent:Color.FromArgb(145,108,253),
+                    Done||Problem||hc?accent:Color.FromArgb(204,189,255),45f);
+                using var progress=new Pen(gradient,4){StartCap=LineCap.Round,EndCap=LineCap.Round};
                 g.DrawArc(progress,ring,start,sweep);
             }
-            if(percent.HasValue)Label(percent+"%",percent==100?21:24,30,67,80,60,ink,true,true);
-            else if(Done||Problem)Label(Problem?"!":"✓",30,30,67,80,60,accent,true,true);
-            else g.DrawImage(mark,new Rectangle(52,80,36,36));
-            Label(Title,20,133,59,327,35,ink,true);
-            Label(Detail,14,134,92,313,45,muted,wrap:true);
+            if(percent.HasValue)Label(percent+"%",percent==100?21:24,26,67,80,60,ink,true,true);
+            else if(Done||Problem)Label(Problem?"!":"✓",30,26,67,80,60,accent,true,true);
+            else FlameMark.DrawVector(g,new Rectangle(48,80,36,36));
+            Label(Title,21,128,55,328,34,ink,true);
+            Label(Detail,14,129,91,320,58,muted,wrap:true);
             if(Finished){
                 Label(Problem?"Έλεγξε την κατάσταση στο άλλο PC.":"Η συνεδρία παραμένει ενεργή.",14,20,159,426,36,accent,true);
             }else if(Rejoining){
-                Label("Περιμένω να ανοίξει το άλλο PC…",14,20,164,426,28,accent,true,true);
-                motion.Draw(g,new Rectangle(24,195,424,3));
+                Label("Περιμένω να ανοίξει το άλλο PC…",14,20,157,432,30,accent,true,true);
+                motion.Draw(g,new Rectangle(24,189,424,3));
             }else{
                 int active=stage==UpdatePanelStage.Checking?-1:stage==UpdatePanelStage.Downloading?0:
                     stage==UpdatePanelStage.Installing?1:2;
@@ -224,14 +254,14 @@ internal sealed class RemoteUpdatePanel : Control
                 g.DrawLine(divider,283,178,331,178);
             }
         }
-        using var border=new Pen(hc?ink:Color.FromArgb(135,144,122,198),1.2f);
+        using var border=new Pen(hc?ink:Color.FromArgb(90,166,156,204),1f/scale);
         using var path=Theme.Round(new Rectangle(1,1,LogicalWidth-2,LogicalHeight-2),19);
         g.DrawPath(border,path);
         g.Restore(state);
     }
 
     protected override void Dispose(bool disposing){
-        if(disposing){dismiss.Dispose();motion.Dispose();mark.Dispose();}
+        if(disposing){dismiss.Dispose();motion.Dispose();}
         base.Dispose(disposing);
     }
 }

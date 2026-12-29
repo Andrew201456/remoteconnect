@@ -18,7 +18,7 @@ internal sealed class HomeEmblem : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g=e.Graphics;
-        if(symbol==HomeSymbol.Flame){g.DrawIcon(FlameMark.AppIcon,ClientRectangle);return;}
+        if(symbol==HomeSymbol.Flame){FlameMark.DrawVector(g,ClientRectangle);return;}
         var state=g.Save();
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.ScaleTransform(Width/40f,Height/40f);

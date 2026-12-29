@@ -4,24 +4,24 @@ using System.Drawing.Drawing2D;
 
 internal static class Theme
 {
-    internal static readonly Color Night=Color.FromArgb(15,11,27), Card=Color.FromArgb(27,21,44),
-        Device=Color.FromArgb(39,30,62), Field=Color.FromArgb(19,14,34),
-        Line=Color.FromArgb(78,63,110), Muted=Color.FromArgb(181,169,207),
-        Text=Color.FromArgb(247,243,255), Accent=Color.FromArgb(185,160,255), OnAccent=Color.FromArgb(28,19,49),
-        Button=Color.FromArgb(48,39,71), Selected=Color.FromArgb(82,63,132), Danger=Color.FromArgb(59,39,86),
-        Hover=Color.FromArgb(67,53,99), Ready=Color.FromArgb(198,178,255), Error=Color.FromArgb(213,194,255),
-        Viewer=Color.FromArgb(9,7,17);
+    internal static readonly Color Night=Color.FromArgb(17,17,26), Card=Color.FromArgb(30,30,44),
+        Device=Color.FromArgb(39,38,57), Field=Color.FromArgb(21,21,32),
+        Line=Color.FromArgb(65,64,84), Muted=Color.FromArgb(188,187,209),
+        Text=Color.FromArgb(247,246,255), Accent=Color.FromArgb(191,169,255), OnAccent=Color.FromArgb(28,19,49),
+        Button=Color.FromArgb(46,45,65), Selected=Color.FromArgb(74,54,121), Danger=Color.FromArgb(87,39,58),
+        Hover=Color.FromArgb(61,59,86), Ready=Color.FromArgb(112,229,191), Error=Color.FromArgb(255,154,172),
+        Viewer=Color.FromArgb(10,10,16);
 
     // Connected-session palette follows the same deep-violet product identity.
-    internal static readonly Color SessionRail=Color.FromArgb(24,18,39),
-        SessionLine=Color.FromArgb(78,63,110),SessionButtonTop=Color.FromArgb(55,43,82),
-        SessionButtonBottom=Color.FromArgb(39,30,61),SessionButtonEdge=Color.FromArgb(82,66,113),
+    internal static readonly Color SessionRail=Color.FromArgb(26,25,39),
+        SessionLine=Line,SessionButtonTop=Color.FromArgb(55,53,76),
+        SessionButtonBottom=Color.FromArgb(38,37,55),SessionButtonEdge=Line,
         SessionSelectedTop=Color.FromArgb(91,64,151),SessionSelectedBottom=Color.FromArgb(52,37,89),
         SessionSelectedEdge=Color.FromArgb(185,160,255);
 
     // Session settings reuse the FlameDesk violet theme instead of a separate gray palette.
-    internal static readonly Color GraphitePanel=Color.FromArgb(26,20,45),
-        GraphiteButton=Button,GraphiteHover=Hover,GraphiteLine=Color.FromArgb(76,61,108),
+    internal static readonly Color GraphitePanel=Card,
+        GraphiteButton=Button,GraphiteHover=Hover,GraphiteLine=Line,
         GraphiteText=Text,GraphiteMuted=Muted,GraphiteSelected=Selected,
         GraphiteAccent=Accent,GraphiteReady=Ready;
 
@@ -387,13 +387,13 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-4),LogicalToDeviceUnits(21));
         if(Glass!=null)g.DrawImage(Glass,ClientRectangle);
-        using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(223,40,36,50),Color.FromArgb(248,17,16,25),90f);
+        using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(239,41,40,58),Color.FromArgb(250,23,22,34),90f);
         g.FillPath(veil,shape);
-        using var glassEdge=new LinearGradientBrush(ClientRectangle,Color.FromArgb(188,151,255),Color.FromArgb(83,65,125),12f);
+        using var glassEdge=new LinearGradientBrush(ClientRectangle,Color.FromArgb(114,101,154),Color.FromArgb(68,63,92),12f);
         using var rim=new Pen(glassEdge);
         g.DrawPath(rim,shape);
         using var shadow=new Pen(Color.FromArgb(135,7,5,14),2);
-        g.DrawLine(shadow,22,Height-2,Width-22,Height-2);
+        g.DrawLine(shadow,LogicalToDeviceUnits(22),Height-2,Width-LogicalToDeviceUnits(22),Height-2);
         int[] columns=GetColumnWidths();
         if(columns.Length>0&&columns[0]>0){
             int x=Padding.Left+columns[0]-LogicalToDeviceUnits(4);
@@ -710,9 +710,9 @@ internal sealed class ActionButton : Button
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         else if(glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)DrawNavigation(g,ink);
-        else if(SessionGlass&&glyph!=ButtonGlyph.Monitor&&!(SessionDanger&&Width>=LogicalToDeviceUnits(100))){
+        else if(SessionGlass&&!SessionIconLabel&&glyph!=ButtonGlyph.Monitor&&!(SessionDanger&&Width>=LogicalToDeviceUnits(100))){
             var saved=g.Save();
-            float scale=DeviceDpi/96f*(1+.075f*hover-.10f*pressAmount);
+            float scale=DeviceDpi/96f;
             g.TranslateTransform(Width/2f,Height/2f);g.ScaleTransform(scale,scale);g.TranslateTransform(-Width/2f,-Height/2f);
             DrawGlyph(g,selected?Color.FromArgb(190,158,255):ink);g.Restore(saved);
         }else DrawGlyph(g,ink);
@@ -751,7 +751,7 @@ internal sealed class ActionButton : Button
             var display=new Rectangle((Width-width)/2,(Height-height-LogicalToDeviceUnits(4))/2,width,height);
             using var outline=Theme.Round(display,LogicalToDeviceUnits(2));
             using var strokeMonitor=new Pen(BackColor==(GraphiteStyle?Theme.GraphiteSelected:Theme.Selected)?
-                (GraphiteStyle?Theme.GraphiteAccent:Theme.Accent):ink,1.3f){
+                (GraphiteStyle?Theme.GraphiteAccent:Theme.Accent):ink,1.5f*DeviceDpi/96f){
                 StartCap=LineCap.Round,EndCap=LineCap.Round
             };
             graphics.DrawPath(strokeMonitor,outline);
@@ -795,7 +795,7 @@ internal sealed class ActionButton : Button
             for(int row=0;row<2;row++)for(int col=0;col<4;col++)
                 graphics.DrawLine(stroke,x+3+col*3,y+6+row*3,x+4+col*3,y+6+row*3);
         }else if(glyph is ButtonGlyph.Power or ButtonGlyph.PowerMenu){
-            if(glyph==ButtonGlyph.PowerMenu)x-=LogicalToDeviceUnits(4);
+            if(glyph==ButtonGlyph.PowerMenu)x-=4;
             graphics.DrawArc(stroke,x+1,y+2,14,13,-55,290);
             graphics.DrawLine(stroke,x+8,y,x+8,y+7);
             if(glyph==ButtonGlyph.PowerMenu)
@@ -887,9 +887,35 @@ internal sealed class FlameMark : Control
         using var original=new Icon(stream,64,64);
         return (Icon)original.Clone();
     }
+    // Same cubic curves and transparent core as AppBrand.CreateGradientLogo.
+    internal static void DrawVector(Graphics g,Rectangle bounds){
+        if(bounds.Width<1||bounds.Height<1)return;
+        var state=g.Save();
+        try{
+            float scale=Math.Min(bounds.Width,bounds.Height)/90f;
+            g.TranslateTransform(bounds.Left+bounds.Width/2f,bounds.Top+bounds.Height/2f);
+            g.ScaleTransform(scale,scale);
+            g.TranslateTransform(-50,-47);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            using var flame=new GraphicsPath(FillMode.Alternate);
+            flame.AddBeziers(new PointF[]{
+                new(50,3),new(45,18),new(31,25),new(34,42),new(26,36),new(23,29),new(25,20),
+                new(11,34),new(8,47),new(14,62),new(20,79),new(35,91),new(52,91),
+                new(72,91),new(87,77),new(89,58),new(91,42),new(80,25),new(68,16),
+                new(70,30),new(63,38),new(58,44),new(59,28),new(55,14),new(50,3)});
+            flame.CloseFigure();
+            flame.AddBeziers(new PointF[]{new(52,53),new(46,60),new(40,66),new(42,74),
+                new(44,83),new(57,86),new(64,77),new(70,68),new(62,58),new(52,53)});
+            flame.CloseFigure();
+            using var fill=new LinearGradientBrush(new Point(28,0),new Point(76,96),
+                Color.FromArgb(226,210,255),Color.FromArgb(125,82,232));
+            if(SystemInformation.HighContrast)g.FillPath(SystemBrushes.WindowText,flame);
+            else g.FillPath(fill,flame);
+        }finally{g.Restore(state);}
+    }
     public FlameMark(){Size=new Size(34,34);Margin=new Padding(0,1,9,0);DoubleBuffered=true;}
     protected override void OnPaint(PaintEventArgs e){
-        e.Graphics.DrawIcon(AppIcon,new Rectangle(0,0,Width,Height));
+        DrawVector(e.Graphics,ClientRectangle);
     }
 }
 
