@@ -605,8 +605,8 @@ internal sealed class ActionButton : Button
         bool bare=SessionGlass&&SessionBareIcon&&!selected&&!ShowsUpdateProgress;
         bool glow=UpdateGlow&&!ShowsUpdateProgress;
         int inset=(bare?LogicalToDeviceUnits(2):1)+(int)Math.Round(pressAmount);
-        int radius=StatusPill||(SessionDanger&&SessionBareIcon==false)?Height/2:LogicalToDeviceUnits(HomePrimary?12:10);
-        using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),radius);
+        int corner=StatusPill||(SessionDanger&&!SessionBareIcon)?Height/2:LogicalToDeviceUnits(HomePrimary?12:10);
+        using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),corner);
         if((!Quiet&&!bare)||hover>0){
             using Brush fill=bare
                 ? new SolidBrush(Color.FromArgb((int)Math.Round(28*hover),60,60,67))
