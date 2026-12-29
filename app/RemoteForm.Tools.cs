@@ -22,12 +22,33 @@ internal sealed partial class RemoteForm
     TextBox? transcript;
     readonly Queue<string> messages=new();
     Button? chatNotice;
-    async Task AskForInstallationAsync(){
+    internal static bool TakeApprovedTaskManager(Session active,bool ready){
+        if(!active.TaskManagerRequested||!ready||active.Host||!active.Authenticated||
+            active.Token.IsCancellationRequested||active.HostInstallationMode!=true)return false;
+        active.TaskManagerRequested=false;
+        return true;
+    }
+
+    void Shortcut(params Keys[] keys){
+        if(!TryDesktopInputEpoch(out _)){ShowSessionNotice("Δεν είναι διαθέσιμη η επιφάνεια εργασίας");return;}
+        foreach(var key in keys)QueueKeyboard("keyDown",(int)key,false);
+        foreach(var key in keys.Reverse())QueueKeyboard("keyUp",(int)key,false);
+    }
+
+    async Task AskForInstallationAsync(bool taskManager=false){
         if(!CanControl||session is not {Host:false,Authenticated:true,CanAskForInstallation:true,AskedForInstallation:false} active||
             remoteUpdatePending!=0||updateQueued||closing)return;
-        if(MessageBox.Show(this,"Θα διακοπεί προσωρινά η σύνδεση. Κάποιος στο άλλο PC πρέπει να εγκρίνει το αίτημα, τα Windows και το ID σου. Συνέχεια;",
-            "Εγκαταστάσεις για μία σύνδεση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
-            MessageBoxDefaultButton.Button2)!=DialogResult.Yes||session!=active||!CanControl)return;
+        string consent="Θα διακοπεί προσωρινά η σύνδεση. Κάποιος στο άλλο PC πρέπει να εγκρίνει το αίτημα, τα Windows και το ID σου.";
+        var choice=MessageBox.Show(this,taskManager?
+            "Να ανοίξει η Διαχείριση εργασιών σε σύνδεση διαχειριστή;\n\nΝαι — "+consent+
+            "\n\nΌχι — Άνοιγμα τώρα με τα τρέχοντα δικαιώματα. Τα Windows ενδέχεται να μπλοκάρουν τα κλικ.":consent+" Συνέχεια;",
+            taskManager?"FlameDesk · Διαχείριση εργασιών":"Εγκαταστάσεις για μία σύνδεση",
+            taskManager?MessageBoxButtons.YesNoCancel:MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+            taskManager?MessageBoxDefaultButton.Button3:MessageBoxDefaultButton.Button2);
+        if(session!=active||!CanControl||active.AskedForInstallation||closing)return;
+        if(taskManager&&choice==DialogResult.No){Shortcut(Keys.ControlKey,Keys.ShiftKey,Keys.Escape);return;}
+        if(choice!=DialogResult.Yes)return;
+        active.TaskManagerRequested=taskManager;
         active.AskedForInstallation=true;
         ShowSessionNotice("Αίτημα τοπικής έγκρισης…");
         await SafeSend(new Packet("askInstallation"));
@@ -47,12 +68,10 @@ internal sealed partial class RemoteForm
         modeInfo.Enabled=false;
         var nextDisplay=Item("Επόμενη οθόνη",()=>_=SelectNextMonitorAsync());
         islandMenu.Items.Add(new ToolStripSeparator());
-        void Shortcut(params Keys[] keys){
-            if(!TryDesktopInputEpoch(out _)){ShowSessionNotice("Δεν είναι διαθέσιμη η επιφάνεια εργασίας");return;}
-            foreach(var key in keys)QueueKeyboard("keyDown",(int)key,false);
-            foreach(var key in keys.Reverse())QueueKeyboard("keyUp",(int)key,false);
-        }
-        Item("Διαχείριση εργασιών   Ctrl+Shift+Esc",()=>Shortcut(Keys.ControlKey,Keys.ShiftKey,Keys.Escape));
+        Item("Διαχείριση εργασιών   Ctrl+Shift+Esc",()=>{
+            if(session?.CanAskForInstallation==true)_=AskForInstallationAsync(taskManager:true);
+            else Shortcut(Keys.ControlKey,Keys.ShiftKey,Keys.Escape);
+        });
         Item("Εναλλαγή εφαρμογής   Alt+Tab",()=>Shortcut(Keys.Menu,Keys.Tab));
         Item("Εμφάνιση επιφάνειας   Win+D",()=>Shortcut(Keys.LWin,Keys.D));
         var sas=Item("Ζήτησε τοπικό Ctrl+Alt+Del",()=>SendChat("Παρακαλώ πάτησε Ctrl+Alt+Del στο πληκτρολόγιο αυτού του PC."));

@@ -338,7 +338,7 @@ internal sealed partial class RemoteForm
                             active=>SetAudioNoticeAsync(s,active),
                             updateApp:(packet,current)=>HandleHostUpdateAsync(s,packet,current),
                             filePermissionChanged:()=>FilePermissionChangedAsync(s),
-                            endInput:()=>EndHostInput(s)));
+                            endInput:()=>EndHostInput(s),restoreFocus:()=>RequestHostFocusReset(s)));
                         return;
                     }
                 }
@@ -367,6 +367,7 @@ internal sealed partial class RemoteForm
             if(reconnect!=null){
                 if(reconnect.SystemRestart){
                     bool support=reconnect.Installation;
+                    s.TaskManagerRequested=support&&reconnect.TaskManager&&s.HostInstallationMode==true;
                     updateReconnect=null;
                     updatePanel.Clear();
                     desktopPaused.Hide();
@@ -552,11 +553,25 @@ internal sealed partial class RemoteForm
         }
     }
 
+    void RequestHostFocusReset(Session active)
+    {
+        if(!IsHandleCreated||active.Token.IsCancellationRequested)return;
+        try{
+            BeginInvoke((Action)(()=>{
+                if(session!=active||!active.Host||!active.Authenticated||!accepted||closing||
+                    active.Token.IsCancellationRequested||DesktopAvailabilityCheck.ProbeRaw()!=DesktopAvailability.Interactive)return;
+                // Only request activation of our own visible session window. Windows decides focus.
+                RestoreAccessNotice();
+                StreamTrace.Write("host focus reset requested on local access notice");
+            }));
+        }catch(InvalidOperationException){}
+    }
+
     void End(string message,bool connectionLost=false)
     {
         if(connectionLost&&accepted&&session is {Host:false,Authenticated:true,PeerKey:{Length:>0} key} active&&
             viewerJoin!=null&&updateReconnect==null&&!closing){
-            updateReconnect=new ViewerUpdateReconnect(active,key,ViewerVersion,requestedMonitor,systemRestart:true){Installation=active.AskedForInstallation};
+            updateReconnect=new ViewerUpdateReconnect(active,key,ViewerVersion,requestedMonitor,systemRestart:true){Installation=active.AskedForInstallation,TaskManager=active.TaskManagerRequested};
             updateReconnect.Begin(300);
             StreamTrace.Write("viewer reconnect armed after remote connection loss");
         }

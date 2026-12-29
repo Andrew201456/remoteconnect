@@ -85,7 +85,8 @@ internal static class DesktopViewerStream
                         Interlocked.Exchange(ref slot.ClickRejected,reason);
                         slot.FrameAvailable?.Invoke();
                     }else if(packet.Type=="inputAck"&&packet.InputStamp>0){
-                        slot.RecordInputEcho(packet.InputStamp,Stopwatch.GetTimestamp());
+                        if(packet.ClickFeedback&&s.ClickFeedback)StreamTrace.Write("viewer host submitted button release to Windows");
+                        else slot.RecordInputEcho(packet.InputStamp,Stopwatch.GetTimestamp());
                     }else if(packet.Type=="clipboardImageAck"&&s.ClipboardImages&&packet.ClipboardImageResult is { } receipt){
                         s.AcknowledgeClipboardImage(receipt);
                     }else if(packet.Type=="audioAllowed"){

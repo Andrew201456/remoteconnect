@@ -13,7 +13,7 @@ internal static class DesktopHostStream
         Func<string,Task> clipboard,Func<Bitmap,Func<bool>,Task<bool>> pasteImage,
         Func<IReadOnlyList<string>,uint,Task<bool>> pasteFiles,Func<bool,Task> audioStatus,
         Func<DesktopAvailability>? probeDesktop=null,Func<Packet,Func<bool>,Task>? updateApp=null,Func<Task>? filePermissionChanged=null,
-        Func<bool?>? lockHint=null,Action? endInput=null)
+        Func<bool?>? lockHint=null,Action? endInput=null,Action? restoreFocus=null)
     {
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.Token);
         var token=stop.Token;
@@ -42,7 +42,7 @@ internal static class DesktopHostStream
             using var clipboardUpdates=new LatestViewerClipboard(clipboard,token);
             Task? inputEcho=null, imagePaste=null;
             Task<bool>? clipboardApplied=null;
-            long lastClickNotice=0,lastEcho=0,lastInputRejected=0,lastInputReceived=0,lastInputApplied=0,lastInputFailed=0;
+            long lastFocusReset=0,lastButtonEcho=0,lastClickNotice=0,lastEcho=0,lastInputRejected=0,lastInputReceived=0,lastInputApplied=0,lastInputFailed=0;
             bool requestedVideoRestart=false;
             while(!token.IsCancellationRequested){
                 if(inputEcho is {IsCompleted:true}){await inputEcho.ConfigureAwait(false);inputEcho=null;}
@@ -140,6 +140,13 @@ internal static class DesktopHostStream
                         await input(new Packet("release"),displays[current.Index],
                             ()=>!token.IsCancellationRequested&&desktopGate.State.Available).ConfigureAwait(false);
                         Volatile.Write(ref selection,new MonitorSelection(packet.Monitor,packet.MonitorEpoch));
+                        long resetAt=Environment.TickCount64;
+                        if(packet.RestoreFocus&&packet.Monitor==current.Index&&s.Authenticated&&s.Host&&
+                           !token.IsCancellationRequested&&desktopGate.State.Available&&
+                           (lastFocusReset==0||resetAt-lastFocusReset>=3000)){
+                            lastFocusReset=resetAt;
+                            restoreFocus?.Invoke();
+                        }
                     }
                 }else {
                     var current=Volatile.Read(ref selection);
@@ -190,6 +197,11 @@ internal static class DesktopHostStream
                             (lastClickNotice==0||now-lastClickNotice>=5000)){
                             lastClickNotice=now;
                             await s.SendAsync(new Packet("clickRejected",ClickFailure:s.LastClickFailure)).ConfigureAwait(false);
+                        }
+                        if(applied&&packet.Type=="up"&&s.ClickFeedback&&packet.InputStamp>0&&
+                            (lastButtonEcho==0||now-lastButtonEcho>=1500)){
+                            lastButtonEcho=now;
+                            await s.SendAsync(new Packet("inputAck",InputStamp:packet.InputStamp,ClickFeedback:true)).ConfigureAwait(false);
                         }
                         if(applied&&packet.Type=="move")Interlocked.Exchange(ref lastMotionAt,now);
                         if(applied&&packet.Type=="move"&&packet.InputStamp>0&&inputEcho==null&&now-lastEcho>=150){
