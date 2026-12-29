@@ -31,7 +31,6 @@ internal sealed class WpfSettingsPresentation : IDisposable
     internal void Attach(){
         if(F.SystemInformation.HighContrast)return;
         foreach(var input in Descendants(source).OfType<F.TextBox>().Where(x=>x.UseSystemPasswordChar))passwordInputs.Add(input);
-        root.Background=new M.RadialGradientBrush((M.Color)M.ColorConverter.ConvertFromString("#28233C"),(M.Color)M.ColorConverter.ConvertFromString("#11111A")){Center=new W.Point(.18,.05),GradientOrigin=new W.Point(.18,.05),RadiusX=.9,RadiusY=.8};
         InstallDarkResources(root);
         root.Background=(M.Brush)root.FindResource("Backdrop");
         root.SetValue(W.Input.KeyboardNavigation.TabNavigationProperty,W.Input.KeyboardNavigationMode.Cycle);

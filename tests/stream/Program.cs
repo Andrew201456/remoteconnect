@@ -2325,6 +2325,18 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             "automatic reconnect restores and centers the update card without reporting premature completion");
         CaptureSurface(updateCard,"session-reconnect");
         if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+            using var palette=new Panel{Size=new Size(12*56,3*44),BackColor=Theme.Night};
+            int symbolSlot=0;
+            foreach(var glyph in Enum.GetValues<ButtonGlyph>().Where(value=>value!=ButtonGlyph.None)){
+                palette.Controls.Add(new ActionButton{Glyph=glyph,Text=glyph==ButtonGlyph.Monitor?"2":"",
+                    Bounds=new Rectangle(symbolSlot%12*56,symbolSlot/12*44,54,42)});
+                symbolSlot++;
+            }
+            symbolSlot=0;
+            foreach(var symbol in Enum.GetValues<MenuSymbol>().Where(value=>value!=MenuSymbol.None)){
+                palette.Controls.Add(new ActionButton{LeadingSymbol=symbol,Bounds=new Rectangle(symbolSlot++*56,88,54,42)});
+            }
+            CaptureSurface(palette,"session-icons");
             using var sample=new RemoteUpdatePanel();
             sample.Present(UpdatePanelStage.Reconnecting,"ANDREAS");
             foreach(int zoom in new[]{125,150,200}){
@@ -2365,6 +2377,7 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
             if(dialog==null)return;
             closeSettings.Stop();
             dialogOpened=true;
+            WpfUiChecks.PreviewApplicationSettings(dialog);
             dialog.Close();
         };
         closeSettings.Start();
@@ -2435,6 +2448,7 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     var noticeHandle=notice.Handle;
     Form[] Arrivals()=>Application.OpenForms.Cast<Form>().Where(f=>f.Name=="IncomingArrival").ToArray();
     var firstTip=Arrivals().Single();
+    CaptureSurface(firstTip,"session-arrival");
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     Application.DoEvents();
     Check(Arrivals().Single()==firstTip&&!firstTip.ShowInTaskbar&&notice.Handle==noticeHandle,
@@ -2466,6 +2480,15 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     Check(NoticeConnected()&&notice.WindowState==FormWindowState.Normal&&!FlashRequested(),
         "opening the taskbar window stops flashing without reconnecting");
     CaptureSurface(notice,"session-access");
+    if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+        incoming.Conversation=true;
+        formType.GetMethod("OpenConversation",ports)!.Invoke(noticeOwner,null);
+        Application.DoEvents();
+        var chatSample=(Form)formType.GetField("conversation",ports)!.GetValue(noticeOwner)!;
+        CaptureSurface(chatSample,"session-chat");
+        chatSample.Close();
+        incoming.Conversation=false;
+    }
     var noticeSize=notice.ClientSize;
     bool stableNotice=true;
     for(int cycle=0;cycle<20;cycle++){

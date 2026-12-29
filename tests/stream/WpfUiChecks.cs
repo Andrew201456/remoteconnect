@@ -134,6 +134,7 @@ internal static class WpfUiChecks
         Check(view.Find<C.Grid>("UpdateOverlay").Visibility==W.Visibility.Collapsed&&view.Find<C.ScrollViewer>("WorkspaceScroll").IsEnabled,"dismissing the result restores the workspace");
         form.SetUpdateProgress("Λήψη νέας έκδοσης v1.0.218 · 20%");
         form.SetUpdateProgress("Η ενημέρωση δεν ολοκληρώθηκε. Δοκίμασε ξανά.");
+        Capture(view.View,"application-failed");
         Check(view.Find<C.Button>("OverlayDone").Visibility==W.Visibility.Visible&&view.Find<C.TextBlock>("OverlayTitle").Text.Contains("δεν ολοκληρώθηκε"),"failed update gives a dismissible result");
         view.DismissUpdateOverlay(animate:false);
         Check(view.Find<C.Border>("HomeFooter").IsEnabled,"failed update can return to the workspace");
@@ -190,6 +191,27 @@ internal static class WpfUiChecks
         startup.Checked=false;Check(Descendants<C.Primitives.ToggleButton>(root).Single().IsChecked==false,"repeated page changes keep a single live binding");
         root.UpdateLayout();Capture(root,"settings-general");form.Close();
     }
+    internal static void PreviewApplicationSettings(F.Form dialog)
+    {
+        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")!="1"||
+           Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")return;
+        if(dialog.Controls.OfType<System.Windows.Forms.Integration.ElementHost>().FirstOrDefault()?.Child is not C.Grid root)return;
+        var links=Descendants<C.Button>(root).Where(b=>b.HorizontalContentAlignment==W.HorizontalAlignment.Left).ToArray();
+        foreach(var link in links){
+            string? section=W.Automation.AutomationProperties.GetName(link) switch{
+                "Γενικά"=>"general","Οθόνη & Ροή"=>"display","Ήχος"=>"audio","Αρχεία"=>"files",
+                "Για προχωρημένους"=>"advanced","Σχετικά"=>"about",_=>null
+            };
+            if(section==null)continue;
+            link.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+            foreach(var element in Descendants<C.StackPanel>(root)){
+                element.BeginAnimation(W.UIElement.OpacityProperty,null);
+                if(element.RenderTransform is M.TranslateTransform shift&&!shift.IsFrozen)
+                    shift.BeginAnimation(M.TranslateTransform.YProperty,null);
+            }
+            Capture(root,"preferences-"+section);
+        }
+    }
     static void VerifyTray()
     {
         using var owner=new F.Form();using var source=new F.ContextMenuStrip();
@@ -202,7 +224,18 @@ internal static class WpfUiChecks
         var menu=tray.View!;Check(menu.Items.Count==4,"tray retains separators and omits unavailable actions");
         Check(((C.MenuItem)menu.Items[0]).Icon is C.Border logo&&logo.Child is System.Windows.Shapes.Path flame&&flame.Data!=null&&flame.Fill is M.LinearGradientBrush,"tray popup shares the transparent vector flame mark");
         Check(!((C.MenuItem)menu.Items[0]).IsEnabled&&((C.MenuItem)menu.Items[3]).IsChecked,"tray preserves disabled and checked state");
-        Capture(menu,"tray-menu");
+        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+            var glyphs=new C.Primitives.UniformGrid{Columns=9,Width=396,Height=132,Background=WpfDesign.Brush("#1E1E2C")};
+            WpfDesign.Install(glyphs);
+            foreach(string name in new[]{"flame","arrow-right","warning","check","copy","connect","history","settings","shield","display",
+                "audio","files","trash","pause","resume","disconnect","exit","minimize","maximize","restore","close","download","refresh","advanced","info"}){
+                var icon=WpfDesign.Icon(name,20);icon.Margin=new W.Thickness(0);glyphs.Children.Add(icon);
+            }
+            glyphs.Measure(new W.Size(396,132));glyphs.Arrange(new W.Rect(0,0,396,132));
+            Capture(glyphs,"workspace-icons");
+            menu.BeginAnimation(W.UIElement.OpacityProperty,null);
+            Capture(menu,"tray-menu");
+        }
         ((C.MenuItem)menu.Items[1]).RaiseEvent(new W.RoutedEventArgs(C.MenuItem.ClickEvent));
         Check(clicks==1&&!menu.IsOpen,"tray command executes once and dismisses popup");
         files.Checked=false;tray.Show();F.Application.DoEvents();

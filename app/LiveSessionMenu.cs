@@ -22,7 +22,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly Label peerIdLabel=Theme.Caption("",9,true);
     readonly ActionButton copyId=Button("");
     string peerId=string.Empty;
-    readonly ActionButton filePermission=Button("Ενεργοποίηση αρχείων σε αυτό το PC");
+    readonly ActionButton filePermission=Button("Ενεργοποίηση");
     readonly ToolTip hints=new(){AutoPopDelay=8000};
     readonly TableLayoutPanel panel;
     readonly SettingsHost host;
@@ -140,6 +140,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         audioRow.Controls.Add(volumeTitle,0,0);audioRow.Controls.Add(volumeDown,1,0);audioRow.Controls.Add(volumeLabel,2,0);audioRow.Controls.Add(volumeUp,3,0);
         panel.Controls.Add(audioRow,0,11);
         filePermission.Name="SessionClipboardFiles";
+        filePermission.AccessibleName="Ενεργοποίηση αρχείων σε αυτό το PC";
         filePermission.Enabled=false;
         panel.Controls.Add(SettingRow("Μεταφορά αρχείων",filePermission,MenuSymbol.Folder),0,12);
         filePermission.Click+=(_,_)=>{
@@ -154,10 +155,12 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         audioButton.Click+=(_,_)=>{if(canAudio)SelectOptions(options with {Audio=!options.Audio});else AudioHelp?.Invoke();};
         volumeDown.Click+=(_,_)=>SetVolume(volume-10);volumeUp.Click+=(_,_)=>SetVolume(volume+10);
         copyMetrics.Click+=(_,_)=>{if(diagnostics!=null)try{Clipboard.SetText(diagnostics);copyMetrics.Glyph=ButtonGlyph.Check;}catch(System.Runtime.InteropServices.ExternalException){}};
+        RememberGridMetrics(panel);
         host=new SettingsHost(panel){AutoSize=false,Size=panel.Size,Padding=Padding.Empty,Margin=Padding.Empty};
         Items.Add(host);
         Opening+=(_,_)=>{
             var source=SourceControl;
+            ApplyGridMetrics(source?.DeviceDpi??DeviceDpi);
             menuArea=source==null?Screen.FromPoint(Cursor.Position).WorkingArea:Screen.FromControl((Control?)source.FindForm()??source).WorkingArea;
             copyMetrics.Glyph=copyId.Glyph=ButtonGlyph.Copy;
             FitHostedPanel();
@@ -196,7 +199,33 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         }
     }
 
-    internal Size PopupSize=>new(ContentWidth+2*MenuInset,BaseHeight+(int)monitorRow.Height+(int)volumeRow.Height+2*MenuInset);
+    // ToolStripControlHost uses absolute table metrics. Always scale from the
+    // original DIPs, even after moving between monitors several times.
+    readonly List<(ColumnStyle Column,int Width)> fixedColumns=[];
+    readonly List<(RowStyle Row,int Height)> fixedRows=[];
+    int menuDpi=96;
+    int Pixels(int value)=>(int)Math.Round(value*menuDpi/96d);
+    void RememberGridMetrics(TableLayoutPanel grid){
+        foreach(ColumnStyle column in grid.ColumnStyles)
+            if(column.SizeType==SizeType.Absolute)fixedColumns.Add((column,(int)column.Width));
+        foreach(RowStyle row in grid.RowStyles)
+            if(row.SizeType==SizeType.Absolute&&row!=volumeRow&&row!=monitorRow)fixedRows.Add((row,(int)row.Height));
+        foreach(var child in grid.Controls.OfType<TableLayoutPanel>())RememberGridMetrics(child);
+    }
+    void ApplyGridMetrics(int dpi){
+        if(dpi<=0)return;
+        menuDpi=dpi;
+        panel.SuspendLayout();
+        try{
+            panel.Padding=new Padding(Pixels(16),Pixels(14),Pixels(16),Pixels(14));
+            foreach(var (column,width) in fixedColumns)column.Width=Pixels(width);
+            foreach(var (row,height) in fixedRows)row.Height=Pixels(height);
+            volumeRow.Height=canAudio?Pixels(36):0;
+            monitorRow.Height=MonitorHeight();
+        }finally{panel.ResumeLayout(true);}
+    }
+    int MonitorHeight()=>Math.Max(Pixels(36),monitorPicker.GridHeight(Pixels(ContentWidth-DisplayActionsWidth)-panel.Padding.Horizontal));
+    internal Size PopupSize=>new(Pixels(ContentWidth)+2*MenuInset,Pixels(BaseHeight)+(int)monitorRow.Height+(int)volumeRow.Height+2*MenuInset);
 
     void FitHostedPanel()
     {
@@ -260,7 +289,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     }
     internal void SetMonitor(MonitorInfo[] monitors,int index){
         monitorPicker.SetMonitors(monitors,index);
-        int height=Math.Max(36,monitorPicker.GridHeight(panel.ClientSize.Width-panel.Padding.Horizontal-DisplayActionsWidth));
+        int height=MonitorHeight();
         if(monitorRow.Height==height)return;
         monitorRow.Height=height;
         ResizePanel();
@@ -312,7 +341,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         audioButton.ForeColor=options.Audio&&canAudio?Theme.GraphiteReady:Theme.GraphiteMuted;
         volumeDown.Enabled=canAudio&&volume>0;volumeUp.Enabled=canAudio&&volume<100;volumeLabel.Text=volume+"%";
         volumeControls.Visible=canAudio;
-        volumeRow.Height=canAudio?36:0;
+        volumeRow.Height=canAudio?Pixels(36):0;
         ResizePanel();
         copyMetrics.Enabled=diagnostics!=null;
     }

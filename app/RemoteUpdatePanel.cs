@@ -193,10 +193,13 @@ internal sealed class RemoteUpdatePanel : Control
             int D(int n)=>(int)Math.Round(n*scale);
             using var font=new Font(bold?"Segoe UI Semibold":"Segoe UI",Math.Max(1,size*scale),FontStyle.Regular,GraphicsUnit.Pixel);
             var boxPx=Rectangle.FromLTRB(D(x),D(y),D(x+width),D(y+height));
-            var flags=TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|
-                (center?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left)|
-                (wrap?TextFormatFlags.WordBreak:TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
-            TextRenderer.DrawText(g,value,font,boxPx,color,flags);
+            using var brush=new SolidBrush(color);
+            using var format=new StringFormat(StringFormat.GenericTypographic){
+                Alignment=center?StringAlignment.Center:StringAlignment.Near,
+                LineAlignment=wrap?StringAlignment.Near:StringAlignment.Center,
+                Trimming=StringTrimming.EllipsisCharacter,
+                FormatFlags=wrap?StringFormatFlags.LineLimit:StringFormatFlags.NoWrap};
+            g.DrawString(value,font,brush,boxPx,format);
             g.Restore(saved);
         }
         if(compact){
@@ -230,7 +233,7 @@ internal sealed class RemoteUpdatePanel : Control
             else if(Done||Problem)Label(Problem?"!":"✓",30,26,67,80,60,accent,true,true);
             else FlameMark.DrawVector(g,new Rectangle(48,80,36,36));
             Label(Title,21,128,55,328,34,ink,true);
-            Label(Detail,14,129,91,Rejoining?290:320,58,muted,wrap:true);
+            Label(Detail,15,129,91,Rejoining?304:320,61,muted,wrap:true);
             if(Finished){
                 Label(Problem?"Έλεγξε την κατάσταση στο άλλο PC.":"Η συνεδρία παραμένει ενεργή.",14,20,159,426,36,accent,true);
             }else if(Rejoining){

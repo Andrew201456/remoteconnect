@@ -703,11 +703,11 @@ internal sealed partial class RemoteForm
                 var area=Screen.PrimaryScreen?.WorkingArea??SystemInformation.WorkingArea;
                 Location=new Point(area.Right-Width-12,area.Bottom-Height-12);
                 var title=new Label{Text=Program.AppName+"  •  Ενεργή σύνδεση",
-                    ForeColor=Theme.Accent,Font=new Font("Segoe UI",10,FontStyle.Bold),
+                    ForeColor=Theme.Text,Font=new Font("Segoe UI Semibold",10.5f),
                     TextAlign=ContentAlignment.BottomLeft,Dock=DockStyle.Top,Height=Height/2};
-                var body=new Label{Text="Νέα σύνδεση από "+peer,ForeColor=Color.White,
+                var body=new Label{Text="Νέα σύνδεση από "+peer,ForeColor=Theme.Muted,
                     Font=new Font("Segoe UI",10),TextAlign=ContentAlignment.MiddleLeft,Dock=DockStyle.Fill};
-                Padding=new Padding(LogicalToDeviceUnits(16),0,0,LogicalToDeviceUnits(6));
+                Padding=new Padding(LogicalToDeviceUnits(48),0,0,LogicalToDeviceUnits(6));
                 Controls.Add(body);Controls.Add(title);
                 Cursor=Cursors.Hand;
                 foreach(Control item in new Control[]{this,title,body})item.Click+=(_,_)=>open();
@@ -720,6 +720,11 @@ internal sealed partial class RemoteForm
                         if(p>=1)enter.Stop();
                     };
                 }
+            }
+            protected override void OnPaint(PaintEventArgs e){
+                base.OnPaint(e);
+                int side=LogicalToDeviceUnits(24);
+                FlameMark.DrawVector(e.Graphics,new Rectangle(LogicalToDeviceUnits(13),(Height-side)/2,side,side));
             }
             protected override void OnShown(EventArgs e){
                 base.OnShown(e);
