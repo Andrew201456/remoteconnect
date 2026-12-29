@@ -23,7 +23,7 @@ internal sealed partial class RemoteForm
         if(CanControl)TraceInput(ref lastViewerInputBlocked,"viewer input blocked: "+reason);
     }
 
-    long lastPointerObservation;
+    long lastPointerObservation,lastViewerClickSent;
 
     // The host receive loop is ordered. Keep native input on that worker:
     // Windows caption tracking can stop a form from pumping InvokeAsync until
@@ -175,7 +175,7 @@ internal sealed partial class RemoteForm
         // Multiple pressed buttons are still a drag. A zero move means none.
         if(type=="move"&&button==0&&e.Button!=MouseButtons.None)button=1;
         if ((type == "down" || type == "up") && button == 0) return;
-        long stamp=0;
+        long stamp=type is ("down" or "up")&&session?.ClickFeedback==true?System.Diagnostics.Stopwatch.GetTimestamp():0;
         if(type=="move"){
             long now=System.Diagnostics.Stopwatch.GetTimestamp();
             if(lastInputProbe==0||System.Diagnostics.Stopwatch.GetElapsedTime(lastInputProbe,now).TotalMilliseconds>=250){
@@ -195,6 +195,7 @@ internal sealed partial class RemoteForm
                 await previous;
                 if(session!=active||!TryDesktopInputEpoch(out int currentEpoch)||currentEpoch!=desktopEpoch||
                     (active.MultiMonitor&&(packet.MonitorEpoch!=requestedMonitorEpoch||packet.MonitorEpoch!=presentedMonitorEpoch)))return;
+                if(type=="down")TraceInput(ref lastViewerClickSent,"viewer click queued");
                 await SafeSend(packet);
             }catch(OperationCanceledException){}catch(Exception ex){if(session==active)EndAfterSendFailure(active,ex);}
         }

@@ -46,7 +46,8 @@ internal sealed record Packet(string Type, string? PublicKey = null, string? Cha
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? ChatText=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? InstallationMode=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool InstallationRequest=false,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] int ClickFailure=0);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] int ClickFailure=0,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool RestoreFocus=false);
 
 internal sealed class Identity : IDisposable
 {
@@ -96,6 +97,7 @@ internal sealed partial class Session : IDisposable
     internal bool CanAskForInstallation,AskedForInstallation;
     internal Action? OnInstallationRequest;
     internal int LastClickFailure;
+    internal bool TaskManagerRequested;
     internal bool ConsumeInstallationRequest(Packet p){
         if(p.Type!="askInstallation")return false;
         if(Host&&Authenticated&&CanAskForInstallation&&!Token.IsCancellationRequested)

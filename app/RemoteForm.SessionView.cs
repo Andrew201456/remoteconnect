@@ -204,7 +204,7 @@ internal sealed partial class RemoteForm
         refreshingInputEpoch=++requestedMonitorEpoch;
         ShowSessionNotice("Επαναφορά χειρισμού…");
         StreamTrace.Write($"viewer input reset requested epoch={refreshingInputEpoch}");
-        await SafeSend(new Packet("monitorSelect",Monitor:requestedMonitor,MonitorEpoch:refreshingInputEpoch));
+        await SafeSend(new Packet("monitorSelect",Monitor:requestedMonitor,MonitorEpoch:refreshingInputEpoch,RestoreFocus:true));
         if(session==active)RestoreViewerFocus();
     }
 
@@ -239,6 +239,7 @@ internal sealed partial class RemoteForm
         if(!CanControl||!Visible||WindowState==FormWindowState.Minimized||latestDesktop is not { } slot)return;
         if(Interlocked.Exchange(ref slot.InstallationUnavailable,0)!=0&&session!=null){
             session.AskedForInstallation=false;
+            session.TaskManagerRequested=false;
             ShowSessionNotice("Άλλο PC απασχολημένο · Δοκίμασε σε 1 λεπτό");
         }
         int clickFailure=Interlocked.Exchange(ref slot.ClickRejected,0);
@@ -309,6 +310,9 @@ internal sealed partial class RemoteForm
         // low-priority WM_PAINT after a busy stream of posted messages.
         if(screen.Visible)screen.Update();
         NoteFrame(next.Bytes);PresentRemoteCursor();
+        if(session is { } approved&&TakeApprovedTaskManager(approved,
+            CanControl&&!closing&&presentedMonitorEpoch==requestedMonitorEpoch&&TryDesktopInputEpoch(out _)))
+            Shortcut(Keys.ControlKey,Keys.ShiftKey,Keys.Escape);
     }
 
     void NoteFrame(int bytes)
