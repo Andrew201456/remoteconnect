@@ -2325,11 +2325,11 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             "automatic reconnect restores and centers the update card without reporting premature completion");
         CaptureSurface(updateCard,"session-reconnect");
         if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
-            using var palette=new Panel{Size=new Size(12*56,3*44),BackColor=Theme.Night};
+            using var palette=new Panel{Size=new Size(13*56,3*44),BackColor=Theme.Night};
             int symbolSlot=0;
             foreach(var glyph in Enum.GetValues<ButtonGlyph>().Where(value=>value!=ButtonGlyph.None)){
                 palette.Controls.Add(new ActionButton{Glyph=glyph,Text=glyph==ButtonGlyph.Monitor?"2":"",
-                    Bounds=new Rectangle(symbolSlot%12*56,symbolSlot/12*44,54,42)});
+                    Bounds=new Rectangle(symbolSlot%13*56,symbolSlot/13*44,54,42)});
                 symbolSlot++;
             }
             symbolSlot=0;

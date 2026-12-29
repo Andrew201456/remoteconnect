@@ -334,7 +334,7 @@ internal sealed class Surface : TableLayoutPanel
     }
 }
 
-internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize, Restart, Download, AudioMuted, PowerMenu, Pin }
+internal enum ButtonGlyph { None, Copy, Check, Fullscreen, Monitor, Update, Home, History, Info, Sliders, More, Disconnect, Pointer, Folder, Audio, Display, Keyboard, Power, Minimize, Restart, Download, AudioMuted, PowerMenu, Pin, Eye, EyeOff }
 
 internal sealed class BufferedLayoutPanel : TableLayoutPanel
 {
@@ -774,7 +774,12 @@ internal sealed class ActionButton : Button
         graphics.ScaleTransform(side/16f,side/16f);
         int x=0,y=0;
         using var stroke=new Pen(ink,1.6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
-        if(glyph==ButtonGlyph.Pin){
+        if(glyph is ButtonGlyph.Eye or ButtonGlyph.EyeOff){
+            graphics.DrawBezier(stroke,0,8,4,1,12,1,16,8);
+            graphics.DrawBezier(stroke,0,8,4,15,12,15,16,8);
+            graphics.DrawEllipse(stroke,5.75f,5.75f,4.5f,4.5f);
+            if(glyph==ButtonGlyph.EyeOff)graphics.DrawLine(stroke,1,1,15,15);
+        }else if(glyph==ButtonGlyph.Pin){
             graphics.DrawLines(stroke,[new Point(x+4,y+1),new Point(x+12,y+1),new Point(x+11,y+7),new Point(x+14,y+10),new Point(x+2,y+10),new Point(x+5,y+7),new Point(x+4,y+1)]);
             graphics.DrawLine(stroke,x+8,y+10,x+8,y+15);
         }else if(glyph==ButtonGlyph.Pointer){

@@ -429,13 +429,12 @@ internal sealed partial class RemoteForm
         var passwordShell=Theme.Input(remotePassword,"Κωδικός πρόσβασης");
         passwordShell.ColumnCount=2;
         passwordShell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
-        var revealPassword=new Button{Name="PasswordEye",Text="👁",Dock=DockStyle.Fill,Margin=Padding.Empty,
-            AccessibleName="Εμφάνιση κωδικού",Font=new Font("Segoe UI Symbol",10),FlatStyle=FlatStyle.Flat};
-        revealPassword.FlatAppearance.BorderSize=0;
+        var revealPassword=new ActionButton{Name="PasswordEye",Glyph=ButtonGlyph.Eye,Dock=DockStyle.Fill,Margin=Padding.Empty,
+            AccessibleName="Εμφάνιση κωδικού",BackColor=Theme.Field,Quiet=true,MinimumSize=Size.Empty,Padding=Padding.Empty};
         void SetMask(bool mask){
             remotePassword.UseSystemPasswordChar=mask;
             revealPassword.AccessibleName=mask?"Εμφάνιση κωδικού":"Απόκρυψη κωδικού";
-            revealPassword.Text=mask?"👁":"●●";
+            revealPassword.Glyph=mask?ButtonGlyph.Eye:ButtonGlyph.EyeOff;
         }
         maskNativePassword=()=>SetMask(true);
         revealPassword.Click+=(_,_)=>{SetMask(!remotePassword.UseSystemPasswordChar);remotePassword.Focus();remotePassword.SelectionStart=remotePassword.TextLength;};
