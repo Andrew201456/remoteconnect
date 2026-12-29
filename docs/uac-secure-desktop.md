@@ -21,12 +21,18 @@ Allow a connected viewer to **see** and **click** Windows UAC consent prompts
     on the input desktop) when DXGI cannot duplicate Winlogon.
   - Host input is forwarded through `SecureDesktopBridge` to the helper
     (`SendInput` on the secure desktop).
+  - The same helper receives clicks and keys aimed at High-integrity windows
+    on the normal desktop (Task Manager, installers). Medium-integrity
+    `SendInput` is dropped by UIPI even when the desktop is still Default.
 
 ## Update flow
 1. App update via **Έλεγχος για ενημερώσεις** (GitHub Releases).
-2. Service update via **Settings → General → Install / update service** or the
-   published `FlameDesk-Service-Setup.exe` (one UAC prompt for the installer).
-   App auto-update does not silently replace the service binary.
+2. After that app restarts, or when the app is already current but the service
+   is missing or older, the same action downloads `FlameDesk-Service-Setup.exe`
+   from the matching release and asks for one administrator approval.
+   Declining the prompt leaves the desktop app usable, without UAC or
+   elevated-window input.
+3. Settings → General → Install / update service remains available.
 
 ## Security notes
 - The control pipe is local-only, denies network SIDs, and is only useful while

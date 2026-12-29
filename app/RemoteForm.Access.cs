@@ -317,9 +317,13 @@ internal sealed partial class RemoteForm
         MfVideo.WarmUp();
         if(afterUpdate||atLogon||Program.InstallationSession){
             Avc444.WarmUp();
-            // App updates never install or update the optional Windows service.
             if(closing||IsDisposed)return;
+            // The build the user just installed must bring the matching
+            // LocalSystem service with it. A cancelled UAC prompt must not
+            // take the host offline.
+            Task? service=afterUpdate&&!Program.InstallationSession?EnsureSessionServiceAsync():null;
             await RegisterAsync(afterUpdate:true);
+            if(service!=null)await service;
         }
         else await Task.WhenAll(PrepareCodecOnStartupAsync(),RegisterAsync());
     }
@@ -457,6 +461,30 @@ internal sealed partial class RemoteForm
         else if(CanControl)ShowSessionNotice("Ενημέρωση μετά την αποσύνδεση");
     }
 
+    async Task EnsureSessionServiceAsync()
+    {
+        if(Program.InstallationSession||closing)return;
+        try{
+            using var check=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var (_,service)=await Updater.CheckPairAsync(check.Token,refresh:true);
+            if(service==null||closing||IsDisposed)return;
+            if(!WindowsSessionServiceStatus.NeedsUpdate(WindowsSessionServiceStatus.InstalledVersion(),service.Version))
+                return;
+            if(closeAfterCancel)return;
+            SetUpdateProgress("Εγκατάσταση υπηρεσίας Windows · Έγκριση διαχειριστή…");
+            using var install=new CancellationTokenSource(TimeSpan.FromMinutes(6));
+            bool completed=await Updater.InstallServiceAsync(service,SetUpdateProgress,install.Token);
+            if(!closing&&!IsDisposed)
+                SetUpdateResult(completed
+                    ?"Η υπηρεσία Windows εγκαταστάθηκε. Το UAC, οι εγκαταστάτες και η Διαχείριση Εργασιών ελέγχονται από απόσταση."
+                    :"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Χρειάζεται έγκριση διαχειριστή. Δοκίμασε ξανά από Έλεγχος για ενημερώσεις.");
+        }catch(Exception ex){
+            StreamTrace.Write("session service ensure failed: "+ex.GetType().Name+" "+ex.Message);
+            if(!closing&&!IsDisposed)
+                SetUpdateResult("Η υπηρεσία Windows δεν εγκαταστάθηκε. Δοκίμασε ξανά από Έλεγχος για ενημερώσεις.");
+        }
+    }
+
     async Task CheckUpdatesAsync(bool installService=false)
     {
         if(Program.InstallationSession)return;
@@ -476,7 +504,8 @@ internal sealed partial class RemoteForm
             SetUpdateProgress(installService?"Έλεγχος έκδοσης υπηρεσίας…":"Έλεγχος για νέα έκδοση…");
             using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
             check.CancelAfter(TimeSpan.FromSeconds(10));
-            // Only the explicit service button in Settings may enter the elevated installer path.
+            // Settings installs only the service. Check for updates installs the
+            // app first, then the matching LocalSystem service (one UAC prompt).
             if(installService){
                 var (app,service)=await Updater.CheckLocalAsync(check.Token);
                 cancel.Token.ThrowIfCancellationRequested();
@@ -489,17 +518,24 @@ internal sealed partial class RemoteForm
                     result=completed?"Η υπηρεσία Windows εγκαταστάθηκε.":"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
                 }else result="Η υπηρεσία Windows είναι ήδη ενημερωμένη.";
             }else{
-                var release=await Updater.CheckAsync(check.Token,refresh:true);
+                var (release,service)=await Updater.CheckPairAsync(check.Token,refresh:true);
                 cancel.Token.ThrowIfCancellationRequested();
                 SetRelease(release);
-                if(release==null)result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
-                else if(!closeAfterCancel){
+                if(release!=null&&!closeAfterCancel){
                     // The explicit manual update action authorizes the verified app release only.
+                    // The restarted build installs the matching session service.
                     cancel.Token.ThrowIfCancellationRequested();
                     restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token,
                         paused?UpdateStartup.Paused:UpdateStartup.Show);
                     if(!restart)result="Η ενημέρωση δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
-                }
+                }else if(release==null&&service!=null&&
+                    WindowsSessionServiceStatus.NeedsUpdate(WindowsSessionServiceStatus.InstalledVersion(),service.Version)&&
+                    !closeAfterCancel){
+                    bool completed=await Updater.InstallServiceAsync(service,SetUpdateProgress,cancel.Token);
+                    result=completed
+                        ?"Η υπηρεσία Windows εγκαταστάθηκε. Το UAC, οι εγκαταστάτες και η Διαχείριση Εργασιών ελέγχονται από απόσταση."
+                        :"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Χρειάζεται έγκριση διαχειριστή.";
+                }else if(release==null)result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
             }
         }catch(Exception ex){
             StreamTrace.Write("update failed: "+ex.GetType().Name+" "+ex.Message);
@@ -648,7 +684,7 @@ internal sealed partial class RemoteForm
             var audioCard=SettingsWorkspace.Card("Ήχος συστήματος","Η ανάκληση ενεργού δικαιώματος τερματίζει την εισερχόμενη σύνδεση.",MenuSymbol.Audio);
             var filesCard=SettingsWorkspace.Card("Μεταφορά αρχείων","Η ανάκληση ενεργού δικαιώματος τερματίζει την εισερχόμενη σύνδεση.",MenuSymbol.Folder);
             SettingsWorkspace.Add(general,generalCard);SettingsWorkspace.Add(audio,audioCard);SettingsWorkspace.Add(filesPage,filesCard);
-            var serviceCard=SettingsWorkspace.Card("Υπηρεσία Windows","Προαιρετική υπηρεσία κατάστασης συνεδριών. Δεν ενεργοποιεί ακόμη απομακρυσμένο ξεκλείδωμα.",MenuSymbol.Shield);
+            var serviceCard=SettingsWorkspace.Card("Υπηρεσία Windows","Υπηρεσία LocalSystem για UAC, εγκαταστάτες και εφαρμογές διαχειριστή. Δεν ζητά τον κωδικό Windows.",MenuSymbol.Shield);
             var serviceStatus=Theme.Caption("Έλεγχος υπηρεσίας…",10);
             serviceStatus.Name="WindowsServiceStatus";
             var serviceCheck=new ActionButton{Text="Έλεγχος υπηρεσίας",AutoSize=true};

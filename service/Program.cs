@@ -120,8 +120,7 @@ internal static class Native
     internal static extern uint GetCurrentThreadId();
 
     [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool GetCursorPos(out Point point);
+    internal static extern int GetSystemMetrics(int index);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -753,25 +752,15 @@ internal static class SecureDesktopHelper
                     int data = BitConverter.ToInt32(payload[5..]);
                     int bx = BitConverter.ToInt32(payload[9..]);
                     int by = BitConverter.ToInt32(payload[13..]);
-                    Native.SetCursorPos(bx, by);
-                    var mouse = new Native.Input
-                    {
-                        Type = 0,
-                        Data = new Native.InputUnion
-                        {
-                            Mouse = new Native.MouseInput
-                            {
-                                X = 0, Y = 0, Data = (uint)data, Flags = flags, Time = 0, ExtraInfo = UIntPtr.Zero
-                            }
-                        }
-                    };
-                    if (Native.SendInput(1, [mouse], Marshal.SizeOf<Native.Input>()) != 1)
-                        return EncodeStatus("error|button");
+                    if (!InjectPointer(bx, by, flags, data)) return EncodeStatus("error|button");
                     return EncodeStatus("ok");
                 case 3: // key
                     if (payload.Length < 4) return EncodeStatus("error|args");
                     ushort vk = BitConverter.ToUInt16(payload[1..]);
                     bool up = payload[3] != 0;
+                    uint keyFlags = up ? 2u : 0u;
+                    if (vk is 33 or 34 or 35 or 36 or 37 or 38 or 39 or 40 or 45 or 46 or 91 or 92 or 163 or 165)
+                        keyFlags |= 1;
                     var key = new Native.Input
                     {
                         Type = 1,
@@ -779,7 +768,7 @@ internal static class SecureDesktopHelper
                         {
                             Key = new Native.KeyInput
                             {
-                                Vk = vk, Scan = 0, Flags = up ? 2u : 0u, Time = 0, ExtraInfo = UIntPtr.Zero
+                                Vk = vk, Scan = 0, Flags = keyFlags, Time = 0, ExtraInfo = UIntPtr.Zero
                             }
                         }
                     };
@@ -793,6 +782,58 @@ internal static class SecureDesktopHelper
         catch
         {
             return EncodeStatus("error|input");
+        }
+    }
+
+    // One absolute move plus the click, so UIPI and the secure desktop cannot
+    // leave the cursor on the user desktop while the button goes to Winlogon.
+    static bool InjectPointer(int x, int y, uint action, int data)
+    {
+        const uint Move = 0x0001, Absolute = 0x8000, VirtualDesk = 0x4000;
+        int left = Native.GetSystemMetrics(76);
+        int top = Native.GetSystemMetrics(77);
+        int width = Native.GetSystemMetrics(78);
+        int height = Native.GetSystemMetrics(79);
+        Native.SetCursorPos(x, y);
+        if (width <= 0 || height <= 0)
+        {
+            if (action == 0) return true;
+            var only = new Native.Input
+            {
+                Type = 0,
+                Data = new Native.InputUnion
+                {
+                    Mouse = new Native.MouseInput { Data = (uint)data, Flags = action }
+                }
+            };
+            return Native.SendInput(1, [only], Marshal.SizeOf<Native.Input>()) == 1;
+        }
+        int ax = Scale(x, left, width);
+        int ay = Scale(y, top, height);
+        var move = new Native.Input
+        {
+            Type = 0,
+            Data = new Native.InputUnion
+            {
+                Mouse = new Native.MouseInput { X = ax, Y = ay, Flags = Move | Absolute | VirtualDesk }
+            }
+        };
+        if (action == 0)
+            return Native.SendInput(1, [move], Marshal.SizeOf<Native.Input>()) == 1;
+        var click = new Native.Input
+        {
+            Type = 0,
+            Data = new Native.InputUnion
+            {
+                Mouse = new Native.MouseInput { Data = (uint)data, Flags = action }
+            }
+        };
+        return Native.SendInput(2, [move, click], Marshal.SizeOf<Native.Input>()) == 2;
+
+        static int Scale(int pixel, int origin, int size)
+        {
+            long offset = Math.Clamp((long)pixel - origin, 0, size - 1);
+            return (int)((2 * offset + 1) * 65536 / (2L * size));
         }
     }
 

@@ -37,6 +37,8 @@ internal sealed partial class RemoteForm
         }
     }
 
+    long elevatedHelperDeniedUntil;
+
     async Task<bool> DispatchDesktopInputAsync(Session active,Packet packet,Rectangle display,Func<bool> current)
     {
         if(active.Token.IsCancellationRequested||!current())return false;
@@ -44,22 +46,37 @@ internal sealed partial class RemoteForm
         // Stream gate stays open via Read()==Interactive so capture continues.
         // Input routing must use the real desktop: ProbeRaw detects Winlogon/UAC
         // and SendInput from the user session is ACCESS_DENIED there (win32=5).
+        // Elevated windows on the Default desktop (Task Manager, installers) still
+        // look interactive, but UIPI drops medium-integrity clicks. Those go
+        // through the SYSTEM helper as well.
         var availability=DesktopAvailabilityCheck.ProbeRaw();
-        if(availability!=DesktopAvailability.Interactive)
+        bool protectedDesktop=availability!=DesktopAvailability.Interactive;
+        bool elevatedTarget=!protectedDesktop&&NeedsElevatedHelper(packet,display);
+        if(protectedDesktop||elevatedTarget)
         {
-            active.LastClickFailure=4;
-            // Opportunistic helper path for UAC / Winlogon.
-            if(availability==DesktopAvailability.Protected &&
-               (SecureDesktopBridge.RecentlyAvailable(Environment.TickCount64) ||
-                (await SecureDesktopBridge.ProbeAsync(active.Token).ConfigureAwait(false)).Available))
+            if(protectedDesktop)active.LastClickFailure=4;
+            long now=Environment.TickCount64;
+            bool helperReady=SecureDesktopBridge.RecentlyAvailable(now);
+            if(!helperReady&&!(elevatedTarget&&now<elevatedHelperDeniedUntil))
+                helperReady=(await SecureDesktopBridge.ProbeAsync(active.Token).ConfigureAwait(false)).Available;
+            if(helperReady)
             {
+                elevatedHelperDeniedUntil=0;
                 bool secured=await DispatchSecureDesktopInputAsync(active,packet,display,current).ConfigureAwait(false);
                 if(secured)return true;
-                TraceInput(ref lastHostInputRejected,"host input rejected: secure-desktop helper failed");
+                if(protectedDesktop)
+                {
+                    TraceInput(ref lastHostInputRejected,"host input rejected: secure-desktop helper failed");
+                    return false;
+                }
+                TraceInput(ref lastHostInputRejected,"elevated input helper failed; trying local injection");
+            }
+            else if(protectedDesktop)
+            {
+                TraceInput(ref lastHostInputRejected,$"host input rejected by interactive desktop probe={availability}");
                 return false;
             }
-            TraceInput(ref lastHostInputRejected,$"host input rejected by interactive desktop probe={availability}");
-            return false;
+            else elevatedHelperDeniedUntil=now+5000;
         }
 
         lock(inputGate){
@@ -81,6 +98,15 @@ internal sealed partial class RemoteForm
             }
             return applied;
         }
+    }
+
+    bool NeedsElevatedHelper(Packet packet,Rectangle display)
+    {
+        if(!OperatingSystem.IsWindows()||packet.Type=="release")return false;
+        if(packet.Type is "keyDown" or "keyUp")return PrivilegeInput.ForegroundNeedsHelper();
+        if(packet.Type is not ("move" or "down" or "up" or "wheel"))return false;
+        if(packet.X is <0 or >10000||packet.Y is <0 or >10000)return false;
+        return PrivilegeInput.PointNeedsHelper(VirtualDesktop.ToDesktopPoint(new Point(packet.X,packet.Y),display));
     }
 
     async Task ObservePointerAsync(Session active,Point before,Point target,bool submitted)

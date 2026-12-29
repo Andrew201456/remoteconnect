@@ -28,7 +28,7 @@ VersionInfoProductName=FlameDesk
 VersionInfoDescription=FlameDesk
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
-Name: "sessionservice"; Description: "Install or update the FlameDesk Windows session service (administrator approval required)"; GroupDescription: "Windows service:"
+Name: "sessionservice"; Description: "Install or update the FlameDesk Windows session service (administrator approval required)"; GroupDescription: "Windows service:"; Flags: checkedonce
 [Files]
 Source: "..\installer-output\FlameDesk-Service-Setup.exe"; Flags: dontcopy
 Source: "..\publish\FlameDesk.exe"; DestDir: "{app}"; Flags: ignoreversion

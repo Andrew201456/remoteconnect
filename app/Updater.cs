@@ -132,7 +132,13 @@ internal static class Updater
     }
 
     public static async Task<Release?> CheckAsync(CancellationToken token,bool refresh=false)=>
-        Parse(await FetchManifestAsync(token,refresh),Current);
+        (await CheckPairAsync(token,refresh)).App;
+
+    internal static async Task<(Release? App,Release? Service)> CheckPairAsync(CancellationToken token,bool refresh=false){
+        string manifest=await FetchManifestAsync(token,refresh);
+        var app=Parse(manifest,Current);
+        return (app,ParseService(manifest,app?.Version??Current));
+    }
 
     internal static async Task<(Release? App,Release? Service)> CheckLocalAsync(CancellationToken token){
         string manifest=await FetchManifestAsync(token);
