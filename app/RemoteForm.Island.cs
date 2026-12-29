@@ -63,7 +63,7 @@ internal sealed partial class RemoteForm
         peerLabel.DotColor=qualityDot;
         peerLabel.Invalidate(new Rectangle(0,0,peerLabel.Padding.Left,peerLabel.Height));
         var duration=TimeSpan.FromMilliseconds(Math.Max(0,now-sessionConnectedAt));
-        islandMetrics=$"{time}  •  {fps:F0} FPS";
+        islandMetrics=$"{time} · {fps:F0} FPS";
         string rate=host==null?"—":$"{host.ActualKbps/1000d:F2} Mbps";
         string dimensions=host==null?"—":$"{host.Width} × {host.Height}";
         var tip=$"{grade}   ·   {session?.TransportLabel}   ·   {duration:hh\\:mm\\:ss}\r\n"+
@@ -148,8 +148,15 @@ internal sealed partial class RemoteForm
             e.Graphics.DrawRectangle(rim,0,0,e.Bounds.Width-1,e.Bounds.Height-1);
             TextRenderer.DrawText(e.Graphics,e.ToolTipText,Font,Rectangle.Inflate(e.Bounds,-12,-8),Theme.Text,TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
         };
-        Theme.StyleMenu(islandMenu);
-        islandMore.Click+=(_,_)=>islandMenu.Show(islandMore,new Point(0,islandMore.Height+6));
+        Theme.StyleIslandMenu(islandMenu);
+        islandMore.Click+=(_,_)=>{
+            int width=Math.Max(islandMenu.PreferredSize.Width,islandMenu.LogicalToDeviceUnits(220));
+            foreach(ToolStripItem item in islandMenu.Items)
+                if(item.Available)width=Math.Max(width,item.Width);
+            int x=islandMore.Width-width;
+            int y=sessionBar.Height-islandMore.Bottom+islandMore.LogicalToDeviceUnits(6);
+            islandMenu.Show(islandMore,new Point(x,y));
+        };
         islandMenu.Closed+=(_,_)=>{if(conversation?.ContainsFocus!=true)RestoreViewerFocus();};
         ConfigureTools();
         foreach(var menu in new ContextMenuStrip[]{islandMenu,streamMenu,systemActionsMenu})IslandMotion.Attach(menu);

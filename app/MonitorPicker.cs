@@ -1,6 +1,6 @@
 internal sealed class MonitorPicker : FlowLayoutPanel
 {
-    const int IconWidth = 34, IconHeight = 34, Gap = 2;
+    const int IconWidth = 32, IconHeight = 32, Gap = 2;
     readonly ToolTip tips = new();
     readonly List<ActionButton> choices = [];
     readonly ActionButton more;
@@ -98,7 +98,7 @@ internal sealed class MonitorPicker : FlowLayoutPanel
     ActionButton CreateButton(string label, string description) => new() {
         Text = label, AccessibleName = description, AutoSize = false, Padding = Padding.Empty,
         GraphiteStyle=graphite,SessionGlass=!graphite,SessionBareIcon=!graphite,BackColor=graphite?Theme.GraphiteButton:Theme.Button,
-        ForeColor=graphite?Theme.GraphiteText:Color.FromArgb(28,28,30),
+        ForeColor=graphite?Theme.GraphiteText:Color.FromArgb(235,235,245),
         Size = new Size(LogicalToDeviceUnits(IconWidth), LogicalToDeviceUnits(IconHeight)),
         MinimumSize = Size.Empty, Margin = new Padding(0, 0, LogicalToDeviceUnits(Gap), LogicalToDeviceUnits(Gap))
     };

@@ -504,7 +504,7 @@ internal sealed partial class RemoteForm
         try{
             SetUpdateProgress(installService?"Έλεγχος έκδοσης υπηρεσίας…":"Έλεγχος για νέα έκδοση…");
             using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
-            check.CancelAfter(TimeSpan.FromSeconds(10));
+            check.CancelAfter(TimeSpan.FromSeconds(45));
             // Neither path reinstalls a service that is already on disk.
             // A missing FlameDesk.Service.exe is the only reason to prompt for UAC.
             if(installService){
@@ -519,7 +519,13 @@ internal sealed partial class RemoteForm
                     result=completed?"Η υπηρεσία Windows εγκαταστάθηκε.":"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
                 }else result="Η υπηρεσία Windows είναι ήδη εγκατεστημένη.";
             }else{
-                var (release,service)=await Updater.CheckPairAsync(check.Token,refresh:true);
+                Updater.Release? release,service;
+                try{
+                    (release,service)=await Updater.CheckPairAsync(check.Token,refresh:true);
+                }catch(Exception ex) when(!cancel.IsCancellationRequested&&ex is (IOException or HttpRequestException or TaskCanceledException)){
+                    StreamTrace.Write("update check retry: "+ex.GetType().Name);
+                    (release,service)=await Updater.CheckPairAsync(check.Token,refresh:true);
+                }
                 cancel.Token.ThrowIfCancellationRequested();
                 SetRelease(release);
                 if(release!=null&&!closeAfterCancel){
@@ -531,10 +537,15 @@ internal sealed partial class RemoteForm
                 }else if(release==null&&service!=null&&
                     WindowsSessionServiceStatus.InstalledVersion()==null&&
                     !closeAfterCancel){
-                    bool completed=await Updater.InstallServiceAsync(service,SetUpdateProgress,cancel.Token);
-                    result=completed
-                        ?"Η υπηρεσία Windows εγκαταστάθηκε. Το UAC, οι εγκαταστάτες και η Διαχείριση Εργασιών ελέγχονται από απόσταση."
-                        :"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Χρειάζεται έγκριση διαχειριστή.";
+                    try{
+                        bool completed=await Updater.InstallServiceAsync(service,SetUpdateProgress,cancel.Token);
+                        result=completed
+                            ?"Η υπηρεσία Windows εγκαταστάθηκε. Το UAC, οι εγκαταστάτες και η Διαχείριση Εργασιών ελέγχονται από απόσταση."
+                            :"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Χρειάζεται έγκριση διαχειριστή.";
+                    }catch(Exception ex){
+                        StreamTrace.Write("service install during update check: "+ex.GetType().Name+" "+ex.Message);
+                        result="Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Χρειάζεται έγκριση διαχειριστή.";
+                    }
                 }else if(release==null)result=$"Έχεις την τελευταία έκδοση (v{Updater.Current.ToString(3)}).";
             }
         }catch(Exception ex){

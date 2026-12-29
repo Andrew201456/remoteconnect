@@ -84,12 +84,13 @@ internal sealed partial class RemoteForm : Form
     readonly Panel viewport=new(){Dock=DockStyle.Fill,BackColor=Theme.Viewer,Margin=Padding.Empty};
     readonly ConnectionStatusLabel peerLabel=new(){
         Name="SessionPeer",AutoSize=false,Dock=DockStyle.Fill,Margin=Padding.Empty,
-        Font=new Font("Segoe UI Semibold",9),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,
-        ForeColor=Appearance.Ink,DotColor=Theme.Ready,UseMnemonic=false,BackColor=Color.Transparent
+        Font=new Font("Segoe UI Semibold",10.5f),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,
+        ForeColor=Color.White,DotColor=Theme.Ready,UseMnemonic=false,BackColor=Color.Transparent,Padding=new Padding(16,0,0,0)
     };
     readonly Label remoteStats=new(){
         Name="SessionStatus",AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,UseMnemonic=false,
-        TextAlign=ContentAlignment.MiddleLeft,ForeColor=Appearance.Muted,BackColor=Color.Transparent,Margin=new Padding(17,0,0,0)
+        Font=new Font("Segoe UI",8.25f),TextAlign=ContentAlignment.MiddleLeft,
+        ForeColor=Color.FromArgb(142,142,147),BackColor=Color.Transparent,Margin=new Padding(16,0,0,0)
     };
 
     int viewerMode;
@@ -99,7 +100,7 @@ internal sealed partial class RemoteForm : Form
         Glyph=ButtonGlyph.Fullscreen
     };
     readonly ActionButton streamOptionsButton=new(){Name="LiveStreamOptionsButton",Text="Ρυθμίσεις",AccessibleName="Ρυθμίσεις συνεδρίας",AutoSize=false,Glyph=ButtonGlyph.Sliders};
-    readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AccessibleName="Αποσύνδεση",AutoSize=false,Glyph=ButtonGlyph.Disconnect,BackColor=Color.FromArgb(92,32,36),ForeColor=Color.FromArgb(255,214,210)};
+    readonly ActionButton remoteStop=new(){Name="SessionDisconnect",Text="Αποσύνδεση",AccessibleName="Αποσύνδεση",AutoSize=false,Glyph=ButtonGlyph.Disconnect,Font=new Font("Segoe UI",10f),BackColor=Color.Transparent,ForeColor=Color.FromArgb(255,69,58)};
 
     readonly ToolTip monitorTips=new();
     MonitorInfo[] remoteMonitors=[];

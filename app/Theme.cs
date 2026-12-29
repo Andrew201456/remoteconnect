@@ -75,6 +75,70 @@ internal static class Theme
         menu.Disposed+=(_,_)=>{menu.Region?.Dispose();};
     }
 
+    internal static void StyleIslandMenu(ContextMenuStrip menu){
+        if(SystemInformation.HighContrast)return;
+        StyleMenu(menu);
+        menu.BackColor=Color.FromArgb(28,28,30);
+        menu.ForeColor=Color.White;
+        menu.Font=new Font("Segoe UI",10f,FontStyle.Regular,GraphicsUnit.Point);
+        menu.Padding=new Padding(0,4,0,4);
+        menu.ShowImageMargin=false;
+        menu.ShowCheckMargin=false;
+        menu.Renderer=new IslandMenuRenderer();
+        void SizeItems(){
+            int widest=LogicalToDeviceUnits(menu,220);
+            foreach(ToolStripItem item in menu.Items){
+                if(item is ToolStripSeparator)continue;
+                int text=TextRenderer.MeasureText(item.Text,menu.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix).Width;
+                widest=Math.Max(widest,text+LogicalToDeviceUnits(menu,24));
+                item.AutoSize=false;
+                item.Height=LogicalToDeviceUnits(menu,36);
+                item.Margin=Padding.Empty;
+                item.Padding=new Padding(LogicalToDeviceUnits(menu,12),0,LogicalToDeviceUnits(menu,12),0);
+                item.ForeColor=Color.White;
+            }
+            foreach(ToolStripItem item in menu.Items)
+                if(item is not ToolStripSeparator)item.Width=widest;
+        }
+        menu.Opening+=(_,_)=>SizeItems();
+        SizeItems();
+    }
+
+    static int LogicalToDeviceUnits(Control control,int value)=>control.LogicalToDeviceUnits(value);
+
+    sealed class IslandMenuRenderer : ToolStripProfessionalRenderer{
+        internal IslandMenuRenderer():base(new MenuPalette(true)){RoundedEdges=false;}
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){
+            e.Graphics.Clear(Color.FromArgb(28,28,30));
+        }
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e){}
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
+            var r=e.ToolStrip.ClientRectangle;
+            if(r.Width<4||r.Height<4)return;
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using var shape=Round(new Rectangle(0,0,r.Width-1,r.Height-1),12);
+            using var pen=new Pen(Color.FromArgb(20,255,255,255));
+            e.Graphics.DrawPath(pen,shape);
+        }
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
+            if(!e.Item.Enabled||!e.Item.Selected)return;
+            var r=new Rectangle(4,0,Math.Max(1,e.Item.Width-8),e.Item.Height);
+            using var brush=new SolidBrush(Color.FromArgb(20,255,255,255));
+            e.Graphics.FillRectangle(brush,r);
+        }
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){
+            int y=e.Item.ContentRectangle.Top+e.Item.ContentRectangle.Height/2;
+            using var pen=new Pen(Color.FromArgb(31,255,255,255));
+            e.Graphics.DrawLine(pen,12,y,Math.Max(12,e.Item.Width-12),y);
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
+            e.TextColor=e.Item.Enabled?Color.White:Color.FromArgb(142,142,147);
+            e.TextRectangle=new Rectangle(12,0,Math.Max(1,e.Item.Width-24),e.Item.Height);
+            e.TextFormat|=TextFormatFlags.VerticalCenter|TextFormatFlags.Left|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;
+            base.OnRenderItemText(e);
+        }
+    }
+
     static readonly Font MenuFont=new("Segoe UI",10f,FontStyle.Regular,GraphicsUnit.Point);
     static void RoundMenu(ToolStripDropDown menu)
     {
@@ -385,7 +449,7 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         g.Clear(BackColor);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-        using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-4),LogicalToDeviceUnits(21));
+        using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-4),LogicalToDeviceUnits(16));
         if(Glass!=null)g.DrawImage(Glass,ClientRectangle);
         if(Appearance.Light){
             using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(186,255,255,255),Color.FromArgb(214,248,248,252),90f);
@@ -397,18 +461,26 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
             using var shadow=new Pen(Color.FromArgb(28,0,0,0));
             g.DrawLine(shadow,LogicalToDeviceUnits(22),Height-2,Width-LogicalToDeviceUnits(22),Height-2);
         }else{
-            using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(214,44,44,46),Color.FromArgb(230,28,28,30),90f);
+            using var veil=new SolidBrush(Color.FromArgb(28,28,30));
             g.FillPath(veil,shape);
-            using var glassEdge=new Pen(Color.FromArgb(40,255,255,255));
+            using var glassEdge=new Pen(Color.FromArgb(20,255,255,255));
             g.DrawPath(glassEdge,shape);
         }
-        int[] columns=GetColumnWidths();
-        if(columns.Length>2&&columns[0]+columns[1]>0){
-            int x=Padding.Left+columns[0]+columns[1]-LogicalToDeviceUnits(2);
-            using var divider=new Pen(Color.FromArgb(42,0,0,0));
-            g.DrawLine(divider,x,LogicalToDeviceUnits(12),x,Height-LogicalToDeviceUnits(12));
-        }
+        PaintSessionHairlines(g);
         return backdrop;
+    }
+
+    void PaintSessionHairlines(Graphics g){
+        int hair=LogicalToDeviceUnits(24);
+        int y=(Height-hair)/2;
+        using var pen=new Pen(Appearance.Light?Color.FromArgb(36,0,0,0):Color.FromArgb(31,255,255,255));
+        foreach(Control child in Controls){
+            if(!child.Visible||child.Width<1)continue;
+            if(child.Name=="SessionDetails")
+                g.DrawLine(pen,child.Right,y,child.Right,y+hair);
+            else if(child.Name=="SessionDisconnect")
+                g.DrawLine(pen,child.Left-LogicalToDeviceUnits(8),y,child.Left-LogicalToDeviceUnits(8),y+hair);
+        }
     }
 }
 
@@ -609,14 +681,15 @@ internal sealed class ActionButton : Button
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
         }
 
-        bool bare=SessionGlass&&SessionBareIcon&&!selected&&!ShowsUpdateProgress;
+        bool textDanger=SessionDanger&&SessionGlass;
+        bool bare=SessionGlass&&SessionBareIcon&&!ShowsUpdateProgress;
         bool glow=UpdateGlow&&!ShowsUpdateProgress;
-        int inset=(bare?LogicalToDeviceUnits(2):1)+(int)Math.Round(pressAmount);
-        int corner=StatusPill||(SessionDanger&&!SessionBareIcon)?Height/2:LogicalToDeviceUnits(HomePrimary?12:10);
+        int inset=(bare||textDanger?LogicalToDeviceUnits(2):1)+(int)Math.Round(pressAmount);
+        int corner=StatusPill||(SessionDanger&&!SessionGlass)?Height/2:LogicalToDeviceUnits(HomePrimary?12:8);
         using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),corner);
-        if((!Quiet&&!bare)||hover>0){
-            using Brush fill=bare
-                ? new SolidBrush(Color.FromArgb((int)Math.Round(28*hover),60,60,67))
+        if((!Quiet&&!bare&&!textDanger)||hover>0){
+            using Brush fill=bare||textDanger
+                ? new SolidBrush(Color.FromArgb((int)Math.Round(20*hover),255,255,255))
                 : SessionGlass
                 ? SessionDanger
                     ? new SolidBrush(Blend(Color.FromArgb(255,69,58),Color.FromArgb(255,105,97),hover))
@@ -663,7 +736,7 @@ internal sealed class ActionButton : Button
             }
             g.Restore(saved);
         }
-        if(Focused&&ShowFocusCues||!Quiet&&!primary&&!bare||bare&&hover>0||SettingsNavStyle&&Enabled&&hover>0){
+        if(!textDanger&&(Focused&&ShowFocusCues||!Quiet&&!primary&&!bare||bare&&hover>0||SettingsNavStyle&&Enabled&&hover>0)){
             Color line=Focused&&ShowFocusCues||selected?accent:
                 SettingsNavStyle&&Quiet?Blend(background,SettingsNavBorder,hover):Blend(edge,accent,hover*.35f);
             if(SessionGlass&&!(Focused&&ShowFocusCues))line=SessionDanger?Color.FromArgb(70,255,255,255):
@@ -698,6 +771,25 @@ internal sealed class ActionButton : Button
             ProgressMotion.Draw(g,track);
             return;
         }
+        if(textDanger){
+            Color danger=Color.FromArgb(255,69,58);
+            int arrow=LogicalToDeviceUnits(14);
+            int left=LogicalToDeviceUnits(8);
+            var textRect=new Rectangle(left,0,Math.Max(1,Width-left-arrow-LogicalToDeviceUnits(12)),Height);
+            if(Width>=LogicalToDeviceUnits(100))
+                TextRenderer.DrawText(g,Text,Font,textRect,danger,
+                    TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+            var savedArrow=g.Save();
+            float side=arrow;
+            g.TranslateTransform(Width>=LogicalToDeviceUnits(100)?Width-LogicalToDeviceUnits(8)-side:(Width-side)/2f,(Height-side)/2f);
+            g.ScaleTransform(side/16f,side/16f);
+            using var dangerStroke=new Pen(danger,1.6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+            g.DrawLines(dangerStroke,[new Point(9,1),new Point(2,1),new Point(2,15),new Point(9,15)]);
+            g.DrawLine(dangerStroke,6,8,15,8);
+            g.DrawLines(dangerStroke,[new Point(11,4),new Point(15,8),new Point(11,12)]);
+            g.Restore(savedArrow);
+            return;
+        }
         if(glyph==ButtonGlyph.None&&SecondaryText is {Length:>0} subtitle){
             int left=LogicalToDeviceUnits(LeadingSymbol==MenuSymbol.None?10:32),icon=LogicalToDeviceUnits(16);
             if(LeadingSymbol!=MenuSymbol.None)MenuSymbols.Draw(g,LeadingSymbol,new Rectangle(LogicalToDeviceUnits(9),(Height-icon)/2,icon,icon),selected?accent:muted);
@@ -716,7 +808,7 @@ internal sealed class ActionButton : Button
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         else if(glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)DrawNavigation(g,ink);
-        else DrawGlyph(g,SessionGlass&&selected&&glyph!=ButtonGlyph.Monitor?Theme.Accent:ink);
+        else DrawGlyph(g,SessionGlass&&selected?Theme.Accent:ink);
     }
 
     void DrawNavigation(Graphics graphics,Color ink)
@@ -748,6 +840,22 @@ internal sealed class ActionButton : Button
     void DrawGlyph(Graphics graphics,Color ink)
     {
         if(glyph==ButtonGlyph.Monitor){
+            if(SessionBareIcon){
+                int side=LogicalToDeviceUnits(16);
+                var icon=new Rectangle((Width-side)/2,(Height-side)/2,side,side);
+                var savedMonitor=graphics.Save();
+                graphics.TranslateTransform(icon.Left,icon.Top);
+                graphics.ScaleTransform(side/16f,side/16f);
+                using var strokeMonitor=new Pen(ink,1.6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+                graphics.DrawRectangle(strokeMonitor,1,2,14,9);
+                graphics.DrawLine(strokeMonitor,8,11,8,14);
+                graphics.DrawLine(strokeMonitor,5,14,11,14);
+                graphics.Restore(savedMonitor);
+                var screen=new Rectangle(icon.Left+side/16,icon.Top+side*2/16,side*14/16,side*9/16);
+                TextRenderer.DrawText(graphics,Text,Font,screen,ink,
+                    TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
+                return;
+            }
             int width=LogicalToDeviceUnits(23),height=LogicalToDeviceUnits(17);
             var display=new Rectangle((Width-width)/2,(Height-height-LogicalToDeviceUnits(4))/2,width,height);
             using var outline=Theme.Round(display,LogicalToDeviceUnits(2));
@@ -811,11 +919,8 @@ internal sealed class ActionButton : Button
             for(int row=0;row<2;row++)for(int col=0;col<4;col++)
                 graphics.DrawLine(stroke,x+3+col*3,y+6+row*3,x+4+col*3,y+6+row*3);
         }else if(glyph is ButtonGlyph.Power or ButtonGlyph.PowerMenu){
-            if(glyph==ButtonGlyph.PowerMenu)x-=4;
             graphics.DrawArc(stroke,x+1,y+2,14,13,-55,290);
             graphics.DrawLine(stroke,x+8,y,x+8,y+7);
-            if(glyph==ButtonGlyph.PowerMenu)
-                graphics.DrawLines(stroke,[new(x+19,y+6),new(x+22,y+9),new(x+25,y+6)]);
         }else if(glyph==ButtonGlyph.Minimize){
             graphics.DrawLine(stroke,x+2,y+8,x+14,y+8);
         }else if(glyph==ButtonGlyph.Check){
@@ -829,8 +934,6 @@ internal sealed class ActionButton : Button
             for(int i=0;i<3;i++){
                 int yy=y+3+i*5,xx=x+(i==1?10:5);
                 graphics.DrawLine(stroke,x+1,yy,x+15,yy);
-                using var knob=new SolidBrush(BackColor);
-                graphics.FillEllipse(knob,xx-2,yy-2,4,4);
                 graphics.DrawEllipse(stroke,xx-2,yy-2,4,4);
             }
         }else if(glyph==ButtonGlyph.More){
@@ -872,11 +975,10 @@ internal sealed class ConnectionStatusLabel : Label
     {
         e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
         using var dot=new SolidBrush(DotColor.IsEmpty||SystemInformation.HighContrast?ForeColor:DotColor);
-        int y=Math.Max(2,(Height-6)/2);
         if(Name=="SessionPeer"&&!SystemInformation.HighContrast){
-            using var glow=new SolidBrush(Color.FromArgb(44+(int)(20*Math.Sin(Environment.TickCount64/360d)),dot.Color));
-            e.Graphics.FillEllipse(glow,0,y-3,12,12);
-            e.Graphics.FillEllipse(dot,3,y,6,6);
+            int dotSize=Math.Max(6,LogicalToDeviceUnits(8));
+            int dotY=Math.Max(0,(Height-dotSize)/2);
+            e.Graphics.FillEllipse(dot,0,dotY,dotSize,dotSize);
         }else e.Graphics.FillEllipse(dot,1,Math.Max(2,(Font.Height-6)/2),6,6);
         if(!WrapText){
             base.OnPaint(e);

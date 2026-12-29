@@ -108,27 +108,43 @@ internal static class Updater
     static readonly SemaphoreSlim ManifestGate=new(1,1);
     static string? cachedManifest;
     static DateTimeOffset manifestExpires,manifestRetryAt;
+    static Task<string>? manifestFlight;
     static async Task<string> FetchManifestAsync(CancellationToken token,bool refresh=false)
     {
+        Task<string> flight;
         await ManifestGate.WaitAsync(token);
         try{
-        var now=DateTimeOffset.UtcNow;
-        if(!refresh&&cachedManifest!=null&&now<manifestExpires)return cachedManifest;
-        if(now<manifestRetryAt)throw new IOException("Ο διακομιστής ενημερώσεων δεν είναι προσωρινά διαθέσιμος. Δοκίμασε αργότερα.");
+            var now=DateTimeOffset.UtcNow;
+            if(!refresh&&cachedManifest!=null&&now<manifestExpires)return cachedManifest;
+            if(manifestFlight==null||manifestFlight.IsCompleted)
+                manifestFlight=ReadManifestAsync();
+            flight=manifestFlight;
+        }finally{ManifestGate.Release();}
+        try{return await flight.WaitAsync(token);}
+        catch(Exception ex) when(cachedManifest!=null&&!token.IsCancellationRequested){
+            StreamTrace.Write("manifest refresh used the last good copy: "+ex.GetType().Name);
+            return cachedManifest;
+        }
+    }
+
+    static async Task<string> ReadManifestAsync()
+    {
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using var request=new HttpRequestMessage(HttpMethod.Get,
             "https://remoteconnect.asmylonas8.workers.dev/updates/latest");
-        using var response=await Http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
+        using var response=await Http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
         if((int)response.StatusCode==429||response.StatusCode==System.Net.HttpStatusCode.Forbidden||response.StatusCode==System.Net.HttpStatusCode.ServiceUnavailable){
-            manifestRetryAt=response.Headers.RetryAfter?.Date??(DateTimeOffset.UtcNow+(response.Headers.RetryAfter?.Delta??TimeSpan.FromMinutes(15)));
+            manifestRetryAt=response.Headers.RetryAfter?.Date??(DateTimeOffset.UtcNow+(response.Headers.RetryAfter?.Delta??TimeSpan.FromMinutes(2)));
             if(response.Headers.TryGetValues("X-RateLimit-Reset",out var resets)&&long.TryParse(resets.FirstOrDefault(),out long reset)&&reset>0&&reset<253402300799L)
                 manifestRetryAt=DateTimeOffset.FromUnixTimeSeconds(reset).AddSeconds(5)>manifestRetryAt?DateTimeOffset.FromUnixTimeSeconds(reset).AddSeconds(5):manifestRetryAt;
             throw new IOException("Ο διακομιστής ενημερώσεων δεν είναι προσωρινά διαθέσιμος. Δοκίμασε αργότερα.");
         }
         response.EnsureSuccessStatusCode();
-        cachedManifest=await response.Content.ReadAsStringAsync(token);
+        string body=await response.Content.ReadAsStringAsync(timeout.Token);
+        cachedManifest=body;
         manifestExpires=DateTimeOffset.UtcNow.AddMinutes(15);
-        return cachedManifest;
-        }finally{ManifestGate.Release();}
+        manifestRetryAt=default;
+        return body;
     }
 
     public static async Task<Release?> CheckAsync(CancellationToken token,bool refresh=false)=>

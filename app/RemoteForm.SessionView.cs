@@ -17,7 +17,8 @@ internal sealed partial class RemoteForm
     }
 
     const int ToolbarHeight=46,ToolbarRowHeight=60,ToolbarMaxWidth=840;
-    bool wideSessionToolbar;
+    bool wideSessionToolbar,toolbarFitting;
+    int toolbarNaturalWidth;
     long sessionConnectedAt;
     readonly ActionButton toolbarAudio=SessionShortcut("SessionAudioShortcut","Ήχος απομακρυσμένου PC",ButtonGlyph.Audio);
 
@@ -26,8 +27,8 @@ internal sealed partial class RemoteForm
         SessionGlass=true,BackColor=Theme.Button,Margin=new Padding(3,0,0,0),Padding=Padding.Empty
     };
 
-    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(width>=LogicalToDeviceUnits(710)?56:ToolbarHeight);
-    int ResponsiveRailHeight(int width)=>ResponsiveToolbarHeight(width)+LogicalToDeviceUnits(14);
+    int ResponsiveToolbarHeight(int width)=>LogicalToDeviceUnits(56);
+    int ResponsiveRailHeight(int width)=>LogicalToDeviceUnits(ToolbarRowHeight);
 
     int ToolbarWidth(int width)=>Math.Max(0,Math.Min(width-LogicalToDeviceUnits(16),LogicalToDeviceUnits(ToolbarMaxWidth)));
 
@@ -43,7 +44,8 @@ internal sealed partial class RemoteForm
 
     void PositionFullscreenBar()
     {
-        int width=ToolbarWidth(ClientSize.Width);
+        int available=ToolbarWidth(ClientSize.Width);
+        int width=toolbarNaturalWidth>0?Math.Min(toolbarNaturalWidth,available):available;
         int height=ResponsiveToolbarHeight(width);
         if(width<=0)return;
         var bounds=new Rectangle(IslandLeft(ClientSize.Width,width,islandPosition),
@@ -111,7 +113,6 @@ internal sealed partial class RemoteForm
             islandFlame.Invalidate();
             if(remoteUpdateButton.UpdateGlow)remoteUpdateButton.Invalidate();
             if(islandMore.UpdateGlow)islandMore.Invalidate();
-            peerLabel.Invalidate(new Rectangle(0,0,peerLabel.Padding.Left,peerLabel.Height));
         }
         if(fullscreenBarProgress==1){if(islandTab.Visible)islandTab.Hide();return;}
         int tabHeight=LogicalToDeviceUnits(22);
@@ -516,7 +517,7 @@ internal sealed partial class RemoteForm
         sessionBar.Controls.Add(islandFlame,0,0);
 
         var details=new TableLayoutPanel{
-            Name="SessionDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(4,2,9,2),
+            Name="SessionDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=Padding.Empty,
             BackColor=Color.Transparent
         };
         details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -525,7 +526,7 @@ internal sealed partial class RemoteForm
         details.Controls.Add(peerLabel,0,0);
         details.Controls.Add(remoteStats,0,1);
         sessionBar.Controls.Add(details,1,0);
-        toolbarMonitors.Anchor=AnchorStyles.None;
+        toolbarMonitors.Anchor=AnchorStyles.Left;
         toolbarMonitors.Margin=Padding.Empty;
         toolbarMonitors.BackColor=Color.Transparent;
         sessionBar.Controls.Add(toolbarMonitors,2,0);
@@ -540,8 +541,8 @@ internal sealed partial class RemoteForm
             button.Margin=new Padding(2,0,2,0);button.Anchor=AnchorStyles.None;
             button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
             button.SessionBareIcon=button!=remoteStop;
-            button.BackColor=button==remoteStop?Color.FromArgb(255,69,58):Color.Transparent;
-            button.ForeColor=button==remoteStop?Color.White:Appearance.Ink;
+            button.BackColor=Color.Transparent;
+            button.ForeColor=button==remoteStop?Color.FromArgb(255,69,58):Color.FromArgb(235,235,245);
             sessionBar.Controls.Add(button,i+3,0);
             monitorTips.SetToolTip(button,button.AccessibleName);
         }
@@ -549,42 +550,93 @@ internal sealed partial class RemoteForm
         toolbarAudio.Click+=(_,_)=>{ToggleSessionAudio();};
 
         void FitMonitors(){
+            if(toolbarFitting)return;
+            toolbarFitting=true;
             int D(int value)=>LogicalToDeviceUnits(value);
-            int width=sessionBar.ClientSize.Width;
-            if(width<1)return;
-            sessionBar.SuspendLayout();
             try{
-                sessionBar.Padding=new Padding(D(8),D(5),D(8),D(5));
-                wideSessionToolbar=width>=D(710);
-                sessionBar.ColumnStyles[0].Width=D(34);
-                int slots=width>=D(820)?4:width>=D(710)?3:2;
+                int parentWidth=sessionBar.Parent==this?ClientSize.Width:sessionBar.Parent?.ClientSize.Width??0;
+                int available=Math.Min(Math.Max(0,parentWidth-D(16)),D(ToolbarMaxWidth));
+                if(available<D(280))return;
+                sessionBar.SuspendLayout();
+                int icon=D(32),gap=D(2),pad=D(8);
+                sessionBar.Padding=new Padding(pad,0,pad,0);
+                wideSessionToolbar=available>=D(710);
+                int slots=available>=D(820)?4:available>=D(710)?3:2;
+                if(available<D(420))slots=1;
                 toolbarMonitors.SetSlots(slots);
-                int shown=Math.Min(slots,remoteMonitors.Length);
-                sessionBar.ColumnStyles[2].Width=shown==0?0:D(36*shown+8);
+                int shown=available<D(420)?0:Math.Min(slots,remoteMonitors.Length);
+                var flags=TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix;
+                string peerText=string.IsNullOrEmpty(peerLabel.Text)?"PC":peerLabel.Text;
+                string statText=string.IsNullOrEmpty(remoteStats.Text)?"—":remoteStats.Text;
+                int peerW=TextRenderer.MeasureText(peerText,peerLabel.Font,Size.Empty,flags).Width+peerLabel.Padding.Left+D(4);
+                int statW=TextRenderer.MeasureText(statText,remoteStats.Font,Size.Empty,flags).Width+remoteStats.Margin.Left+D(4);
+                int detailsW=Math.Max(peerW,statW);
+                int flameW=D(30);
+                int monitorGap=shown==0?0:D(8);
+                int monitorW=shown==0?0:monitorGap+shown*(icon+gap)+D(8);
+                toolbarMonitors.Margin=new Padding(monitorGap,0,shown==0?0:D(8),0);
+                int label=TextRenderer.MeasureText(remoteStop.Text,remoteStop.Font,Size.Empty,flags).Width;
+                int disconnectW=wideSessionToolbar?Math.Max(D(116),label+D(14)+D(20)):icon;
+                var actions=new[]{toolbarAudio,systemActionsButton,remoteUpdateButton,streamOptionsButton,fullScreenButton,islandMore,islandPin,remoteStop};
+                int iconsW=0;
                 foreach(var button in actions){
-                    bool visible=(width>=D(560)||button!=toolbarAudio)&&(width>=D(480)||button!=systemActionsButton&&button!=remoteUpdateButton);
-                    if(width<D(420))sessionBar.ColumnStyles[2].Width=0;
+                    bool visible=button==toolbarAudio?available>=D(560):
+                        button==systemActionsButton||button==remoteUpdateButton?available>=D(480):true;
                     button.Visible=visible;
-                    int buttonWidth=wideSessionToolbar?38:width<D(500)?31:34;
-                    if(button==remoteStop&&wideSessionToolbar)buttonWidth=116;
+                    int buttonWidth=button==remoteStop?disconnectW:icon;
                     if(button==remoteUpdateButton&&button.ShowsUpdateProgress)
-                        buttonWidth=wideSessionToolbar?84:70;
-                    button.Size=new Size(D(buttonWidth),D(wideSessionToolbar?36:34));
+                        buttonWidth=wideSessionToolbar?D(84):D(70);
+                    button.Size=new Size(buttonWidth,icon);
+                    int right=button==islandPin?D(16):button==remoteStop?0:gap;
+                    int left=button==toolbarAudio&&shown==0?D(8):0;
+                    button.Margin=new Padding(left,0,right,0);
                     int column=sessionBar.GetColumn(button);
-                    int gap=wideSessionToolbar&&(button==toolbarAudio||button==islandPin||button==remoteStop)?6:0;
-                    button.Margin=new Padding(D(2+gap),0,D(2),0);
-                    sessionBar.ColumnStyles[column].Width=visible?button.Width+button.Margin.Horizontal:0;
+                    int cell=visible?button.Width+button.Margin.Horizontal:0;
+                    sessionBar.ColumnStyles[column].SizeType=SizeType.Absolute;
+                    sessionBar.ColumnStyles[column].Width=cell;
+                    iconsW+=cell;
+                }
+                sessionBar.ColumnStyles[0].SizeType=SizeType.Absolute;
+                sessionBar.ColumnStyles[0].Width=flameW;
+                sessionBar.ColumnStyles[1].SizeType=SizeType.Absolute;
+                sessionBar.ColumnStyles[1].Width=detailsW;
+                sessionBar.ColumnStyles[2].SizeType=SizeType.Absolute;
+                sessionBar.ColumnStyles[2].Width=monitorW;
+                int natural=pad*2+flameW+detailsW+monitorW+iconsW;
+                if(natural>available){
+                    int floor=Math.Max(peerW,statW);
+                    int cut=Math.Min(Math.Max(0,detailsW-floor),natural-available);
+                    detailsW-=cut;
+                    sessionBar.ColumnStyles[1].Width=detailsW;
+                    natural-=cut;
+                }
+                toolbarNaturalWidth=natural;
+                int height=D(56);
+                if(sessionBar.Width!=natural||sessionBar.Height!=height)
+                    sessionBar.Size=new Size(Math.Max(D(280),natural),height);
+                if(sessionBar.Parent==this){
+                    int left=IslandLeft(ClientSize.Width,sessionBar.Width,islandPosition);
+                    if(sessionBar.Left!=left)sessionBar.Left=left;
                 }
                 if(sessionBar.Width>2&&sessionBar.Height>2){
-                    using var shape=Theme.Round(sessionBar.ClientRectangle,D(22));
+                    using var shape=Theme.Round(sessionBar.ClientRectangle,D(16));
                     sessionBar.Region=new Region(shape);
                 }
-            }finally{sessionBar.ResumeLayout(true);}
+            }finally{
+                sessionBar.ResumeLayout(true);
+                toolbarFitting=false;
+            }
             SyncUpdateGlow();
-            sessionBar.Invalidate();
+            sessionBar.Invalidate(true);
         }
         refitToolbarActions=FitMonitors;
         sessionBar.SizeChanged+=(_,_)=>FitMonitors();
+        peerLabel.TextChanged+=(_,_)=>{if(!toolbarFitting)FitMonitors();};
+        remoteStats.TextChanged+=(_,_)=>{
+            if(toolbarFitting||sessionBar.ColumnStyles.Count<2)return;
+            int need=TextRenderer.MeasureText(remoteStats.Text,remoteStats.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix).Width+remoteStats.Margin.Left+LogicalToDeviceUnits(4);
+            if(need>sessionBar.ColumnStyles[1].Width)FitMonitors();
+        };
         DpiChanged+=(_,_)=>FitMonitors();
         toolbarMonitors.Picked+=async index=>await SelectMonitorAsync(index);
         toolbarMonitors.MoreRequested+=OpenStreamSettings;

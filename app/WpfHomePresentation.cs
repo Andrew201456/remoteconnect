@@ -270,6 +270,12 @@ internal sealed class WpfHomePresentation : IDisposable
         Find<C.TextBlock>("Version").Foreground=WpfDesign.Brush(Appearance.MutedHex);
         Find<C.Border>("UpdateDialog").Background=WpfDesign.Brush(Appearance.CardHex);
         Find<C.Border>("UpdateDialog").BorderBrush=WpfDesign.Brush(Appearance.LineHex);
+        Find<C.Border>("UpdateShadow").Background=WpfDesign.Brush(light?"#FFFFFF":"#00000000");
+        var done=Find<C.Button>("OverlayDone");
+        done.Background=WpfDesign.Brush("#0A84FF");
+        done.Foreground=WpfDesign.Brush("#FFFFFF");
+        done.BorderThickness=new W.Thickness(0);
+        done.FontWeight=W.FontWeights.SemiBold;
         Find<C.TextBlock>("OverlayTitle").Foreground=WpfDesign.Brush(Appearance.InkHex);
         Find<C.TextBlock>("OverlayMessage").Foreground=WpfDesign.Brush(Appearance.MutedHex);
         Find<C.Grid>("UpdateOverlay").Background=WpfDesign.Brush(light?"#99F4F7FB":"#CC121214");
@@ -880,7 +886,7 @@ internal sealed class WpfHomePresentation : IDisposable
   <ProgressBar Name="Download" Grid.Row="1" Grid.ColumnSpan="5" Height="3" Foreground="#0A84FF" Margin="0,6,0,0"/>
  </Grid></Border>
  <Grid Name="UpdateOverlay" Grid.RowSpan="3" Panel.ZIndex="100" Background="#99F4F7FB" Visibility="Collapsed" Focusable="True" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="Ενημέρωση FlameDesk">
-  <Border Background="#FFFFFF" CornerRadius="18" MaxWidth="460" VerticalAlignment="Center" Height="{Binding ActualHeight,ElementName=UpdateDialog}" Margin="24" IsHitTestVisible="False"><Border.Effect><DropShadowEffect Color="#1D1D1F" BlurRadius="28" ShadowDepth="8" Opacity=".12"/></Border.Effect></Border>
+  <Border Name="UpdateShadow" Background="#FFFFFF" CornerRadius="18" MaxWidth="460" VerticalAlignment="Center" Height="{Binding ActualHeight,ElementName=UpdateDialog}" Margin="24" IsHitTestVisible="False"><Border.Effect><DropShadowEffect Color="#1D1D1F" BlurRadius="28" ShadowDepth="8" Opacity=".12"/></Border.Effect></Border>
   <Border Name="UpdateDialog" MaxWidth="460" Margin="24" Padding="28" HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="18" BorderThickness="1" BorderBrush="#E6E8EE" Background="#FFFFFF"><Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
 
    <StackPanel>
