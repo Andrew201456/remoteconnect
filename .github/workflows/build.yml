@@ -1,27 +1,47 @@
-name: FlameDesk visual checks
+name: Verify FlameDesk desktop update feed
 on:
   push:
     branches: [codex/flamedesk-input-check-119]
 permissions:
   contents: read
 jobs:
-  preview:
+  verify:
     runs-on: windows-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: d7d6a2398623fb4f8f33f1d77c3303f393156d92
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Test relay and reconnection
-        run: node --test tests/direct.mjs
-      - name: Test screen updates and updater
-        timeout-minutes: 8
-        env:
-          FLAMESUPPORT_UI_PREVIEW: '1'
-          FLAMESUPPORT_TEST_AVC444: '1'
-        run: dotnet run --project tests/stream/StreamTests.csproj -c Release
+          dotnet-version: 10.0.x
+      - name: Check the published update with the previous Windows client
+        shell: pwsh
+        run: |
+          @'
+          internal static class CheckFeed {
+              public static async Task Main() {
+                  if(Updater.Current != new Version(1,1,18,0)) throw new Exception("Unexpected client version");
+                  for(int i=0;i<3;i++){
+                      using var check=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                      var release=await Updater.CheckAsync(check.Token,refresh:true);
+                      if (release==null && i<2) {Console.WriteLine("Waiting for the previous cached feed to expire");await Task.Delay(155000);continue;}
+                      if(release==null || release.Version!=new Version(1,1,19,0) || !release.Url.AbsolutePath.EndsWith("/FlameDesk.exe")) throw new Exception("Update not available");
+                      using var http=new System.Net.Http.HttpClient();
+                      http.DefaultRequestHeaders.UserAgent.ParseAdd("FlameDesk/1.0");
+                      string path=Path.Combine(Path.GetTempPath(),"FlameDesk.exe");
+                      using(var input=await http.GetStreamAsync(release.Url)) using(var output=File.Create(path)) { await input.CopyToAsync(output); }
+                      await Updater.VerifyForInstallAsync(path, release, _=>Task.CompletedTask,CancellationToken.None);
+                      var info=System.Diagnostics.FileVersionInfo.GetVersionInfo(path);
+                      if(info.FileVersion!="1.1.19.0"||info.ProductName!="FlameDesk") throw new Exception("Unexpected executable metadata");
+                      Console.WriteLine($"PASS updater {Updater.Current} => {info.ProductName} {info.FileVersion}, verified {release.Size} bytes with SHA-256 {release.Hash}");
+                      return;
+                  }
+              }
+          }
+          '@ | Set-Content -LiteralPath app/CheckFeed.cs -Encoding utf8
+          dotnet build app/RemoteConnect.csproj -c Release -o check-app -p:StartupObject=CheckFeed -p:OutputType=Exe -p:DisableWinExeOutputInference=true -p:Version=1.1.18 -p:AssemblyVersion=1.1.18.0 -p:PublishSingleFile=false -p:SelfContained=false
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          dotnet check-app/FlameDesk.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Live feed verification failed' }
