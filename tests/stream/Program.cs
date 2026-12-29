@@ -9,6 +9,18 @@ if(args is ["--image-quality"]){
 }
 ApplicationConfiguration.Initialize();
 WpfUiChecks.Verify();
+static void CaptureSurface(Control control,string name){
+    if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")!="1")return;
+    using var image=new Bitmap(control.Width,control.Height);
+    control.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+    using var data=new MemoryStream();
+    image.Save(data,ImageFormat.Png);
+    Directory.CreateDirectory("ui-previews");
+    File.WriteAllBytes("ui-previews/"+name+".png",data.ToArray());
+    string encoded=Convert.ToBase64String(data.ToArray());
+    for(int i=0;i<encoded.Length;i+=1000)
+        Console.WriteLine("WPF_PREVIEW "+name+" "+encoded.Substring(i,Math.Min(1000,encoded.Length-i)));
+}
 static void Check(bool ok,string name){
     if(!ok)throw new Exception(name);
     Console.WriteLine("PASS "+name);
@@ -1580,6 +1592,7 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
             "visible settings actions fit entirely inside the popup");
     }
     CheckPopupGeometry();
+    CaptureSurface(panel,"session-settings");
     Check(!buttons.Any(x=>x.Name=="SessionPermissionRequest"),"settings do not advertise unsupported privilege elevation");
     Check(new[]{"ΠΡΟΦΙΛ ΡΟΗΣ","ΟΘΟΝΗ & ΠΡΟΒΟΛΗ","Ήχος","Μεταφορά αρχείων"}.All(title=>Children(panel).OfType<Label>().Any(l=>l.Text==title)),
         "settings separate stream, display, sound and files");
@@ -2131,6 +2144,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(Press(Keys.F11),"leave fullscreen to use the update toolbar");
         Check(overlay.Parent==form&&fullscreenRoot.RowStyles[0].Height==0&&overlay.Visible&&overlay.Width<form.ClientSize.Width,
             "leaving fullscreen keeps the floating island without reserving desktop space");
+        CaptureSurface(overlay,"session-toolbar");
         var updateButton=Children(form).OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
         Check(!updateButton.Enabled,"older peers cannot receive update requests");
@@ -2263,6 +2277,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         }
         int fullCardHeight=updateCard.Height;
         collapse.PerformClick();
+        CaptureSurface(updateCard,"session-progress-compact");
         Check(updateCard.Compact&&updateCard.Height<fullCardHeight/2&&updateCard.Percent==42&&!updateButton.Enabled,
             "collapsing the remote update keeps the existing operation and percentage");
         collapse.PerformClick();
@@ -2308,6 +2323,27 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             !updateCard.Percent.HasValue&&Math.Abs(updateCard.Left*2+updateCard.Width-form.ClientSize.Width)<=1&&
             Math.Abs(updateCard.Top*2+updateCard.Height-form.ClientSize.Height)<=1,
             "automatic reconnect restores and centers the update card without reporting premature completion");
+        CaptureSurface(updateCard,"session-reconnect");
+        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+            using var palette=new Panel{Size=new Size(13*56,3*44),BackColor=Theme.Night};
+            int symbolSlot=0;
+            foreach(var glyph in Enum.GetValues<ButtonGlyph>().Where(value=>value!=ButtonGlyph.None)){
+                palette.Controls.Add(new ActionButton{Glyph=glyph,Text=glyph==ButtonGlyph.Monitor?"2":"",
+                    Bounds=new Rectangle(symbolSlot%13*56,symbolSlot/13*44,54,42)});
+                symbolSlot++;
+            }
+            symbolSlot=0;
+            foreach(var symbol in Enum.GetValues<MenuSymbol>().Where(value=>value!=MenuSymbol.None)){
+                palette.Controls.Add(new ActionButton{LeadingSymbol=symbol,Bounds=new Rectangle(symbolSlot++*56,88,54,42)});
+            }
+            CaptureSurface(palette,"session-icons");
+            using var sample=new RemoteUpdatePanel();
+            sample.Present(UpdatePanelStage.Reconnecting,"ANDREAS");
+            foreach(int zoom in new[]{125,150,200}){
+                sample.Size=new Size(472*zoom/100,206*zoom/100);
+                CaptureSurface(sample,"session-reconnect-"+zoom);
+            }
+        }
         updateCard.Present(UpdatePanelStage.Installed,"PC",new Version(1,1,12));
         Check(!updateCard.Visible&&!updateCard.IsOpen&&updateCard.Percent==null,
             "confirmed installation immediately removes the reconnect card without a timer or click");
@@ -2341,6 +2377,7 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
             if(dialog==null)return;
             closeSettings.Stop();
             dialogOpened=true;
+            WpfUiChecks.PreviewApplicationSettings(dialog);
             dialog.Close();
         };
         closeSettings.Start();
@@ -2411,6 +2448,7 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     var noticeHandle=notice.Handle;
     Form[] Arrivals()=>Application.OpenForms.Cast<Form>().Where(f=>f.Name=="IncomingArrival").ToArray();
     var firstTip=Arrivals().Single();
+    CaptureSurface(firstTip,"session-arrival");
     formType.GetMethod("ShowAccessNotice",ports)!.Invoke(noticeOwner,null);
     Application.DoEvents();
     Check(Arrivals().Single()==firstTip&&!firstTip.ShowInTaskbar&&notice.Handle==noticeHandle,
@@ -2441,6 +2479,16 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     RestoreNotice();
     Check(NoticeConnected()&&notice.WindowState==FormWindowState.Normal&&!FlashRequested(),
         "opening the taskbar window stops flashing without reconnecting");
+    CaptureSurface(notice,"session-access");
+    if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+        incoming.Conversation=true;
+        formType.GetMethod("OpenConversation",ports)!.Invoke(noticeOwner,null);
+        Application.DoEvents();
+        var chatSample=(Form)formType.GetField("conversation",ports)!.GetValue(noticeOwner)!;
+        CaptureSurface(chatSample,"session-chat");
+        chatSample.Close();
+        incoming.Conversation=false;
+    }
     var noticeSize=notice.ClientSize;
     bool stableNotice=true;
     for(int cycle=0;cycle<20;cycle++){

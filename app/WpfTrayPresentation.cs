@@ -20,11 +20,20 @@ internal sealed class WpfTrayPresentation(F.Form owner,F.ContextMenuStrip source
             if(!entry.Available)continue;
             if(entry is F.ToolStripSeparator){popup.Items.Add(new C.Separator());continue;}
             string title=entry.Text??string.Empty;
-            string icon=title.Contains("Έξοδος",StringComparison.Ordinal)?"exit":
-                title.Contains("αρχεί",StringComparison.Ordinal)?"files":entry.Enabled?"shield":"info";
+            string icon=title switch{
+                _ when entry.Name=="TrayClipboardFiles"||title.Contains("αρχεί",StringComparison.Ordinal)=>"files",
+                _ when title.StartsWith("Άνοιγμα",StringComparison.Ordinal)=>"display",
+                _ when title.StartsWith("Εγκαταστάσεις",StringComparison.Ordinal)=>"download",
+                _ when title.StartsWith("Εμφάνιση",StringComparison.Ordinal)=>"connect",
+                _ when title.StartsWith("Παύση",StringComparison.Ordinal)=>"pause",
+                _ when title.StartsWith("Ενεργοποίηση",StringComparison.Ordinal)=>"resume",
+                _ when title.StartsWith("Αποσύνδεση",StringComparison.Ordinal)=>"disconnect",
+                _ when title.StartsWith("Έξοδος",StringComparison.Ordinal)=>"exit",
+                _=>entry.Enabled?"shield":"info"
+            };
             var item=new C.MenuItem{Header=title,IsEnabled=entry.Enabled,
-                IsChecked=entry is F.ToolStripMenuItem {Checked:true},Icon=!entry.Enabled&&entry==source.Items[0]?AppBrand.CreateLogo(20):WpfDesign.Icon(icon,17)};
-            if(icon=="exit")item.Foreground=WpfDesign.Brush("#D6C3FF");
+                IsChecked=entry is F.ToolStripMenuItem {Checked:true},Icon=!entry.Enabled&&entry==source.Items[0]?AppBrand.CreateLogo(20):WpfDesign.Icon(icon,18)};
+            if(icon is "exit" or "disconnect")item.Foreground=WpfDesign.Brush("#FFACBD");
             item.Click+=(_,_)=>{Close();if(!disposed&&!entry.IsDisposed&&entry.Enabled&&entry.Available)entry.PerformClick();};
             popup.Items.Add(item);
         }

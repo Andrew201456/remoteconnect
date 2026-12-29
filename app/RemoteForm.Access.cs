@@ -265,7 +265,7 @@ internal sealed partial class RemoteForm
         stop.Visible=session!=null&&!listening;
         SetConnectionProgress(session is {Host:false}&&!accepted&&!IsReconnectingAfterUpdate);
         SetSessionDot(CanControl&&screen.Image!=null?Theme.Ready:
-            CanControl?Color.FromArgb(198,178,255):Theme.Muted);
+            CanControl?Theme.Accent:Theme.Muted);
         streamOptionsButton.Enabled=CanControl;
         systemActionsButton.Enabled=CanControl;
         RefreshToolbarShortcuts();
@@ -831,17 +831,17 @@ internal sealed partial class RemoteForm
             Text = $"{Program.AppName} • Ενεργή σύνδεση", FormBorderStyle = FormBorderStyle.FixedSingle,
             ControlBox = true, MinimizeBox = true, MaximizeBox = false, ShowInTaskbar = true, TopMost = false, StartPosition = FormStartPosition.CenterScreen,
             Icon=FlameMark.AppIcon,
-            BackColor = Color.FromArgb(43,30,66), ForeColor = Color.White, ClientSize = new Size(380,213),
-            Font = new Font("Segoe UI",10,FontStyle.Bold)
+            BackColor = Theme.Card, ForeColor = Color.White, ClientSize = new Size(380,213),
+            Font = new Font("Segoe UI Semibold",10)
         };
         var label = new Label { Text = "Ο υπολογιστής ελέγχεται απομακρυσμένα\nID: " + DeviceDirectory.Format(active.PeerId!),
             Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
         var closeHint=new Label{Name="IncomingDisconnectHint",Text="Κλείσε το παράθυρο για αποσύνδεση.",Dock=DockStyle.Fill,
-            TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",9)};
-        var disconnect = new Button { Name="IncomingStop",Text = "ΔΙΑΚΟΠΗ ΠΡΟΣΒΑΣΗΣ", Dock = DockStyle.Bottom, Height = 38,
-            BackColor = Color.White, ForeColor = Color.FromArgb(94,66,146), FlatStyle = FlatStyle.Flat };
-        var files=new Button{Name="IncomingClipboardFiles",Dock=DockStyle.Bottom,Height=35,
-            BackColor=Color.FromArgb(72,48,116),ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
+            TextAlign=ContentAlignment.MiddleCenter,ForeColor=Theme.Muted,Font=new Font("Segoe UI",9)};
+        var disconnect = new ActionButton { Name="IncomingStop",Text = "ΔΙΑΚΟΠΗ ΠΡΟΣΒΑΣΗΣ", Dock = DockStyle.Bottom, Height = 38,
+            BackColor = Color.FromArgb(171,43,73), ForeColor = Theme.Text, FlatStyle = FlatStyle.Flat };
+        var files=new ActionButton{Name="IncomingClipboardFiles",Dock=DockStyle.Bottom,Height=35,
+            BackColor=Theme.Button,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
         files.Click+=(_,_)=>{
             if(session!=active||accessNotice!=notice||allowClipboardFiles)return;
             if(!TrySaveClipboardFilePermission(true))files.Text="Η ενεργοποίηση απέτυχε. Δοκίμασε ξανά.";
@@ -858,15 +858,15 @@ internal sealed partial class RemoteForm
         notice.Controls.Add(label);
         if(active.AudioOptIn&&!active.LiveAudio){
             notice.ClientSize=new Size(380,251);
-            var grant=new Button{Name="IncomingAudio",Text="Επίτρεψε ήχο για αυτή τη σύνδεση",
-                Dock=DockStyle.Bottom,Height=38,BackColor=Color.FromArgb(72,48,116),
+            var grant=new ActionButton{Name="IncomingAudio",Text="Επίτρεψε ήχο για αυτή τη σύνδεση",
+                Dock=DockStyle.Bottom,Height=38,BackColor=Theme.Button,
                 ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
             grant.Click+=(_,_)=>{if(accessNotice==notice)AllowSessionAudio(active);};
             notice.Controls.Add(grant);
         }
         if(active.Conversation){
             notice.ClientSize=new Size(380,notice.ClientSize.Height+38);
-            chatNotice=new Button{Text="Συνομιλία",Dock=DockStyle.Bottom,Height=38,FlatStyle=FlatStyle.Flat,
+            chatNotice=new ActionButton{Text="Συνομιλία",Dock=DockStyle.Bottom,Height=38,FlatStyle=FlatStyle.Flat,
                 BackColor=Theme.SessionRail,ForeColor=Theme.Text};
             chatNotice.Click+=(_,_)=>OpenConversation();
             notice.Controls.Add(chatNotice);

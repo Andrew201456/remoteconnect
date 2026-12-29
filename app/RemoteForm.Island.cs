@@ -10,29 +10,14 @@ internal sealed class IslandFlame(bool tab) : Control
         if(tab){
             using var path=Theme.Round(new Rectangle(0,-12,Width-1,Height+11),LogicalToDeviceUnits(12));
             using var body=new SolidBrush(Theme.SessionRail);
-            using var rim=new Pen(Color.FromArgb(166,125,255));
+            using var rim=new Pen(Color.FromArgb(114,101,154));
             g.FillPath(body,path);g.DrawPath(rim,path);
         }
         double wave=tab||SystemInformation.HighContrast?0:Math.Sin(Environment.TickCount64/290d);
         float size=Math.Min(Width,Height)-LogicalToDeviceUnits(tab?4:7);
         if(size<1)return;
-        g.TranslateTransform(Width/2f,Height/2f);
-        g.ScaleTransform(size/24f,size/24f);
-        g.TranslateTransform(-12,-12);
-        using var flame=new GraphicsPath();
-        float tip=2+(float)wave*1.25f;
-        flame.AddBezier(10,tip,13,9,3,9,4,16);
-        flame.AddBezier(4,16,5,25,15,24,19,19);
-        flame.AddBezier(19,19,23,14,18,8,17,7);
-        flame.AddLine(17,7,16,12);
-        flame.AddBezier(16,12,16,6,13,3,10,tip);
-        using var fire=new LinearGradientBrush(new Point(7,3),new Point(14,22),Color.FromArgb(190,158,255),Color.FromArgb(108,72,205));
-        g.FillPath(fire,flame);
-        using var core=new GraphicsPath();
-        core.AddBezier(12,13,12,16,7,19,12,22);
-        core.AddBezier(12,22,17,20,15,16,12,13);
-        using var coreBrush=new SolidBrush(Color.FromArgb(226,211,255));
-        g.FillPath(coreBrush,core);
+        int side=(int)Math.Round(size);
+        FlameMark.DrawVector(g,new Rectangle((Width-side)/2,(Height-side)/2,side,side),(float)wave*3f);
     }
     internal void Prepare(){
         SetStyle(ControlStyles.SupportsTransparentBackColor|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
@@ -70,10 +55,10 @@ internal sealed partial class RemoteForm
         string time=ms<0?"—":ms+" ms";
         string grade=LinkGrade(ms,healthy);
         Color qualityDot=grade switch{
-            "Excellent"=>Color.FromArgb(73,211,143),
+            "Excellent"=>Theme.Ready,
             "Moderate"=>Color.FromArgb(255,174,66),
-            "Poor"=>Color.FromArgb(239,78,87),
-            _=>healthy?Color.FromArgb(73,211,143):Color.FromArgb(239,78,87)
+            "Poor"=>Theme.Error,
+            _=>healthy?Theme.Ready:Theme.Error
         };
         peerLabel.DotColor=qualityDot;
         peerLabel.Invalidate(new Rectangle(0,0,peerLabel.Padding.Left,peerLabel.Height));
@@ -159,7 +144,7 @@ internal sealed partial class RemoteForm
         };
         monitorTips.Draw+=(_,e)=>{
             e.Graphics.Clear(Theme.SessionRail);
-            using var rim=new Pen(Color.FromArgb(101,83,105));
+            using var rim=new Pen(Theme.Line);
             e.Graphics.DrawRectangle(rim,0,0,e.Bounds.Width-1,e.Bounds.Height-1);
             TextRenderer.DrawText(e.Graphics,e.ToolTipText,Font,Rectangle.Inflate(e.Bounds,-12,-8),Theme.Text,TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
         };

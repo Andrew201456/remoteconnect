@@ -18,7 +18,7 @@ internal sealed class HomeEmblem : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g=e.Graphics;
-        if(symbol==HomeSymbol.Flame){g.DrawIcon(FlameMark.AppIcon,ClientRectangle);return;}
+        if(symbol==HomeSymbol.Flame){FlameMark.DrawVector(g,ClientRectangle);return;}
         var state=g.Save();
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.ScaleTransform(Width/40f,Height/40f);
@@ -30,8 +30,8 @@ internal sealed class HomeEmblem : Control
     {
         using var badge=Theme.Round(new Rectangle(1,1,37,37),9);
         using var fill=new LinearGradientBrush(new Rectangle(1,1,37,37),
-            Color.FromArgb(130,61,195),Color.FromArgb(53,34,99),65);
-        using var edge=new Pen(Color.FromArgb(169,107,225));
+            Color.FromArgb(130,86,220),Color.FromArgb(97,58,178),65);
+        using var edge=new Pen(Color.FromArgb(144,104,236));
         using var ink=new Pen(Color.FromArgb(245,231,255),2){StartCap=LineCap.Round,EndCap=LineCap.Round};
         g.FillPath(fill,badge);
         g.DrawPath(edge,badge);
@@ -70,9 +70,9 @@ internal sealed class HomeNavigation : Panel
         ribbon.AddLine(29,bottom+1,-8,bottom+1);
         ribbon.CloseFigure();
         using var violet=new LinearGradientBrush(ClientRectangle,
-            Color.FromArgb(12,104,46,170),Color.FromArgb(138,156,59,219),90f);
+            Color.FromArgb(12,104,46,170),Color.FromArgb(70,140,110,211),90f);
         g.FillPath(violet,ribbon);g.Restore(saved);
-        using var divider=new Pen(Color.FromArgb(99,66,140));
+        using var divider=new Pen(Theme.Line);
         g.DrawPath(divider,panel);
     }
 }
@@ -192,7 +192,7 @@ internal sealed class UpdateProgressMotion : IDisposable
         int x=Percent.HasValue?bounds.Left:bounds.Left+(int)((bounds.Width-width)*(1-Math.Cos(clock.ElapsedMilliseconds%1800/1800d*2*Math.PI))/2);
         if(width>0){
             var fillBounds=new Rectangle(x,bounds.Y,width,bounds.Height);
-            using var fill=new LinearGradientBrush(fillBounds,Color.FromArgb(141,77,239),Color.FromArgb(187,157,255),0f);
+            using var fill=new LinearGradientBrush(fillBounds,Color.FromArgb(126,83,222),Color.FromArgb(187,157,255),0f);
             g.FillRectangle(fill,fillBounds);
         }
         g.Restore(saved);
@@ -216,9 +216,9 @@ internal class HomeBackgroundLayout : TableLayoutPanel
         if(root==null||root.Width<2||root.Height<2||SystemInformation.HighContrast)return false;
         for(Control? p=owner;p!=null&&p!=root;p=p.Parent){x+=p.Left;y+=p.Top;}
         using var fill=new LinearGradientBrush(new Rectangle(-x,-y,root.Width,root.Height),
-            Color.FromArgb(33,21,65),Color.FromArgb(15,26,52),30f);
+            Color.FromArgb(38,36,55),Color.FromArgb(24,24,37),30f);
         fill.InterpolationColors=new ColorBlend{
-            Colors=[Color.FromArgb(48,22,82),Color.FromArgb(19,15,39),Color.FromArgb(35,21,65)],
+            Colors=[Color.FromArgb(36,35,54),Theme.Night,Color.FromArgb(31,30,48)],
             Positions=[0f,.52f,1f]};
         g.FillRectangle(fill,owner.ClientRectangle);
         var state=g.Save();
@@ -232,12 +232,12 @@ internal class HomeBackgroundLayout : TableLayoutPanel
                 contour.AddBezier(end,c,d,start);
                 contour.CloseFigure();
                 using var tint=new LinearGradientBrush(new RectangleF(0,0,w,h),
-                    Color.FromArgb(150,193,52,244),Color.FromArgb(0,98,45,190),55f);
+                    Color.FromArgb(60,157,130,236),Color.FromArgb(0,98,45,190),55f);
                 g.FillPath(tint,contour);
                 using var edge=new GraphicsPath();
                 edge.AddBezier(start,a,b,end);
-                using var halo=new Pen(Color.FromArgb(24,184,55,255),Math.Max(5f,h*.025f));
-                using var rim=new Pen(Color.FromArgb(115,219,92,255),Math.Max(1f,h*.0018f));
+                using var halo=new Pen(Color.FromArgb(16,148,106,223),Math.Max(5f,h*.025f));
+                using var rim=new Pen(Color.FromArgb(65,190,154,255),Math.Max(1f,h*.0018f));
                 g.DrawPath(halo,edge);g.DrawPath(rim,edge);
             }
             Ribbon(new PointF(w*.82f,-h*.08f),new PointF(w*.73f,h*.13f),
@@ -312,7 +312,7 @@ internal sealed class DesktopWaitView : Control
         if(Width<4||Height<4)return;
         if(!hc){
             using var background=new LinearGradientBrush(ClientRectangle,
-                Color.FromArgb(30,21,53),Color.FromArgb(13,20,34),35f);
+                Theme.Card,Theme.Night,35f);
             g.FillRectangle(background,ClientRectangle);
         }
         int D(int value)=>LogicalToDeviceUnits(value);
@@ -333,7 +333,7 @@ internal sealed class DesktopWaitView : Control
         g.SmoothingMode=SmoothingMode.AntiAlias;
         int cx=Width/2,y=top+D(8);
         var icon=new Rectangle(cx-D(24),y,D(48),D(48));
-        using(var fill=new SolidBrush(hc?SystemColors.Window:Color.FromArgb(53,39,85)))
+        using(var fill=new SolidBrush(hc?SystemColors.Window:Theme.Device))
             g.FillEllipse(fill,icon);
         using(var pen=new Pen(hc?SystemColors.WindowText:Color.FromArgb(195,166,255),D(2)){
             StartCap=LineCap.Round,EndCap=LineCap.Round}){
