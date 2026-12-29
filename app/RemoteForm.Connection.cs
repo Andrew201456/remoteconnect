@@ -21,10 +21,11 @@ internal sealed partial class RemoteForm
         if(listening)End("Σύνδεση…");
         remotePassword.Clear();
         bool relay=UseRelayFor(id);
+        bool skipPreference=(Control.ModifierKeys&Keys.Shift)!=0;
         var joinRun=new object();
         viewerJoin=joinRun;
         try{
-            await StartAsync(false,pass,id,relay);
+            await StartAsync(false,pass,id,relay,skipPreference:skipPreference);
             while(ReferenceEquals(viewerJoin,joinRun)&&updateReconnect is {Deadline:>0} reconnect){
                 long remaining=reconnect.Deadline-Environment.TickCount64;
                 if(remaining<=0){updateReconnect=null;End("Το άλλο PC δεν επανήλθε εγκαίρως. Η αυτόματη επανασύνδεση σταμάτησε.");break;}
@@ -51,7 +52,7 @@ internal sealed partial class RemoteForm
         if(closing||paused||busy||IsReconnectingAfterUpdate||startupCodecCancel!=null||session!=null||directory.Id==null||!Configured||!disconnecting.IsCompleted||Environment.TickCount64<nextListenAt)return;
         await StartAsync(true,localPassword,directory.Id);
     }
-    async Task StartAsync(bool asHost,string password,string hostId,bool preferRelay=false,ViewerUpdateReconnect? reconnect=null)
+    async Task StartAsync(bool asHost,string password,string hostId,bool preferRelay=false,ViewerUpdateReconnect? reconnect=null,bool skipPreference=false)
     {
         if(session!=null||busy||closing||(!asHost&&Program.InstallationSession))return;
         Session? current=null;
@@ -109,6 +110,7 @@ internal sealed partial class RemoteForm
                 _=ExpirePendingConnection(current,TimeSpan.FromMilliseconds(pendingMs),
                     "Το άλλο PC δεν ολοκλήρωσε τη σύνδεση. Έλεγξε ότι είναι Online.");
             }
+            current.PendingInstallPreference=!asHost&&reconnect==null&&!skipPreference;
             await ReadLoop(current,password,hostId,preferRelay,reconnect);
             if(session==current){
                 StreamTrace.Write($"connection {role} reached end of stream via {current.TransportLabel} accepted={accepted}");
@@ -347,6 +349,7 @@ internal sealed partial class RemoteForm
             if (s.Host || p.Type != "approved" || accepted) throw new InvalidDataException("Unexpected session packet.");
             s.HostInstallationMode=p.InstallationMode;
             s.CanAskForInstallation=p.InstallationRequest&&p.InstallationMode==false;
+            s.PendingInstallPreference=s.PendingInstallPreference&&s.CanAskForInstallation&&ReadInstallPreference(s);
             StreamTrace.Write($"viewer host installation_mode={p.InstallationMode?.ToString()??"unknown"}");
             var installed=s.HostVersion=RemoteUpdateProgress.ParseVersion(p.AppVersion);
             StreamTrace.Write($"connect viewer approved_ms={Stopwatch.GetElapsedTime(pairedAt).TotalMilliseconds:F2} local_version={Updater.Current.ToString(3)} host_version={installed?.ToString(3)??"unknown"}");

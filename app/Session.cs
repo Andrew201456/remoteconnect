@@ -95,6 +95,7 @@ internal sealed partial class Session : IDisposable
     internal Version? HostVersion;
     internal bool? HostInstallationMode;
     internal bool CanAskForInstallation,AskedForInstallation;
+    internal bool PendingInstallPreference,SkipInstallPreference;
     internal Action? OnInstallationRequest;
     internal int LastClickFailure;
     internal bool ConsumeInstallationRequest(Packet p){

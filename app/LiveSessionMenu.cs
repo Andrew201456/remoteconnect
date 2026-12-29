@@ -9,7 +9,7 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly Action<int> volumeChanged;
     readonly Dictionary<int,ActionButton> profileButtons=[];
     // Static row heights plus the outer padding; monitor and volume rows are dynamic.
-    const int BaseHeight=322,DisplayActionsWidth=160;
+    const int BaseHeight=358,DisplayActionsWidth=160;
     static readonly Color PanelBackground=Theme.GraphitePanel,OptionBackground=Theme.GraphiteButton;
     readonly RowStyle volumeRow=new(SizeType.Absolute,0);
     readonly TableLayoutPanel volumeControls;
@@ -22,6 +22,14 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
     readonly Label peerIdLabel=Theme.Caption("",9,true);
     readonly ActionButton copyId=Button("");
     string peerId=string.Empty;
+    readonly ActionButton rememberInstall=Button("Ανενεργό");
+    internal Action? ChangeInstallPreference;
+    internal void SetInstallPreference(bool available,bool enabled){
+        rememberInstall.Enabled=available;
+        rememberInstall.Text=enabled?"Ενεργό":"Ανενεργό";
+        rememberInstall.BackColor=enabled?Theme.GraphiteSelected:OptionBackground;
+        rememberInstall.AccessibleName="Αυτόματο αίτημα εγκατάστασης για αυτό το PC · "+rememberInstall.Text;
+    }
     readonly ActionButton filePermission=Button("Ενεργοποίηση");
     readonly ToolTip hints=new(){AutoPopDelay=8000};
     readonly TableLayoutPanel panel;
@@ -50,13 +58,14 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         AutoSize=false;
         if(!SystemInformation.HighContrast)Renderer=new SettingsRenderer();
         panel=new BufferedLayoutPanel{ Name="SessionSettingsPanel",Size=new Size(ContentWidth,BaseHeight+36),BackColor=PanelBackground,
-            ColumnCount=1,RowCount=13,Padding=new Padding(16,14,16,14),Margin=Padding.Empty };
+            ColumnCount=1,RowCount=14,Padding=new Padding(16,14,16,14),Margin=Padding.Empty };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         foreach(int h in new[]{34,8,18,88,20,8,20})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(monitorRow);
         foreach(int h in new[]{8,22,34})panel.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
         panel.RowStyles.Add(volumeRow);
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute,36));
         var header=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -143,6 +152,11 @@ internal sealed class LiveSessionMenu : ContextMenuStrip
         filePermission.AccessibleName="Ενεργοποίηση αρχείων σε αυτό το PC";
         filePermission.Enabled=false;
         panel.Controls.Add(SettingRow("Μεταφορά αρχείων",filePermission,MenuSymbol.Folder),0,12);
+        rememberInstall.Name="SessionRememberInstall";
+        SetInstallPreference(false,false);
+        hints.SetToolTip(rememberInstall,"Αίτημα λειτουργίας εγκατάστασης σε κάθε νέα σύνδεση με αυτό το PC. Απαιτείται τοπική έγκριση.");
+        panel.Controls.Add(SettingRow("Αυτόματο αίτημα εγκατάστασης",rememberInstall,MenuSymbol.Shield),0,13);
+        rememberInstall.Click+=(_,_)=>{Close();ChangeInstallPreference?.Invoke();};
         filePermission.Click+=(_,_)=>{
             if(enableFiles is not { } enable)return;
             if(!enable())MessageBox.Show("Η ρύθμιση μεταφοράς αρχείων δεν αποθηκεύτηκε.",Program.AppName,MessageBoxButtons.OK,MessageBoxIcon.Warning);

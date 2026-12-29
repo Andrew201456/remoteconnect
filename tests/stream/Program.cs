@@ -261,6 +261,18 @@ Check(RemoteForm.MouseButtonEvent(1,false)==(2u,0)&&RemoteForm.MouseButtonEvent(
     using var requesterViewer=new Session("installation-request",false);
     int receivedRequests=0;
     requesterHost.OnInstallationRequest=requesterViewer.OnInstallationRequest=()=>receivedRequests++;
+    using(var preferenceViewer=new Session("preference",false){PeerId="123456789",PeerKey="key-a"}){
+        Check(RemoteForm.InstallPreferenceKey(preferenceViewer)==null,"no preference before authentication");
+        preferenceViewer.Authenticated=true;
+        var savedKey=RemoteForm.InstallPreferenceKey(preferenceViewer);
+        Check(savedKey!=null&&!savedKey.Contains("key-a"),"preference uses an opaque per-PC key");
+        preferenceViewer.PeerKey="key-b";
+        Check(savedKey!=RemoteForm.InstallPreferenceKey(preferenceViewer),"replaced identity does not inherit preference");
+        preferenceViewer.PeerKey="key-a";preferenceViewer.PeerId="987654321";
+        Check(savedKey!=RemoteForm.InstallPreferenceKey(preferenceViewer),"different ID cannot inherit preference");
+        preferenceViewer.PeerId="123456789";
+        Check(savedKey==RemoteForm.InstallPreferenceKey(preferenceViewer),"same PC retains preference key");
+    }
     var consentPacket=new Packet("askInstallation");
     requesterHost.ConsumeInstallationRequest(consentPacket);
     requesterHost.Authenticated=true;
@@ -1608,6 +1620,11 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
     void ClickPanel(ActionButton button){if(!streamMenu.Visible){streamMenu.Show(form,new Point(20,35));Application.DoEvents();}button.PerformClick();Application.DoEvents();}
     int fileEnables=0;
     streamMenu.ConfigureFileClipboard(false,false,true,()=>{fileEnables++;return true;});
+    var rememberButton=buttons.Single(x=>x.Name=="SessionRememberInstall");
+    Check(!rememberButton.Enabled,"automatic installation request starts off without peer context");
+    streamMenu.SetInstallPreference(true,true);
+    Check(rememberButton.Enabled&&rememberButton.Text=="Ενεργό","per-PC request preference appears in F9");
+    streamMenu.SetInstallPreference(true,false);
     var filesButton=buttons.Single(x=>x.Name=="SessionClipboardFiles");
     Check(!Children(panel).OfType<Label>().Any(l=>l.Name=="SessionClipboardFilesHint"||l.Text.Contains("Ctrl+V")),
         "file instructions are not shown in the compact menu");

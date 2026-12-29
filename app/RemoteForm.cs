@@ -150,8 +150,13 @@ internal sealed partial class RemoteForm : Form
         streamOptionsButton.ContextMenuStrip=streamMenu;
         streamOptionsButton.Click+=(_,_)=>OpenStreamSettings();
         streamMenu.Opening+=(_,_)=>{
-            if(CanControl&&session is { } active)
+            if(CanControl&&session is { } active){
+                active.SkipInstallPreference=true;
+                bool enabled=ReadInstallPreference(active);
+                streamMenu.SetInstallPreference(InstallPreferenceKey(active)!=null&&
+                    (enabled||active.CanAskForInstallation||active.HostInstallationMode==true),enabled);
                 RefreshClipboardFilePermission(active,notify:false);
+            }
         };
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις εικόνας, ήχου και μετρήσεις (F9)");
         Controls.Add(homeRoot);

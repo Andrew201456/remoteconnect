@@ -309,6 +309,10 @@ internal sealed partial class RemoteForm
         // low-priority WM_PAINT after a busy stream of posted messages.
         if(screen.Visible)screen.Update();
         NoteFrame(next.Bytes);PresentRemoteCursor();
+        if(session is {PendingInstallPreference:true} active&&CanControl&&presentedMonitorEpoch==requestedMonitorEpoch){
+            active.PendingInstallPreference=false;
+            _=RequestRememberedInstallationAsync(active);
+        }
     }
 
     void NoteFrame(int bytes)

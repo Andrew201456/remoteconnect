@@ -22,17 +22,61 @@ internal sealed partial class RemoteForm
     TextBox? transcript;
     readonly Queue<string> messages=new();
     Button? chatNotice;
-    async Task AskForInstallationAsync(){
+    // User preference only. A changed public key or different PC never inherits the setting.
+    internal static string? InstallPreferenceKey(Session active){
+        if(active.Host||!active.Authenticated||active.Token.IsCancellationRequested||
+            !DeviceDirectory.ValidId(active.PeerId)||string.IsNullOrEmpty(active.PeerKey))return null;
+        return "InstallationRequest_"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(active.PeerId+"|"+active.PeerKey)));
+    }
+
+    static bool ReadInstallPreference(Session active){
+        try{return InstallPreferenceKey(active) is string name&&
+            Microsoft.Win32.Registry.GetValue(RegistryPath,name,null) is int value&&value==1;}
+        catch{return false;}
+    }
+
+    void ToggleInstallPreference(){
+        if(!CanControl||session is not {} active||InstallPreferenceKey(active) is not string name)return;
+        bool enable=!ReadInstallPreference(active);
+        if(enable&&MessageBox.Show(this,
+            $"Στις επόμενες συνδέσεις με το {DeviceDirectory.Format(active.PeerId!)} θα ζητείται αυτόματα λειτουργία εγκατάστασης μετά από 10 δευτερόλεπτα.\n\n"+
+            "Η σύνδεση θα διακόπτεται προσωρινά. Χρειάζεται άτομο στο άλλο PC για έγκριση κάθε φορά.\n\n"+
+            "Για απλή σύνδεση κράτησε Shift όταν πατάς «Σύνδεση». Απενεργοποίηση από το F9. Να αποθηκευτεί η προτίμηση;",
+            "FlameDesk · Αυτόματο αίτημα εγκατάστασης",MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        if(session!=active||!CanControl||closing||InstallPreferenceKey(active)!=name)return;
+        try{
+            Microsoft.Win32.Registry.SetValue(RegistryPath,name,enable?1:0,Microsoft.Win32.RegistryValueKind.DWord);
+            if(ReadInstallPreference(active)!=enable)throw new IOException();
+            ShowSessionNotice(enable?"Αυτόματο αίτημα από την επόμενη σύνδεση":"Αυτόματο αίτημα ανενεργό");
+        }catch{ShowSessionNotice("Αποτυχία αποθήκευσης προτίμησης");}
+    }
+
+    async Task RequestRememberedInstallationAsync(Session active){
+        try{
+            if(active.SkipInstallPreference||!ReadInstallPreference(active))return;
+            ShowSessionNotice("Αίτημα σε 10″ · F9 για ακύρωση");
+            await Task.Delay(10000,active.Token);
+            if(session!=active||!CanControl||closing||WindowState==FormWindowState.Minimized||
+                active.SkipInstallPreference||streamMenu.Visible||islandMenu.Visible||!ReadInstallPreference(active)||!TryDesktopInputEpoch(out _))return;
+            await AskForInstallationAsync(true);
+        }catch(OperationCanceledException){}
+    }
+
+    async Task AskForInstallationAsync(bool remembered=false){
         if(!CanControl||session is not {Host:false,Authenticated:true,CanAskForInstallation:true,AskedForInstallation:false} active||
             remoteUpdatePending!=0||updateQueued||closing)return;
-        if(MessageBox.Show(this,"Θα διακοπεί προσωρινά η σύνδεση. Κάποιος στο άλλο PC πρέπει να εγκρίνει το αίτημα, τα Windows και το ID σου. Συνέχεια;",
+        if(!remembered)active.SkipInstallPreference=true;
+        if((!remembered&&MessageBox.Show(this,"Θα διακοπεί προσωρινά η σύνδεση. Κάποιος στο άλλο PC πρέπει να εγκρίνει το αίτημα, τα Windows και το ID σου. Συνέχεια;",
             "Εγκαταστάσεις για μία σύνδεση",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
-            MessageBoxDefaultButton.Button2)!=DialogResult.Yes||session!=active||!CanControl)return;
+            MessageBoxDefaultButton.Button2)!=DialogResult.Yes)||session!=active||!CanControl)return;
         active.AskedForInstallation=true;
         ShowSessionNotice("Αίτημα τοπικής έγκρισης…");
         await SafeSend(new Packet("askInstallation"));
     }
     void ConfigureTools(){
+        streamMenu.ChangeInstallPreference=ToggleInstallPreference;
         ToolStripMenuItem Item(string title,Action action){
             var item=new ToolStripMenuItem(title);
             item.Click+=(_,_)=>action();islandMenu.Items.Add(item);return item;
