@@ -566,7 +566,7 @@ internal sealed partial class RemoteForm
                     if(width<D(420))sessionBar.ColumnStyles[2].Width=0;
                     button.Visible=visible;
                     int buttonWidth=wideSessionToolbar?38:width<D(500)?31:34;
-                    if(button==remoteStop)buttonWidth=wideSessionToolbar?40:36;
+                    if(button==remoteStop&&wideSessionToolbar)buttonWidth=116;
                     if(button==remoteUpdateButton&&button.ShowsUpdateProgress)
                         buttonWidth=wideSessionToolbar?84:70;
                     button.Size=new Size(D(buttonWidth),D(wideSessionToolbar?36:34));
