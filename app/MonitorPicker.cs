@@ -1,6 +1,7 @@
 internal sealed class MonitorPicker : FlowLayoutPanel
 {
-    const int IconWidth = 32, IconHeight = 32, Gap = 2;
+    readonly int iconWidth,iconHeight;
+    const int Gap = 2;
     readonly ToolTip tips = new();
     readonly List<ActionButton> choices = [];
     readonly ActionButton more;
@@ -15,6 +16,8 @@ internal sealed class MonitorPicker : FlowLayoutPanel
     internal MonitorPicker(bool inline,bool graphite=false)
     {
         this.graphite=graphite;
+        iconWidth=graphite?34:32;
+        iconHeight=graphite?34:32;
         AutoSize = inline;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         WrapContents = !inline;
@@ -33,12 +36,12 @@ internal sealed class MonitorPicker : FlowLayoutPanel
 
     internal static string Number(int index) => (index+1).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    internal int FitSlots(int width) => Math.Max(1, width / (LogicalToDeviceUnits(IconWidth) + LogicalToDeviceUnits(Gap)));
+    internal int FitSlots(int width) => Math.Max(1, width / (LogicalToDeviceUnits(iconWidth) + LogicalToDeviceUnits(Gap)));
 
     internal int GridHeight(int width)
     {
         int perRow = FitSlots(width);
-        return (monitors.Length + perRow - 1) / perRow * (LogicalToDeviceUnits(IconHeight) + LogicalToDeviceUnits(Gap));
+        return (monitors.Length + perRow - 1) / perRow * (LogicalToDeviceUnits(iconHeight) + LogicalToDeviceUnits(Gap));
     }
 
     internal void SetSlots(int count)
@@ -99,7 +102,7 @@ internal sealed class MonitorPicker : FlowLayoutPanel
         Text = label, AccessibleName = description, AutoSize = false, Padding = Padding.Empty,
         GraphiteStyle=graphite,SessionGlass=!graphite,SessionBareIcon=!graphite,BackColor=graphite?Theme.GraphiteButton:Theme.Button,
         ForeColor=graphite?Theme.GraphiteText:Color.FromArgb(235,235,245),
-        Size = new Size(LogicalToDeviceUnits(IconWidth), LogicalToDeviceUnits(IconHeight)),
+        Size = new Size(LogicalToDeviceUnits(iconWidth), LogicalToDeviceUnits(iconHeight)),
         MinimumSize = Size.Empty, Margin = new Padding(0, 0, LogicalToDeviceUnits(Gap), LogicalToDeviceUnits(Gap))
     };
 
