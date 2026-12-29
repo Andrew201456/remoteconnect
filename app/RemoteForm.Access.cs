@@ -468,8 +468,9 @@ internal sealed partial class RemoteForm
             using var check=new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var (_,service)=await Updater.CheckPairAsync(check.Token,refresh:true);
             if(service==null||closing||IsDisposed)return;
-            if(!WindowsSessionServiceStatus.NeedsUpdate(WindowsSessionServiceStatus.InstalledVersion(),service.Version))
-                return;
+            // Check for updates and the post-update start only install the
+            // service when it is missing. An older but present service stays.
+            if(WindowsSessionServiceStatus.InstalledVersion()!=null)return;
             if(closeAfterCancel)return;
             SetUpdateProgress("Εγκατάσταση υπηρεσίας Windows · Έγκριση διαχειριστή…");
             using var install=new CancellationTokenSource(TimeSpan.FromMinutes(6));
@@ -504,8 +505,8 @@ internal sealed partial class RemoteForm
             SetUpdateProgress(installService?"Έλεγχος έκδοσης υπηρεσίας…":"Έλεγχος για νέα έκδοση…");
             using var check=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
             check.CancelAfter(TimeSpan.FromSeconds(10));
-            // Settings installs only the service. Check for updates installs the
-            // app first, then the matching LocalSystem service (one UAC prompt).
+            // Neither path reinstalls a service that is already on disk.
+            // A missing FlameDesk.Service.exe is the only reason to prompt for UAC.
             if(installService){
                 var (app,service)=await Updater.CheckLocalAsync(check.Token);
                 cancel.Token.ThrowIfCancellationRequested();
@@ -513,17 +514,16 @@ internal sealed partial class RemoteForm
                     result="Ενημέρωσε πρώτα το FlameDesk και μετά την υπηρεσία από τις Ρυθμίσεις.";
                 }else if(service==null){
                     result="Δεν υπάρχει συμβατός installer υπηρεσίας για αυτή την έκδοση.";
-                }else if(WindowsSessionServiceStatus.NeedsUpdate(WindowsSessionServiceStatus.InstalledVersion(),service.Version)&&!closeAfterCancel){
+                }else if(WindowsSessionServiceStatus.InstalledVersion()==null&&!closeAfterCancel){
                     bool completed=await Updater.InstallServiceAsync(service,SetUpdateProgress,cancel.Token);
                     result=completed?"Η υπηρεσία Windows εγκαταστάθηκε.":"Η εγκατάσταση υπηρεσίας δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
-                }else result="Η υπηρεσία Windows είναι ήδη ενημερωμένη.";
+                }else result="Η υπηρεσία Windows είναι ήδη εγκατεστημένη.";
             }else{
                 var (release,service)=await Updater.CheckPairAsync(check.Token,refresh:true);
                 cancel.Token.ThrowIfCancellationRequested();
                 SetRelease(release);
                 if(release!=null&&!closeAfterCancel){
-                    // The explicit manual update action authorizes the verified app release only.
-                    // The restarted build installs the matching session service.
+                    // The restarted build installs the session service only if it is missing.
                     cancel.Token.ThrowIfCancellationRequested();
                     restart=await Updater.InstallAsync(release,SetUpdateProgress,cancel.Token,
                         paused?UpdateStartup.Paused:UpdateStartup.Show);

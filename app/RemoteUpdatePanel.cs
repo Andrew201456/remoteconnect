@@ -94,7 +94,7 @@ internal sealed class RemoteUpdatePanel : Control
         AccessibleRole=AccessibleRole.StatusBar;
         motion=new UpdateProgressMotion(this);
         fold.FlatAppearance.BorderSize=0;
-        fold.FlatAppearance.MouseOverBackColor=Color.FromArgb(80,66,119);
+        fold.FlatAppearance.MouseOverBackColor=Color.FromArgb(72,72,74);
         fold.Click+=(_,_)=>{
             if(Finished)Clear();
             else{compact=!compact;RefreshLayout();}
@@ -174,22 +174,21 @@ internal sealed class RemoteUpdatePanel : Control
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         bool hc=SystemInformation.HighContrast;
-        var ink=hc?SystemColors.WindowText:Theme.Text;
-        var muted=hc?ink:Theme.Muted;
-        var accent=hc?ink:Problem?Theme.Error:Done?Color.FromArgb(95,235,185):Theme.Accent;
-        var dim=hc?ink:Theme.Line;
+        var ink=hc?SystemColors.WindowText:Color.FromArgb(245,245,247);
+        var muted=hc?ink:Color.FromArgb(152,152,157);
+        var accent=hc?ink:Problem?Color.FromArgb(255,69,58):Color.FromArgb(10,132,255);
+        var dim=hc?ink:Color.FromArgb(72,72,74);
         var state=g.Save();
         float scale=(float)Width/LogicalWidth;
         g.ScaleTransform(scale,scale);
         var box=new Rectangle(0,0,LogicalWidth,LogicalHeight);
-        using var fill=new LinearGradientBrush(box,Theme.Device,Theme.Card,32f);
-        fill.InterpolationColors=new ColorBlend{Colors=[Color.FromArgb(46,39,71),Color.FromArgb(31,30,46),Color.FromArgb(23,23,35)],Positions=[0,.44f,1]};
-        if(hc)g.Clear(SystemColors.Window);else g.FillRectangle(fill,box);
+        using var fill=new SolidBrush(hc?SystemColors.Window:Color.FromArgb(44,44,46));
+        g.FillRectangle(fill,box);
         // Keep vector geometry in DIPs. Rasterize each line once at its final pixel size.
         void Label(string value,float size,int x,int y,int width,int height,Color color,bool bold=false,bool center=false,bool wrap=false){
             var saved=g.Save();
             g.ResetTransform();
-            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             int D(int n)=>(int)Math.Round(n*scale);
             using var font=new Font(bold?"Segoe UI Semibold":"Segoe UI",Math.Max(1,size*scale),FontStyle.Regular,GraphicsUnit.Pixel);
             var boxPx=Rectangle.FromLTRB(D(x),D(y),D(x+width),D(y+height));
@@ -211,55 +210,43 @@ internal sealed class RemoteUpdatePanel : Control
             Label("FlameDesk",14,50,11,80,30,ink,true);
             Label(peer,13,143,11,150,30,muted);
             if(version.Length>0)Label(version,13,298,11,118,30,accent,true,true);
-            using var divider=new Pen(hc?dim:Color.FromArgb(34,211,200,255),1f/scale);
-            g.DrawLine(divider,130,19,130,33);
-            g.DrawLine(divider,20,154,452,154);
-            var ring=new RectangleF(28,60,76,76);
-            if(!hc){
-                using var inset=new SolidBrush(Color.FromArgb(35,12,8,24));
-                g.FillEllipse(inset,ring);
-            }
-            using var track=new Pen(hc?SystemColors.GrayText:Color.FromArgb(62,57,83),4);
+            using var divider=new Pen(hc?dim:Color.FromArgb(28,255,255,255),1f/scale);
+            g.DrawLine(divider,20,52,452,52);
+            var ring=new RectangleF(34,78,44,44);
+            using var track=new Pen(hc?SystemColors.GrayText:Color.FromArgb(72,72,74),2.2f);
             g.DrawEllipse(track,ring);
-            float sweep=Finished?360:percent.HasValue?360*motion.Fraction:96;
-            float start=percent.HasValue||Finished||hc?-90:(Environment.TickCount64%1450)*360f/1450-90;
+            float sweep=Finished?360:percent.HasValue?360*motion.Fraction:84;
+            float start=percent.HasValue||Finished||hc?-90:(Environment.TickCount64%1200)*360f/1200-90;
             if(sweep>0){
-                using var gradient=new LinearGradientBrush(ring,Done||Problem||hc?accent:Color.FromArgb(145,108,253),
-                    Done||Problem||hc?accent:Color.FromArgb(204,189,255),45f);
-                using var progress=new Pen(gradient,4){StartCap=LineCap.Round,EndCap=LineCap.Round};
+                using var progress=new Pen(accent,2.2f){StartCap=LineCap.Round,EndCap=LineCap.Round};
                 g.DrawArc(progress,ring,start,sweep);
             }
-            if(percent.HasValue)Label(percent+"%",percent==100?21:24,26,67,80,60,ink,true,true);
-            else if(Done||Problem)Label(Problem?"!":"✓",30,26,67,80,60,accent,true,true);
-            else FlameMark.DrawVector(g,new Rectangle(48,80,36,36));
-            Label(Title,21,128,55,328,34,ink,true);
-            Label(Detail,15,129,91,Rejoining?304:320,61,muted,wrap:true);
+            if(percent.HasValue)Label(percent+"%",percent==100?13:14,30,82,52,36,ink,true,true);
+            else if(Done||Problem)Label(Problem?"!":"✓",16,30,82,52,36,accent,true,true);
+            Label(Title,18,96,72,340,28,ink,true);
+            Label(Detail,13,96,102,Rejoining?340:348,40,muted,wrap:true);
             if(Finished){
-                Label(Problem?"Έλεγξε την κατάσταση στο άλλο PC.":"Η συνεδρία παραμένει ενεργή.",14,20,159,426,36,accent,true);
+                Label(Problem?"Έλεγξε την κατάσταση στο άλλο PC.":"Η συνεδρία παραμένει ενεργή.",13,24,164,424,28,accent,true);
             }else if(Rejoining){
-                Label("Περιμένω να ανοίξει το άλλο PC…",14,20,157,432,30,accent,true,true);
-                motion.Draw(g,new Rectangle(24,189,424,3));
+                Label("Περιμένω να ανοίξει το άλλο PC…",13,24,164,424,26,muted,true,true);
+                motion.Draw(g,new Rectangle(24,194,424,3));
             }else{
                 int active=stage==UpdatePanelStage.Checking?-1:stage==UpdatePanelStage.Downloading?0:
                     stage==UpdatePanelStage.Installing?1:2;
                 void Step(int n,int x,string title,int w){
                     bool past=n<active,live=n==active;
-                    var color=past?Theme.Ready:live?accent:muted;
+                    var color=past?Color.FromArgb(48,209,88):live?accent:muted;
                     if(hc)color=ink;
-                    using var dot=new SolidBrush(past||live?color:dim);
-                    g.FillEllipse(dot,x,170,17,17);
-                    Label(past?"✓":(n+1).ToString(),11,x,168,17,20,hc?SystemColors.Window:past||live?Theme.Night:ink,true,true);
-                    Label(title,13,x+22,164,w,28,color,live);
+                    Label(past?"✓":(n+1).ToString(),12,x,166,16,20,color,true,true);
+                    Label(title,12,x+18,164,w,24,color,live);
                 }
-                Step(0,24,"Λήψη",54);
-                Step(1,159,"Εγκατάσταση",100);
-                Step(2,348,"Σύνδεση",82);
-                g.DrawLine(divider,97,178,142,178);
-                g.DrawLine(divider,283,178,331,178);
+                Step(0,24,"Λήψη",70);
+                Step(1,168,"Εγκατάσταση",110);
+                Step(2,340,"Σύνδεση",90);
             }
         }
-        using var border=new Pen(hc?ink:Color.FromArgb(90,166,156,204),1f/scale);
-        using var path=Theme.Round(new Rectangle(1,1,LogicalWidth-2,LogicalHeight-2),19);
+        using var border=new Pen(hc?ink:Color.FromArgb(36,255,255,255),1f/scale);
+        using var path=Theme.Round(new Rectangle(1,1,LogicalWidth-2,LogicalHeight-2),14);
         g.DrawPath(border,path);
         g.Restore(state);
     }

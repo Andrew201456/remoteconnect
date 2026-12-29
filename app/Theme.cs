@@ -4,20 +4,20 @@ using System.Drawing.Drawing2D;
 
 internal static class Theme
 {
-    internal static readonly Color Night=Color.FromArgb(17,17,26), Card=Color.FromArgb(30,30,44),
-        Device=Color.FromArgb(39,38,57), Field=Color.FromArgb(21,21,32),
-        Line=Color.FromArgb(65,64,84), Muted=Color.FromArgb(188,187,209),
-        Text=Color.FromArgb(247,246,255), Accent=Color.FromArgb(191,169,255), OnAccent=Color.FromArgb(28,19,49),
-        Button=Color.FromArgb(46,45,65), Selected=Color.FromArgb(74,54,121), Danger=Color.FromArgb(87,39,58),
-        Hover=Color.FromArgb(61,59,86), Ready=Color.FromArgb(112,229,191), Error=Color.FromArgb(255,154,172),
-        Viewer=Color.FromArgb(9,9,11);
+    internal static readonly Color Night=Color.FromArgb(28,28,30), Card=Color.FromArgb(44,44,46),
+        Device=Color.FromArgb(58,58,60), Field=Color.FromArgb(28,28,30),
+        Line=Color.FromArgb(72,72,74), Muted=Color.FromArgb(152,152,157),
+        Text=Color.FromArgb(245,245,247), Accent=Color.FromArgb(10,132,255), OnAccent=Color.White,
+        Button=Color.FromArgb(58,58,60), Selected=Color.FromArgb(10,88,168), Danger=Color.FromArgb(78,32,36),
+        Hover=Color.FromArgb(72,72,74), Ready=Color.FromArgb(48,209,88), Error=Color.FromArgb(255,69,58),
+        Viewer=Color.FromArgb(12,12,14);
 
-    // Connected-session palette follows the same deep-violet product identity.
-    internal static readonly Color SessionRail=Color.FromArgb(24,24,27),
-        SessionLine=Line,SessionButtonTop=Color.FromArgb(55,53,76),
-        SessionButtonBottom=Color.FromArgb(38,37,55),SessionButtonEdge=Line,
-        SessionSelectedTop=Color.FromArgb(91,64,151),SessionSelectedBottom=Color.FromArgb(52,37,89),
-        SessionSelectedEdge=Color.FromArgb(185,160,255);
+    // Session chrome follows the same macOS graphite, not a separate violet set.
+    internal static readonly Color SessionRail=Color.FromArgb(28,28,30),
+        SessionLine=Line,SessionButtonTop=Color.FromArgb(58,58,60),
+        SessionButtonBottom=Color.FromArgb(44,44,46),SessionButtonEdge=Color.FromArgb(72,72,74),
+        SessionSelectedTop=Color.FromArgb(10,132,255),SessionSelectedBottom=Color.FromArgb(0,102,204),
+        SessionSelectedEdge=Color.FromArgb(120,184,255);
 
     // Session settings reuse the FlameDesk violet theme instead of a separate gray palette.
     internal static readonly Color GraphitePanel=Card,
@@ -327,7 +327,7 @@ internal sealed class Surface : TableLayoutPanel
         g.FillPath(fill,shape);
         if(GlassStyle&&themed){
             using var edgeBrush=new LinearGradientBrush(ClientRectangle,
-                Color.FromArgb(101,89,140),Color.FromArgb(61,58,77),65f);
+                Color.FromArgb(48,255,255,255),Color.FromArgb(16,255,255,255),65f);
             using var edge=new Pen(edgeBrush,1.15f);
             g.DrawPath(edge,shape);
         }else g.DrawPath(border,shape);
@@ -350,7 +350,7 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
     }
     void ClearBackdrop(){backdrop?.Dispose();backdrop=null;}
     protected override void OnLayout(LayoutEventArgs e){
-        if(SessionGlass)ClearBackdrop();
+        if(SessionGlass && backdrop!=null && backdrop.Size!=ClientSize)ClearBackdrop();
         base.OnLayout(e);
     }
     protected override void Dispose(bool disposing){if(disposing)ClearGlass();base.Dispose(disposing);}
@@ -387,18 +387,18 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-4),LogicalToDeviceUnits(21));
         if(Glass!=null)g.DrawImage(Glass,ClientRectangle);
-        using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(170,24,24,27),Color.FromArgb(190,9,9,11),90f);
+        using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(168,28,28,30),Color.FromArgb(188,18,18,20),90f);
         g.FillPath(veil,shape);
-        using var glassEdge=new Pen(Color.FromArgb(28,255,255,255));
+        using var glassEdge=new Pen(Color.FromArgb(36,255,255,255));
         g.DrawPath(glassEdge,shape);
-        using var highlight=new Pen(Color.FromArgb(18,255,255,255));
+        using var highlight=new Pen(Color.FromArgb(22,255,255,255));
         g.DrawLine(highlight,LogicalToDeviceUnits(28),2,Width-LogicalToDeviceUnits(28),2);
-        using var shadow=new Pen(Color.FromArgb(135,7,5,14),2);
+        using var shadow=new Pen(Color.FromArgb(90,0,0,0),2);
         g.DrawLine(shadow,LogicalToDeviceUnits(22),Height-2,Width-LogicalToDeviceUnits(22),Height-2);
         int[] columns=GetColumnWidths();
         if(columns.Length>0&&columns[0]>0){
             int x=Padding.Left+columns[0]-LogicalToDeviceUnits(4);
-            using var divider=new Pen(Color.FromArgb(71,64,83));
+            using var divider=new Pen(Color.FromArgb(36,255,255,255));
             g.DrawLine(divider,x,LogicalToDeviceUnits(10),x,Height-LogicalToDeviceUnits(10));
         }
         return backdrop;
@@ -596,8 +596,7 @@ internal sealed class ActionButton : Button
         var fillColor=Quiet?background:BackColor;
         if(!Enabled&&!Quiet&&!StatusPill)fillColor=HomePrimary?Color.FromArgb(43,37,77):GraphiteStyle?Theme.GraphitePanel:Theme.Card;
         else if(Enabled){
-            var highlight=primary?Color.FromArgb(192,187,255):selected?
-                (GraphiteStyle?Color.FromArgb(59,47,75):Color.FromArgb(85,77,151)):
+            var highlight=primary?Color.FromArgb(64,156,255):selected?Theme.Accent:
                 (SettingsNavStyle?SettingsNavHover:GraphiteStyle?Theme.GraphiteHover:Theme.Hover);
             fillColor=Blend(fillColor,highlight,hover);
             if(pressed&&hover>0)fillColor=ControlPaint.Dark(fillColor,.10f);
@@ -615,16 +614,16 @@ internal sealed class ActionButton : Button
                 ? new LinearGradientBrush(ClientRectangle,
                     SessionDanger?Blend(Color.FromArgb(196,57,86),Color.FromArgb(220,70,100),hover):
                         Blend(selected||ShowsUpdateProgress?Theme.SessionSelectedTop:Theme.SessionButtonTop,
-                            Color.FromArgb(96,75,121),hover*.65f),
+                            Color.White,hover*.16f),
                     SessionDanger?Color.FromArgb(161,37,66):selected||ShowsUpdateProgress?Theme.SessionSelectedBottom:Theme.SessionButtonBottom,90f)
                 : HomePrimary&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
-                    Blend(Color.FromArgb(133,87,230),Color.FromArgb(149,105,240),hover),
-                    Blend(Color.FromArgb(101,60,189),Color.FromArgb(117,79,207),hover),0f)
+                    Blend(Color.FromArgb(64,156,255),Color.FromArgb(90,170,255),hover),
+                    Blend(Color.FromArgb(10,132,255),Color.FromArgb(0,112,230),hover),0f)
                 : VioletAccent&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
-                    Blend(Color.FromArgb(122,80,219),Color.FromArgb(144,103,238),hover),
-                    Color.FromArgb(101,61,187),18f)
+                    Blend(Color.FromArgb(64,156,255),Color.FromArgb(90,170,255),hover),
+                    Color.FromArgb(0,102,204),18f)
                 : new SolidBrush(fillColor);
             g.FillPath(fill,shape);
             if((HomePrimary||VioletAccent)&&Enabled){
@@ -637,7 +636,7 @@ internal sealed class ActionButton : Button
                         Positions=[0f,Math.Max(.001f,center-.12f),center,Math.Min(.999f,center+.12f),1f]};
                     g.FillRectangle(sheen,ClientRectangle);g.Restore(saved);
                 }
-                using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(173,149,235),Color.FromArgb(129,101,215),0f);
+                using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(140,196,255),Color.FromArgb(10,132,255),0f);
                 using var edgePen=new Pen(edgeBrush,1.3f);
                 g.DrawPath(edgePen,shape);
             }
@@ -652,8 +651,8 @@ internal sealed class ActionButton : Button
                 using var ripple=new GraphicsPath();
                 ripple.AddEllipse(clickOrigin.X-radius,clickOrigin.Y-radius,radius*2,radius*2);
                 using var light=new PathGradientBrush(ripple){
-                    CenterColor=Color.FromArgb((int)(48*clickGlow),230,208,255),
-                    SurroundColors=[Color.FromArgb(0,230,208,255)]};
+                    CenterColor=Color.FromArgb((int)(40*clickGlow),10,132,255),
+                    SurroundColors=[Color.FromArgb(0,10,132,255)]};
                 g.FillPath(light,ripple);
             }
             g.Restore(saved);
@@ -665,7 +664,7 @@ internal sealed class ActionButton : Button
                 selected||ShowsUpdateProgress?Theme.SessionSelectedEdge:Blend(Theme.SessionButtonEdge,Theme.SessionSelectedEdge,hover*.55f);
             if(bare)line=Focused&&ShowFocusCues?accent:Color.FromArgb((int)Math.Round(48*hover),255,232,218);
             if(SettingsNavStyle&&Enabled&&selected){
-                using var halo=new Pen(Color.FromArgb(55,165,124,255),3f);
+                using var halo=new Pen(Color.FromArgb(48,10,132,255),3f);
                 g.DrawPath(halo,shape);
             }
             using var border=new Pen(line);
@@ -674,13 +673,13 @@ internal sealed class ActionButton : Button
         Color ink=Enabled&&SessionDanger?Theme.Text:Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):StatusPill?ForeColor:muted;
         if(glow){
             double pulse=SystemInformation.IsMenuAnimationEnabled ? .5-.5*Math.Cos(Environment.TickCount64*Math.PI/950):.65;
-            using var wash=new SolidBrush(Color.FromArgb(25+(int)(29*pulse),145,92,235));
-            using var halo=new Pen(Color.FromArgb(22+(int)(38*pulse),151,101,255),LogicalToDeviceUnits(3));
-            using var rim=new Pen(Color.FromArgb(104+(int)(112*pulse),190,157,255));
+            using var wash=new SolidBrush(Color.FromArgb(22+(int)(24*pulse),10,132,255));
+            using var halo=new Pen(Color.FromArgb(28+(int)(40*pulse),10,132,255),LogicalToDeviceUnits(3));
+            using var rim=new Pen(Color.FromArgb(90+(int)(80*pulse),64,156,255));
             g.FillPath(wash,shape);g.DrawPath(halo,shape);g.DrawPath(rim,shape);
-            ink=Color.FromArgb(220,204,255);
+            ink=Color.FromArgb(232,244,255);
             int dot=LogicalToDeviceUnits(5),offset=LogicalToDeviceUnits(5);
-            using var dotBrush=new SolidBrush(Color.FromArgb(190,157,255));
+            using var dotBrush=new SolidBrush(Color.FromArgb(10,132,255));
             g.FillEllipse(dotBrush,Width-offset-dot,offset,dot,dot);
         }
         if(ShowsUpdateProgress){

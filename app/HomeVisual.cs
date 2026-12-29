@@ -185,14 +185,14 @@ internal sealed class UpdateProgressMotion : IDisposable
     internal void Draw(Graphics g,Rectangle bounds){
         if(bounds.Width<2||bounds.Height<2)return;
         using var shape=Theme.Round(bounds,bounds.Height/2);
-        using var track=new SolidBrush(Color.FromArgb(48,52,75));
+        using var track=new SolidBrush(Color.FromArgb(58,58,60));
         g.FillPath(track,shape);
         var saved=g.Save();g.SetClip(shape);
         int width=Percent.HasValue?(int)Math.Round(bounds.Width*(SystemInformation.HighContrast?Percent.Value:display)/100):Math.Max(2,bounds.Width/3);
         int x=Percent.HasValue?bounds.Left:bounds.Left+(int)((bounds.Width-width)*(1-Math.Cos(clock.ElapsedMilliseconds%1800/1800d*2*Math.PI))/2);
         if(width>0){
             var fillBounds=new Rectangle(x,bounds.Y,width,bounds.Height);
-            using var fill=new LinearGradientBrush(fillBounds,Color.FromArgb(126,83,222),Color.FromArgb(187,157,255),0f);
+            using var fill=new SolidBrush(Color.FromArgb(10,132,255));
             g.FillRectangle(fill,fillBounds);
         }
         g.Restore(saved);
@@ -232,12 +232,12 @@ internal class HomeBackgroundLayout : TableLayoutPanel
                 contour.AddBezier(end,c,d,start);
                 contour.CloseFigure();
                 using var tint=new LinearGradientBrush(new RectangleF(0,0,w,h),
-                    Color.FromArgb(60,157,130,236),Color.FromArgb(0,98,45,190),55f);
+                    Color.FromArgb(28,10,132,255),Color.FromArgb(0,10,132,255),55f);
                 g.FillPath(tint,contour);
                 using var edge=new GraphicsPath();
                 edge.AddBezier(start,a,b,end);
-                using var halo=new Pen(Color.FromArgb(16,148,106,223),Math.Max(5f,h*.025f));
-                using var rim=new Pen(Color.FromArgb(65,190,154,255),Math.Max(1f,h*.0018f));
+                using var halo=new Pen(Color.FromArgb(10,10,132,255),Math.Max(5f,h*.025f));
+                using var rim=new Pen(Color.FromArgb(28,255,255,255),Math.Max(1f,h*.0018f));
                 g.DrawPath(halo,edge);g.DrawPath(rim,edge);
             }
             Ribbon(new PointF(w*.82f,-h*.08f),new PointF(w*.73f,h*.13f),
@@ -308,48 +308,50 @@ internal sealed class DesktopWaitView : Control
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;
         bool hc=SystemInformation.HighContrast;
-        g.Clear(hc?SystemColors.Window:Theme.Viewer);
+        g.Clear(hc?SystemColors.Window:Color.FromArgb(12,12,14));
         if(Width<4||Height<4)return;
-        if(!hc){
-            using var background=new LinearGradientBrush(ClientRectangle,
-                Theme.Card,Theme.Night,35f);
-            g.FillRectangle(background,ClientRectangle);
-        }
         int D(int value)=>LogicalToDeviceUnits(value);
         if(State==DesktopWaitState.Reconnecting&&UpdateBackdrop)return;
-        int width=Math.Min(D(490),Math.Max(1,Width-D(24)));
-        using var titleFont=new Font("Segoe UI Semibold",16);
+        int width=Math.Min(D(420),Math.Max(1,Width-D(32)));
+        using var titleFont=new Font("Segoe UI Semibold",15);
         using var bodyFont=new Font("Segoe UI",10);
-        var textColor=hc?SystemColors.WindowText:Theme.Text;
-        var muted=hc?SystemColors.WindowText:Theme.Muted;
+        var textColor=hc?SystemColors.WindowText:Color.FromArgb(245,245,247);
+        var muted=hc?SystemColors.WindowText:Color.FromArgb(152,152,157);
         var flags=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|
             TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis;
-        if(width<D(310)||Height<D(166)){
+        if(width<D(260)||Height<D(150)){
             TextRenderer.DrawText(g,Text,bodyFont,ClientRectangle,textColor,flags);
             return;
         }
-        int height=Math.Min(Height-D(12),D(State==DesktopWaitState.Reconnecting?210:178));
+        int height=Math.Min(Height-D(24),D(188));
         int top=(Height-height)/2,left=(Width-width)/2;
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        int cx=Width/2,y=top+D(8);
-        var icon=new Rectangle(cx-D(24),y,D(48),D(48));
-        using(var fill=new SolidBrush(hc?SystemColors.Window:Theme.Device))
-            g.FillEllipse(fill,icon);
-        using(var pen=new Pen(hc?SystemColors.WindowText:Color.FromArgb(195,166,255),D(2)){
+        g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        var card=new Rectangle(left,top,width,height);
+        if(!hc){
+            using var shadow=new SolidBrush(Color.FromArgb(70,0,0,0));
+            g.FillPath(shadow,Theme.Round(new Rectangle(card.X,card.Y+D(8),card.Width,card.Height),D(16)));
+            using var sheet=new SolidBrush(Color.FromArgb(44,44,46));
+            using var shape=Theme.Round(card,D(16));
+            g.FillPath(sheet,shape);
+            using var edge=new Pen(Color.FromArgb(32,255,255,255));
+            g.DrawPath(edge,shape);
+        }
+        int cx=Width/2,y=top+D(22);
+        var icon=new Rectangle(cx-D(16),y,D(32),D(32));
+        using(var pen=new Pen(hc?SystemColors.WindowText:Color.FromArgb(10,132,255),Math.Max(1.6f,D(2))){
             StartCap=LineCap.Round,EndCap=LineCap.Round}){
             if(State is DesktopWaitState.Locked or DesktopWaitState.Protected){
-                g.DrawArc(pen,cx-D(6),y+D(11),D(12),D(16),180,180);
-                using var body=Theme.Round(new Rectangle(cx-D(10),y+D(19),D(20),D(15)),D(3));
+                g.DrawArc(pen,cx-D(5),y+D(6),D(10),D(12),180,180);
+                using var body=Theme.Round(new Rectangle(cx-D(8),y+D(12),D(16),D(12)),D(3));
                 g.DrawPath(pen,body);
-                g.DrawLine(pen,cx,y+D(24),cx,y+D(28));
             }else{
-                g.DrawArc(pen,cx-D(10),y+D(14),D(20),D(20),35,285);
-                g.DrawLines(pen,[new Point(cx+D(10),y+D(15)),new Point(cx+D(10),y+D(21)),new Point(cx+D(4),y+D(21))]);
+                g.DrawArc(pen,icon,40,280);
             }
         }
-        var heading=new Rectangle(left,icon.Bottom+D(10),width,D(36));
+        var heading=new Rectangle(left+D(24),icon.Bottom+D(12),width-D(48),D(28));
         TextRenderer.DrawText(g,Title,titleFont,heading,textColor,flags);
-        var bodyBounds=new Rectangle(left,heading.Bottom+D(6),width,Math.Max(1,top+height-heading.Bottom-D(6)));
+        var bodyBounds=new Rectangle(left+D(28),heading.Bottom+D(2),width-D(56),Math.Max(1,top+height-heading.Bottom-D(18)));
         TextRenderer.DrawText(g,Detail,bodyFont,bodyBounds,muted,flags & ~TextFormatFlags.VerticalCenter);
     }
 }

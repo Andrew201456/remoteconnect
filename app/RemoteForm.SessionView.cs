@@ -5,7 +5,7 @@ internal sealed partial class RemoteForm
     bool monitorShortcutDown;
     string? sessionNotice;
     long sessionNoticeUntil;
-    readonly System.Windows.Forms.Timer fullscreenBarTimer=new(){Interval=8};
+    readonly System.Windows.Forms.Timer fullscreenBarTimer=new(){Interval=16};
     double fullscreenBarProgress;
     long fullscreenBarTick,fullscreenBarHoldUntil;
 
@@ -64,7 +64,7 @@ internal sealed partial class RemoteForm
         fullscreenBarHoldUntil=Math.Max(fullscreenBarHoldUntil,Environment.TickCount64+holdMs);
         if(fullscreenBarTimer.Enabled)return;
         fullscreenBarTick=0;
-        fullscreenBarTimer.Interval=8;
+        fullscreenBarTimer.Interval=16;
         fullscreenBarTimer.Start();
     }
 
@@ -91,13 +91,12 @@ internal sealed partial class RemoteForm
             fullscreenBarHoldUntil=Math.Max(fullscreenBarHoldUntil,now+420);
         bool reveal=islandPinned||dragStart!=null||menus||remoteUpdatePending!=0||now<fullscreenBarHoldUntil;
         bool motion=!SystemInformation.HighContrast;
-        // Keep the reveal animation independent from the OS menu-fade preference.
-        // An 8 ms UI timer allows ~60 Hz presentation; elapsed-time integration
-        // keeps the movement smooth when Windows delays an individual frame.
-        double step=motion?elapsed/(reveal?165d:185d):1;
+        // 16 ms is one 60 fps frame. Elapsed time still advances the ease if a
+        // frame is late, without asking the UI thread for 125 paints a second.
+        double step=motion?elapsed/(reveal?240d:200d):1;
         double before=fullscreenBarProgress;
         fullscreenBarProgress=Math.Clamp(before+(reveal?step:-step),0,1);
-        int interval=fullscreenBarProgress is 0 or 1?active?50:180:8;
+        int interval=fullscreenBarProgress is 0 or 1?active?50:180:16;
         if(fullscreenBarTimer.Interval!=interval)fullscreenBarTimer.Interval=interval;
         if(before!=fullscreenBarProgress||fullscreenBarProgress>0&&!sessionBar.Visible){
             PositionFullscreenBar();
@@ -146,7 +145,7 @@ internal sealed partial class RemoteForm
             sessionBar.BringToFront();
             if(!fullscreenBarTimer.Enabled&&CanControl){
                 fullscreenBarTick=0;
-                fullscreenBarTimer.Interval=8;
+                fullscreenBarTimer.Interval=16;
                 fullscreenBarTimer.Start();
             }
         }else{

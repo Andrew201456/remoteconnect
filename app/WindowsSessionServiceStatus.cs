@@ -6,16 +6,35 @@ internal static class WindowsSessionServiceStatus
     const string PipeName = "FlameDesk.SessionStatus.v1";
     internal static bool NeedsUpdate(Version? installed,Version available)=>installed==null||installed<available;
 
-    internal static Version? InstalledVersion(){
+    // The installed service is identified by its SCM registration, not by a
+    // version chase. Inno pads the product string, so a name mismatch must
+    // not make an existing FlameDesk.Service.exe look missing.
+    internal static string? InstalledExecutable(){
         try{
             using var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\FlameDeskSessionService");
-            if(key==null)return null;
-            string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            if(key?.GetValue("ImagePath") is string image&&image.Length>0){
+                string path=image.Trim();
+                if(path.StartsWith('"')){
+                    int end=path.IndexOf('"',1);
+                    path=end>1?path[1..end]:path.Trim('"');
+                }else{
+                    int exe=path.IndexOf(".exe",StringComparison.OrdinalIgnoreCase);
+                    if(exe>0)path=path[..(exe+4)];
+                }
+                if(File.Exists(path))return path;
+            }
+            string fallback=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
                 "FlameDesk Service","FlameDesk.Service.exe");
-            if(!File.Exists(file))return null;
+            return File.Exists(fallback)?fallback:null;
+        }catch{return null;}
+    }
+
+    internal static Version? InstalledVersion(){
+        try{
+            string? file=InstalledExecutable();
+            if(file==null)return null;
             var info=System.Diagnostics.FileVersionInfo.GetVersionInfo(file);
-            if(info.ProductName!="FlameDesk Session Service")return null;
-            return new Version(info.FileMajorPart,info.FileMinorPart,info.FileBuildPart,info.FilePrivatePart);
+            return new Version(Math.Max(0,info.FileMajorPart),Math.Max(0,info.FileMinorPart),Math.Max(0,info.FileBuildPart),Math.Max(0,info.FilePrivatePart));
         }catch{return null;}
     }
 
