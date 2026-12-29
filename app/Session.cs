@@ -97,7 +97,6 @@ internal sealed partial class Session : IDisposable
     internal bool CanAskForInstallation,AskedForInstallation;
     internal Action? OnInstallationRequest;
     internal int LastClickFailure;
-    internal bool TaskManagerRequested;
     internal bool ConsumeInstallationRequest(Packet p){
         if(p.Type!="askInstallation")return false;
         if(Host&&Authenticated&&CanAskForInstallation&&!Token.IsCancellationRequested)

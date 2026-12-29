@@ -299,15 +299,6 @@ Check(RemoteForm.CanStartInstallationSession(true,false,false,false)&&
     RemoteForm.ReleaseOrphanedDrag(stuck,0,Balance);
     Check(stuck.Count==0&&releases.Count==2&&releases.Contains(1)&&releases.Contains(4),
         "first hover after lost button-up releases owned buttons exactly once");
-    using(var taskViewer=new Session("task-menu",false)){
-        taskViewer.TaskManagerRequested=true;
-        taskViewer.Authenticated=true;
-        taskViewer.HostInstallationMode=false;
-        Check(!RemoteForm.TakeApprovedTaskManager(taskViewer,true),"normal reconnect cannot launch pending Task Manager");
-        taskViewer.HostInstallationMode=true;
-        Check(!RemoteForm.TakeApprovedTaskManager(taskViewer,false),"wait for an interactive frame before the requested shortcut");
-        Check(RemoteForm.TakeApprovedTaskManager(taskViewer,true)&&!RemoteForm.TakeApprovedTaskManager(taskViewer,true),"locally approved Task Manager shortcut consumed once");
-    }
     Check(!new Packet("monitorSelect").RestoreFocus,"display changes do not activate the host notice");
     Check(!new Packet("auth").ClickFeedback&&
         System.Text.Json.JsonSerializer.Deserialize<Packet>(System.Text.Json.JsonSerializer.Serialize(new Packet("auth",ClickFeedback:true)))!.ClickFeedback,

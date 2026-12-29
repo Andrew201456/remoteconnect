@@ -367,7 +367,6 @@ internal sealed partial class RemoteForm
             if(reconnect!=null){
                 if(reconnect.SystemRestart){
                     bool support=reconnect.Installation;
-                    s.TaskManagerRequested=support&&reconnect.TaskManager&&s.HostInstallationMode==true;
                     updateReconnect=null;
                     updatePanel.Clear();
                     desktopPaused.Hide();
@@ -571,7 +570,7 @@ internal sealed partial class RemoteForm
     {
         if(connectionLost&&accepted&&session is {Host:false,Authenticated:true,PeerKey:{Length:>0} key} active&&
             viewerJoin!=null&&updateReconnect==null&&!closing){
-            updateReconnect=new ViewerUpdateReconnect(active,key,ViewerVersion,requestedMonitor,systemRestart:true){Installation=active.AskedForInstallation,TaskManager=active.TaskManagerRequested};
+            updateReconnect=new ViewerUpdateReconnect(active,key,ViewerVersion,requestedMonitor,systemRestart:true){Installation=active.AskedForInstallation};
             updateReconnect.Begin(300);
             StreamTrace.Write("viewer reconnect armed after remote connection loss");
         }
