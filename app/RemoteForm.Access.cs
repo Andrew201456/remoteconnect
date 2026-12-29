@@ -529,7 +529,7 @@ internal sealed partial class RemoteForm
                         paused?UpdateStartup.Paused:UpdateStartup.Show);
                     if(!restart)result="Η ενημέρωση δεν ολοκληρώθηκε. Δοκίμασε ξανά.";
                 }else if(release==null&&service!=null&&
-                    WindowsSessionServiceStatus.NeedsUpdate(WindowsSessionServiceStatus.InstalledVersion(),service.Version)&&
+                    WindowsSessionServiceStatus.InstalledVersion()==null&&
                     !closeAfterCancel){
                     bool completed=await Updater.InstallServiceAsync(service,SetUpdateProgress,cancel.Token);
                     result=completed

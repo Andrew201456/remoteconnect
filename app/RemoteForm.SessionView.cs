@@ -244,7 +244,6 @@ internal sealed partial class RemoteForm
         int clickFailure=Interlocked.Exchange(ref slot.ClickRejected,0);
         if(clickFailure!=0)ShowSessionNotice(clickFailure switch{
             2=>"Θέση δείκτη · Επαναφορά χειρισμού",
-            3 when session?.CanAskForInstallation==true=>"Windows · ⋯ Ζήτησε εγκατάσταση",
             3=>"Τα Windows απέρριψαν το κλικ",
             4=>"Η επιφάνεια άλλαξε · Δοκίμασε ξανά",
             5=>"Δεν διαβάστηκαν τα όρια του δείκτη",
@@ -543,7 +542,7 @@ internal sealed partial class RemoteForm
             button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
             button.SessionBareIcon=button!=remoteStop;
             button.BackColor=Theme.Button;
-            if(button==remoteStop){button.BackColor=Color.FromArgb(61,30,40);button.ForeColor=Color.White;}
+            if(button==remoteStop){button.BackColor=Color.FromArgb(153,27,37);button.ForeColor=Color.White;}
             sessionBar.Controls.Add(button,i+3,0);
             monitorTips.SetToolTip(button,button.AccessibleName);
         }
@@ -643,12 +642,6 @@ internal sealed partial class RemoteForm
         if(integratedFrame!=customFrame){integratedFrame=customFrame;WindowChrome.RefreshFrame(this);}
         homeRoot.Visible=!remote;
         sessionRoot.Visible=remote;
-        if(sessionHud.Parent!=this)Controls.Add(sessionHud);
-        sessionHud.Visible=remote;
-        if(remote){
-            sessionHud.Location=new Point(LogicalToDeviceUnits(16),LogicalToDeviceUnits(14));
-            sessionHud.BringToFront();
-        }
         PositionUpdatePanel();
         if(!remote)FitHomeScale();
         if(sessionRoot is TableLayoutPanel layout){

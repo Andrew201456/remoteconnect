@@ -30,48 +30,6 @@ internal sealed class IslandFlame(bool tab) : Control
     }
 }
 
-internal sealed class SessionHud : Control
-{
-    string caption="";
-    internal SessionHud()
-    {
-        Name="SessionLatency";
-        Size=new Size(176,30);
-        Font=new Font("Consolas",9f,FontStyle.Regular,GraphicsUnit.Point);
-        SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint|ControlStyles.ResizeRedraw,true);
-        TabStop=false;
-    }
-    internal void SetCaption(string value)
-    {
-        if(caption==value)return;
-        caption=value;
-        Invalidate();
-    }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g=e.Graphics;
-        g.SmoothingMode=SmoothingMode.AntiAlias;
-        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-        g.Clear(Theme.Viewer);
-        var bounds=new Rectangle(0,0,Width-1,Height-1);
-        using var path=Theme.Round(bounds,Height);
-        using var fill=new SolidBrush(Color.FromArgb(210,24,24,27));
-        using var edge=new Pen(Color.FromArgb(32,255,255,255));
-        g.FillPath(fill,path);
-        g.DrawPath(edge,path);
-        double wave=0.55+0.45*Math.Sin(Environment.TickCount64/280d);
-        using var dot=new SolidBrush(Color.FromArgb((int)(180+75*wave),52,211,153));
-        g.FillEllipse(dot,11,(Height-8)/2,8,8);
-        TextRenderer.DrawText(g,caption,Font,new Rectangle(26,0,Width-34,Height),Color.FromArgb(250,250,250),
-            TextFormatFlags.VerticalCenter|TextFormatFlags.Left|TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis);
-    }
-    protected override void WndProc(ref Message m)
-    {
-        if(m.Msg==0x84){m.Result=(nint)(-1);return;}
-        base.WndProc(ref m);
-    }
-}
-
 internal sealed partial class RemoteForm
 {
     readonly IslandFlame islandTab=new(true){Name="SessionHandle",Visible=false,Size=new Size(58,22)};
@@ -87,23 +45,14 @@ internal sealed partial class RemoteForm
         (int)Math.Round(Math.Max(0,client-width)*Math.Clamp(position,0,1000)/1000d);
     internal static string LinkGrade(long rtt,bool healthy)=>!healthy?"Poor":rtt<0?"—":rtt<80?"Excellent":rtt<180?"Moderate":"Poor";
 
-    readonly SessionHud sessionHud=new();
-
     void UpdateIslandMetrics(double fps,bool healthy,long now){
-        if(!CanControl||latestDesktop is not { } slot){
-            if(sessionHud.Visible)sessionHud.Visible=false;
-            return;
-        }
+        if(!CanControl||latestDesktop is not { } slot)return;
+        if(!sessionBar.Visible)return;
+        if(fullscreenBarProgress==1&&sessionBar.Glass==null)SampleGlass();
         var host=now-Interlocked.Read(ref slot.HostStatsAt)<4500?slot.HostStats:null;
         bool echo=now-Interlocked.Read(ref slot.InputEchoAt)<3200&&slot.InputRttMs>=0;
         long ms=echo?Interlocked.Read(ref slot.InputRttMs):host?.AckMs??-1;
         string time=ms<0?"—":ms+" ms";
-        var duration=TimeSpan.FromMilliseconds(Math.Max(0,now-sessionConnectedAt));
-        sessionHud.SetCaption($"{time}   {duration:hh\\:mm\\:ss}");
-        sessionHud.Invalidate();
-        if(!sessionHud.Visible)sessionHud.Visible=true;
-        if(!sessionBar.Visible)return;
-        if(fullscreenBarProgress==1&&sessionBar.Glass==null)SampleGlass();
         string grade=LinkGrade(ms,healthy);
         Color qualityDot=grade switch{
             "Excellent"=>Theme.Ready,
@@ -113,7 +62,8 @@ internal sealed partial class RemoteForm
         };
         peerLabel.DotColor=qualityDot;
         peerLabel.Invalidate(new Rectangle(0,0,peerLabel.Padding.Left,peerLabel.Height));
-        islandMetrics=$"{time}   ·   {fps:F0} FPS";
+        var duration=TimeSpan.FromMilliseconds(Math.Max(0,now-sessionConnectedAt));
+        islandMetrics=$"{time}   ·   {fps:F0} FPS   ·   {duration:hh\\:mm\\:ss}";
         string rate=host==null?"—":$"{host.ActualKbps/1000d:F2} Mbps";
         string dimensions=host==null?"—":$"{host.Width} × {host.Height}";
         var tip=$"{grade}   ·   {session?.TransportLabel}   ·   {duration:hh\\:mm\\:ss}\r\n"+
