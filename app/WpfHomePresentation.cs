@@ -803,7 +803,7 @@ internal sealed class WpfHomePresentation : IDisposable
     </Grid>
    </Border>
    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0">
-    <Border Name="HeaderBadge" Visibility="Collapsed" Width="0" Height="0"><TextBlock Name="HeaderStatus"/><Ellipse Name="HeaderStatusHalo" Width="1" Height="1"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="HeaderStatusDot" Width="1" Height="1"/></Border>
+    <Border Name="HeaderBadge" Visibility="Collapsed" Width="0" Height="0"><Grid><TextBlock Name="HeaderStatus"/><Ellipse Name="HeaderStatusHalo" Width="1" Height="1"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="HeaderStatusDot" Width="1" Height="1"/></Grid></Border>
     <Button Name="History" Height="36" MinHeight="36" Margin="0,0,8,0" Padding="12,0"/>
     <Button Name="Settings" Height="36" MinHeight="36" Margin="0,0,8,0" Padding="12,0"/>
     <Border Name="ThemeSwitch" CornerRadius="10" BorderThickness="1" Height="36" Padding="3">
