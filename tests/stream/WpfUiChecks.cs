@@ -102,7 +102,7 @@ internal static class WpfUiChecks
         Check(form.HomePresentation!=null,"application mounts WPF by default");
         Check(!NativeChildren(form).OfType<HomeBackgroundLayout>().Any(),"default workspace does not construct the legacy screen");
         var view=form.HomePresentation!;
-        Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Visible,"main window mounts its integrated caption buttons");
+        Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Visible,"home title row keeps the Windows caption buttons");
         view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
         F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Maximized,"custom maximize command maximizes the form");
         view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));

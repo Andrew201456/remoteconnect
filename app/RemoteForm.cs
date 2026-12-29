@@ -137,8 +137,8 @@ internal sealed partial class RemoteForm : Form
         SuspendLayout();
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
-        BackColor=Theme.Night;ForeColor=Theme.Text;DoubleBuffered=true;
-        integratedHomeChrome=integratedFrame=!nativeHome&&!SystemInformation.HighContrast;
+        BackColor=Appearance.Canvas;ForeColor=Appearance.Ink;DoubleBuffered=true;
+        integratedHomeChrome=!SystemInformation.HighContrast;integratedFrame=integratedHomeChrome;
         ClientSize=nativeHome||SystemInformation.HighContrast?new Size(1000,510):new Size(1100,680);MinimumSize=SizeFromClientSize(new Size(650,478));
         homeRoot=BuildHomeView(nativeHome);
         wpfHome?.InstallWindowActions(this);
@@ -377,7 +377,15 @@ internal sealed partial class RemoteForm : Form
     {
         base.OnHandleCreated(e);
         WindowChrome.Apply(this);
+        Appearance.Changed+=ApplyAppearance;
         Volatile.Write(ref presentationWindow,Handle);
+    }
+    void ApplyAppearance(){
+        if(IsDisposed)return;
+        BeginInvoke((Action)(()=>{
+            if(IsDisposed)return;
+            BackColor=Appearance.Canvas;ForeColor=Appearance.Ink;WindowChrome.Apply(this);
+        }));
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
