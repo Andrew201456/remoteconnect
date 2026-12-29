@@ -73,6 +73,11 @@ internal static class WpfDesign
         return new C.Viewbox{Child=canvas,Stretch=M.Stretch.Uniform,StretchDirection=C.StretchDirection.Both,
             Width=size,Height=size,Margin=new W.Thickness(0,0,10,0),VerticalAlignment=W.VerticalAlignment.Center,IsHitTestVisible=false};
     }
+    internal static void Ink(W.DependencyObject node,string hex){
+        if(node is System.Windows.Shapes.Path path)path.Stroke=Brush(hex);
+        foreach(object child in W.LogicalTreeHelper.GetChildren(node))
+            if(child is W.DependencyObject next)Ink(next,hex);
+    }
 
     internal static void Reveal(W.UIElement element)
     {

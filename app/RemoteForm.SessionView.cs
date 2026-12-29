@@ -512,8 +512,8 @@ internal sealed partial class RemoteForm
             sessionBar.ColumnStyles.Add(new ColumnStyle(i==1?SizeType.Percent:SizeType.Absolute,i==1?100:0));
         sessionBar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         sessionBar.Font=new Font("Segoe UI",9);
-        // The session toolbar intentionally has no app mark at its left edge.
-        sessionBar.ColumnStyles[0].Width=0;
+        islandFlame.Margin=new Padding(2,0,0,0);
+        sessionBar.Controls.Add(islandFlame,0,0);
 
         var details=new TableLayoutPanel{
             Name="SessionDetails",Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(4,2,9,2),
@@ -540,8 +540,8 @@ internal sealed partial class RemoteForm
             button.Margin=new Padding(2,0,2,0);button.Anchor=AnchorStyles.None;
             button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
             button.SessionBareIcon=button!=remoteStop;
-            button.BackColor=Theme.Button;
-            if(button==remoteStop){button.BackColor=Color.FromArgb(153,27,37);button.ForeColor=Color.White;}
+            button.BackColor=button==remoteStop?Color.FromArgb(255,69,58):Color.Transparent;
+            button.ForeColor=button==remoteStop?Color.White:Color.FromArgb(28,28,30);
             sessionBar.Controls.Add(button,i+3,0);
             monitorTips.SetToolTip(button,button.AccessibleName);
         }
@@ -554,9 +554,9 @@ internal sealed partial class RemoteForm
             if(width<1)return;
             sessionBar.SuspendLayout();
             try{
-                sessionBar.Padding=new Padding(D(10),D(5),D(10),D(5));
+                sessionBar.Padding=new Padding(D(8),D(5),D(8),D(5));
                 wideSessionToolbar=width>=D(710);
-                sessionBar.ColumnStyles[0].Width=0;
+                sessionBar.ColumnStyles[0].Width=D(34);
                 int slots=width>=D(820)?4:width>=D(710)?3:2;
                 toolbarMonitors.SetSlots(slots);
                 int shown=Math.Min(slots,remoteMonitors.Length);
@@ -566,7 +566,7 @@ internal sealed partial class RemoteForm
                     if(width<D(420))sessionBar.ColumnStyles[2].Width=0;
                     button.Visible=visible;
                     int buttonWidth=wideSessionToolbar?38:width<D(500)?31:34;
-                    if(button==remoteStop&&wideSessionToolbar)buttonWidth=116;
+                    if(button==remoteStop)buttonWidth=wideSessionToolbar?40:36;
                     if(button==remoteUpdateButton&&button.ShowsUpdateProgress)
                         buttonWidth=wideSessionToolbar?84:70;
                     button.Size=new Size(D(buttonWidth),D(wideSessionToolbar?36:34));

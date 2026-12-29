@@ -98,7 +98,7 @@ internal sealed class MonitorPicker : FlowLayoutPanel
     ActionButton CreateButton(string label, string description) => new() {
         Text = label, AccessibleName = description, AutoSize = false, Padding = Padding.Empty,
         GraphiteStyle=graphite,SessionGlass=!graphite,SessionBareIcon=!graphite,BackColor=graphite?Theme.GraphiteButton:Theme.Button,
-        ForeColor=graphite?Theme.GraphiteText:Theme.Text,
+        ForeColor=graphite?Theme.GraphiteText:Color.FromArgb(28,28,30),
         Size = new Size(LogicalToDeviceUnits(IconWidth), LogicalToDeviceUnits(IconHeight)),
         MinimumSize = Size.Empty, Margin = new Padding(0, 0, LogicalToDeviceUnits(Gap), LogicalToDeviceUnits(Gap))
     };

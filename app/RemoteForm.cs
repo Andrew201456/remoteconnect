@@ -85,11 +85,11 @@ internal sealed partial class RemoteForm : Form
     readonly ConnectionStatusLabel peerLabel=new(){
         Name="SessionPeer",AutoSize=false,Dock=DockStyle.Fill,Margin=Padding.Empty,
         Font=new Font("Segoe UI Semibold",9),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,
-        ForeColor=Theme.Text,DotColor=Theme.Muted,UseMnemonic=false
+        ForeColor=Color.FromArgb(28,28,30),DotColor=Theme.Ready,UseMnemonic=false,BackColor=Color.Transparent
     };
     readonly Label remoteStats=new(){
         Name="SessionStatus",AutoSize=false,Dock=DockStyle.Fill,AutoEllipsis=true,UseMnemonic=false,
-        TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(17,0,0,0)
+        TextAlign=ContentAlignment.MiddleLeft,ForeColor=Color.FromArgb(110,110,115),BackColor=Color.Transparent,Margin=new Padding(17,0,0,0)
     };
 
     int viewerMode;

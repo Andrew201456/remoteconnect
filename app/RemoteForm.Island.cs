@@ -9,8 +9,8 @@ internal sealed class IslandFlame(bool tab) : Control
         g.SmoothingMode=SmoothingMode.AntiAlias;
         if(tab){
             using var path=Theme.Round(new Rectangle(0,-12,Width-1,Height+11),LogicalToDeviceUnits(12));
-            using var body=new SolidBrush(Theme.SessionRail);
-            using var rim=new Pen(Color.FromArgb(114,101,154));
+            using var body=new SolidBrush(Color.FromArgb(232,255,255,255));
+            using var rim=new Pen(Color.FromArgb(48,0,0,0));
             g.FillPath(body,path);g.DrawPath(rim,path);
         }
         double wave=tab||SystemInformation.HighContrast?0:Math.Sin(Environment.TickCount64/290d);
@@ -63,7 +63,7 @@ internal sealed partial class RemoteForm
         peerLabel.DotColor=qualityDot;
         peerLabel.Invalidate(new Rectangle(0,0,peerLabel.Padding.Left,peerLabel.Height));
         var duration=TimeSpan.FromMilliseconds(Math.Max(0,now-sessionConnectedAt));
-        islandMetrics=$"{time}   ·   {fps:F0} FPS   ·   {duration:hh\\:mm\\:ss}";
+        islandMetrics=$"{time}  •  {fps:F0} FPS";
         string rate=host==null?"—":$"{host.ActualKbps/1000d:F2} Mbps";
         string dimensions=host==null?"—":$"{host.Width} × {host.Height}";
         var tip=$"{grade}   ·   {session?.TransportLabel}   ·   {duration:hh\\:mm\\:ss}\r\n"+

@@ -387,19 +387,19 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-4),LogicalToDeviceUnits(21));
         if(Glass!=null)g.DrawImage(Glass,ClientRectangle);
-        using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(168,28,28,30),Color.FromArgb(188,18,18,20),90f);
+        using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(186,255,255,255),Color.FromArgb(214,248,248,252),90f);
         g.FillPath(veil,shape);
-        using var glassEdge=new Pen(Color.FromArgb(36,255,255,255));
+        using var glassEdge=new Pen(Color.FromArgb(150,255,255,255));
         g.DrawPath(glassEdge,shape);
-        using var highlight=new Pen(Color.FromArgb(22,255,255,255));
+        using var highlight=new Pen(Color.FromArgb(90,255,255,255));
         g.DrawLine(highlight,LogicalToDeviceUnits(28),2,Width-LogicalToDeviceUnits(28),2);
-        using var shadow=new Pen(Color.FromArgb(90,0,0,0),2);
+        using var shadow=new Pen(Color.FromArgb(28,0,0,0));
         g.DrawLine(shadow,LogicalToDeviceUnits(22),Height-2,Width-LogicalToDeviceUnits(22),Height-2);
         int[] columns=GetColumnWidths();
-        if(columns.Length>0&&columns[0]>0){
-            int x=Padding.Left+columns[0]-LogicalToDeviceUnits(4);
-            using var divider=new Pen(Color.FromArgb(36,255,255,255));
-            g.DrawLine(divider,x,LogicalToDeviceUnits(10),x,Height-LogicalToDeviceUnits(10));
+        if(columns.Length>2&&columns[0]+columns[1]>0){
+            int x=Padding.Left+columns[0]+columns[1]-LogicalToDeviceUnits(2);
+            using var divider=new Pen(Color.FromArgb(42,0,0,0));
+            g.DrawLine(divider,x,LogicalToDeviceUnits(12),x,Height-LogicalToDeviceUnits(12));
         }
         return backdrop;
     }
@@ -605,17 +605,16 @@ internal sealed class ActionButton : Button
         bool bare=SessionGlass&&SessionBareIcon&&!selected&&!ShowsUpdateProgress;
         bool glow=UpdateGlow&&!ShowsUpdateProgress;
         int inset=(bare?LogicalToDeviceUnits(2):1)+(int)Math.Round(pressAmount);
-        using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),
-            StatusPill?Height/2:LogicalToDeviceUnits(HomePrimary?12:10));
+        int radius=StatusPill||(SessionDanger&&SessionBareIcon==false)?Height/2:LogicalToDeviceUnits(HomePrimary?12:10);
+        using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),radius);
         if((!Quiet&&!bare)||hover>0){
             using Brush fill=bare
-                ? new SolidBrush(Color.FromArgb((int)Math.Round(32*hover),255,242,230))
+                ? new SolidBrush(Color.FromArgb((int)Math.Round(28*hover),60,60,67))
                 : SessionGlass
-                ? new LinearGradientBrush(ClientRectangle,
-                    SessionDanger?Blend(Color.FromArgb(196,57,86),Color.FromArgb(220,70,100),hover):
-                        Blend(selected||ShowsUpdateProgress?Theme.SessionSelectedTop:Theme.SessionButtonTop,
-                            Color.White,hover*.16f),
-                    SessionDanger?Color.FromArgb(161,37,66):selected||ShowsUpdateProgress?Theme.SessionSelectedBottom:Theme.SessionButtonBottom,90f)
+                ? SessionDanger
+                    ? new SolidBrush(Blend(Color.FromArgb(255,69,58),Color.FromArgb(255,105,97),hover))
+                    : new SolidBrush(Blend(selected||ShowsUpdateProgress?Color.FromArgb(226,234,246):Color.FromArgb(255,255,255),
+                        Color.FromArgb(214,224,238),hover))
                 : HomePrimary&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
                     Blend(Color.FromArgb(64,156,255),Color.FromArgb(90,170,255),hover),
@@ -660,9 +659,9 @@ internal sealed class ActionButton : Button
         if(Focused&&ShowFocusCues||!Quiet&&!primary&&!bare||bare&&hover>0||SettingsNavStyle&&Enabled&&hover>0){
             Color line=Focused&&ShowFocusCues||selected?accent:
                 SettingsNavStyle&&Quiet?Blend(background,SettingsNavBorder,hover):Blend(edge,accent,hover*.35f);
-            if(SessionGlass&&!(Focused&&ShowFocusCues))line=SessionDanger?Blend(Color.FromArgb(139,70,94),Color.FromArgb(211,117,147),hover):
-                selected||ShowsUpdateProgress?Theme.SessionSelectedEdge:Blend(Theme.SessionButtonEdge,Theme.SessionSelectedEdge,hover*.55f);
-            if(bare)line=Focused&&ShowFocusCues?accent:Color.FromArgb((int)Math.Round(48*hover),255,232,218);
+            if(SessionGlass&&!(Focused&&ShowFocusCues))line=SessionDanger?Color.FromArgb(70,255,255,255):
+                selected||ShowsUpdateProgress?Color.FromArgb(90,10,132,255):Color.FromArgb((int)Math.Round(36*hover),0,0,0);
+            if(bare)line=Focused&&ShowFocusCues?accent:Color.FromArgb((int)Math.Round(40*hover),0,0,0);
             if(SettingsNavStyle&&Enabled&&selected){
                 using var halo=new Pen(Color.FromArgb(48,10,132,255),3f);
                 g.DrawPath(halo,shape);
