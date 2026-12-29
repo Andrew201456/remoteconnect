@@ -124,6 +124,28 @@ internal static class Native
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetClipCursor(out Rect rect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool ClipCursor(IntPtr rect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr WindowFromPoint(Point point);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetForegroundWindow(IntPtr window);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Rect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetCursorPos(int x, int y);
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -585,6 +607,9 @@ internal static class SecureDesktopHelper
 
     internal static void Run()
     {
+        // Match the desktop app's physical pixels. An unaware helper maps
+        // clicks into the wrong place once a per-monitor window is open.
+        Native.SetProcessDpiAwarenessContext((IntPtr)(-4));
         using var stopping = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stopping.Cancel(); };
         try { ServeControlAsync(stopping.Token).GetAwaiter().GetResult(); }
@@ -794,7 +819,16 @@ internal static class SecureDesktopHelper
         int top = Native.GetSystemMetrics(77);
         int width = Native.GetSystemMetrics(78);
         int height = Native.GetSystemMetrics(79);
+        if (Native.GetClipCursor(out var clip) &&
+            (x < clip.Left || y < clip.Top || x >= clip.Right || y >= clip.Bottom))
+            Native.ClipCursor(IntPtr.Zero);
         Native.SetCursorPos(x, y);
+        bool press = action is 2 or 8 or 32 or 0x80;
+        if (press)
+        {
+            IntPtr target = Native.WindowFromPoint(new Native.Point { X = x, Y = y });
+            if (target != IntPtr.Zero) Native.SetForegroundWindow(target);
+        }
         if (width <= 0 || height <= 0)
         {
             if (action == 0) return true;

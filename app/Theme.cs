@@ -10,10 +10,10 @@ internal static class Theme
         Text=Color.FromArgb(247,246,255), Accent=Color.FromArgb(191,169,255), OnAccent=Color.FromArgb(28,19,49),
         Button=Color.FromArgb(46,45,65), Selected=Color.FromArgb(74,54,121), Danger=Color.FromArgb(87,39,58),
         Hover=Color.FromArgb(61,59,86), Ready=Color.FromArgb(112,229,191), Error=Color.FromArgb(255,154,172),
-        Viewer=Color.FromArgb(10,10,16);
+        Viewer=Color.FromArgb(9,9,11);
 
     // Connected-session palette follows the same deep-violet product identity.
-    internal static readonly Color SessionRail=Color.FromArgb(26,25,39),
+    internal static readonly Color SessionRail=Color.FromArgb(24,24,27),
         SessionLine=Line,SessionButtonTop=Color.FromArgb(55,53,76),
         SessionButtonBottom=Color.FromArgb(38,37,55),SessionButtonEdge=Line,
         SessionSelectedTop=Color.FromArgb(91,64,151),SessionSelectedBottom=Color.FromArgb(52,37,89),
@@ -387,11 +387,12 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-4),LogicalToDeviceUnits(21));
         if(Glass!=null)g.DrawImage(Glass,ClientRectangle);
-        using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(239,41,40,58),Color.FromArgb(250,23,22,34),90f);
+        using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(170,24,24,27),Color.FromArgb(190,9,9,11),90f);
         g.FillPath(veil,shape);
-        using var glassEdge=new LinearGradientBrush(ClientRectangle,Color.FromArgb(114,101,154),Color.FromArgb(68,63,92),12f);
-        using var rim=new Pen(glassEdge);
-        g.DrawPath(rim,shape);
+        using var glassEdge=new Pen(Color.FromArgb(28,255,255,255));
+        g.DrawPath(glassEdge,shape);
+        using var highlight=new Pen(Color.FromArgb(18,255,255,255));
+        g.DrawLine(highlight,LogicalToDeviceUnits(28),2,Width-LogicalToDeviceUnits(28),2);
         using var shadow=new Pen(Color.FromArgb(135,7,5,14),2);
         g.DrawLine(shadow,LogicalToDeviceUnits(22),Height-2,Width-LogicalToDeviceUnits(22),Height-2);
         int[] columns=GetColumnWidths();

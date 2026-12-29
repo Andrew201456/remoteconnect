@@ -643,6 +643,12 @@ internal sealed partial class RemoteForm
         if(integratedFrame!=customFrame){integratedFrame=customFrame;WindowChrome.RefreshFrame(this);}
         homeRoot.Visible=!remote;
         sessionRoot.Visible=remote;
+        if(sessionHud.Parent!=this)Controls.Add(sessionHud);
+        sessionHud.Visible=remote;
+        if(remote){
+            sessionHud.Location=new Point(LogicalToDeviceUnits(16),LogicalToDeviceUnits(14));
+            sessionHud.BringToFront();
+        }
         PositionUpdatePanel();
         if(!remote)FitHomeScale();
         if(sessionRoot is TableLayoutPanel layout){

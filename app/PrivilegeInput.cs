@@ -10,6 +10,9 @@ internal static class PrivilegeInput
     const uint ProcessQueryLimitedInformation = 0x1000;
     const int HighIntegrity = 0x3000;
 
+    static long foregroundCheckedAt;
+    static bool foregroundNeeds;
+
     internal static bool PointNeedsHelper(Point screen)
     {
         if (!OperatingSystem.IsWindows()) return false;
@@ -19,7 +22,11 @@ internal static class PrivilegeInput
     internal static bool ForegroundNeedsHelper()
     {
         if (!OperatingSystem.IsWindows()) return false;
-        return WindowNeedsHelper(GetForegroundWindow());
+        long now = Environment.TickCount64;
+        if (now - foregroundCheckedAt < 80) return foregroundNeeds;
+        foregroundCheckedAt = now;
+        foregroundNeeds = WindowNeedsHelper(GetForegroundWindow());
+        return foregroundNeeds;
     }
 
     static bool WindowNeedsHelper(nint hwnd)

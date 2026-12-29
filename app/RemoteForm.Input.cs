@@ -103,7 +103,12 @@ internal sealed partial class RemoteForm
     bool NeedsElevatedHelper(Packet packet,Rectangle display)
     {
         if(!OperatingSystem.IsWindows()||packet.Type=="release")return false;
-        if(packet.Type is "keyDown" or "keyUp")return PrivilegeInput.ForegroundNeedsHelper();
+        // An elevated foreground window (Task Manager, an installer) keeps the
+        // foreground lock. Medium-integrity clicks outside it are discarded, so
+        // every pointer and key goes through the SYSTEM helper until focus leaves.
+        if(PrivilegeInput.ForegroundNeedsHelper())
+            return packet.Type is "move" or "down" or "up" or "wheel" or "keyDown" or "keyUp";
+        if(packet.Type is "keyDown" or "keyUp")return false;
         if(packet.Type is not ("move" or "down" or "up" or "wheel"))return false;
         if(packet.X is <0 or >10000||packet.Y is <0 or >10000)return false;
         return PrivilegeInput.PointNeedsHelper(VirtualDesktop.ToDesktopPoint(new Point(packet.X,packet.Y),display));
