@@ -387,14 +387,21 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         using var shape=Theme.Round(new Rectangle(1,1,Width-3,Height-4),LogicalToDeviceUnits(21));
         if(Glass!=null)g.DrawImage(Glass,ClientRectangle);
-        using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(186,255,255,255),Color.FromArgb(214,248,248,252),90f);
-        g.FillPath(veil,shape);
-        using var glassEdge=new Pen(Color.FromArgb(150,255,255,255));
-        g.DrawPath(glassEdge,shape);
-        using var highlight=new Pen(Color.FromArgb(90,255,255,255));
-        g.DrawLine(highlight,LogicalToDeviceUnits(28),2,Width-LogicalToDeviceUnits(28),2);
-        using var shadow=new Pen(Color.FromArgb(28,0,0,0));
-        g.DrawLine(shadow,LogicalToDeviceUnits(22),Height-2,Width-LogicalToDeviceUnits(22),Height-2);
+        if(Appearance.Light){
+            using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(186,255,255,255),Color.FromArgb(214,248,248,252),90f);
+            g.FillPath(veil,shape);
+            using var glassEdge=new Pen(Color.FromArgb(150,255,255,255));
+            g.DrawPath(glassEdge,shape);
+            using var highlight=new Pen(Color.FromArgb(90,255,255,255));
+            g.DrawLine(highlight,LogicalToDeviceUnits(28),2,Width-LogicalToDeviceUnits(28),2);
+            using var shadow=new Pen(Color.FromArgb(28,0,0,0));
+            g.DrawLine(shadow,LogicalToDeviceUnits(22),Height-2,Width-LogicalToDeviceUnits(22),Height-2);
+        }else{
+            using var veil=new LinearGradientBrush(ClientRectangle,Color.FromArgb(214,44,44,46),Color.FromArgb(230,28,28,30),90f);
+            g.FillPath(veil,shape);
+            using var glassEdge=new Pen(Color.FromArgb(40,255,255,255));
+            g.DrawPath(glassEdge,shape);
+        }
         int[] columns=GetColumnWidths();
         if(columns.Length>2&&columns[0]+columns[1]>0){
             int x=Padding.Left+columns[0]+columns[1]-LogicalToDeviceUnits(2);

@@ -541,7 +541,7 @@ internal sealed partial class RemoteForm
             button.Padding=Padding.Empty;button.SessionGlass=true;button.SessionDanger=button==remoteStop;
             button.SessionBareIcon=button!=remoteStop;
             button.BackColor=button==remoteStop?Color.FromArgb(255,69,58):Color.Transparent;
-            button.ForeColor=button==remoteStop?Color.White:Color.FromArgb(28,28,30);
+            button.ForeColor=button==remoteStop?Color.White:Appearance.Ink;
             sessionBar.Controls.Add(button,i+3,0);
             monitorTips.SetToolTip(button,button.AccessibleName);
         }

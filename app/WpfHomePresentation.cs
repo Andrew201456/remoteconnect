@@ -124,7 +124,11 @@ internal sealed class WpfHomePresentation : IDisposable
         password.PreviewKeyDown+=Submit;plain.PreviewKeyDown+=Submit;
         BindButton(copy,"Copy","copy","");BindButton(connect,"Connect","arrow-right");
         Find<C.Button>("Connect").SetResourceReference(C.Control.BackgroundProperty,"HomeAccent");
-        copyState=()=>Find<C.Button>("Copy").Content=WpfDesign.Label("",copy is ActionButton {Glyph:ButtonGlyph.Check}?"check":"copy");
+        copyState=()=>{
+            var copyButton=Find<C.Button>("Copy");
+            copyButton.Content=WpfDesign.Label("",copy is ActionButton {Glyph:ButtonGlyph.Check}?"check":"copy");
+            if(copyButton.Content is W.DependencyObject copyVisual)WpfDesign.Ink(copyVisual,Appearance.InkHex);
+        };
         BindButton(settings,"Settings","settings");BindButton(update,"Update","refresh","Έλεγχος νέων εκδόσεων");BindButton(exit,"Exit","exit");
         BindButton(stop,"Stop","pause");BindButton(resume,"Resume","resume");BindButton(retry,"Retry","refresh");
         var historyAction=Find<C.Button>("History");historyAction.Content=WpfDesign.Label("Ιστορικό","history");
@@ -155,6 +159,7 @@ internal sealed class WpfHomePresentation : IDisposable
             bool downloading=progress.Visibility==W.Visibility.Visible;
             SyncUpdateOverlay(downloading,updateProgress.Text,percent);
             Find<C.Button>("Update").Content=WpfDesign.Label(downloading?(percent.HasValue?$"Ενημέρωση · {percent}%":"Ενημέρωση…"):ReleaseCaption,downloading||availableVersion!=null?"download":"refresh");
+            PaintMac();
         };
         Find<C.Button>("Update").IsVisibleChanged+=(_,_)=>{if(!disposed)SyncGlow();};
         Observe(updateProgress,updateState);
@@ -171,7 +176,76 @@ internal sealed class WpfHomePresentation : IDisposable
         root.Loaded+=AnimateHomeEntrance;
         release.Add(()=>root.Loaded-=AnimateHomeEntrance);
         root.SizeChanged+=(_,_)=>ArrangeCards();ArrangeCards();
-
+        PaintMac();
+        Appearance.Changed+=OnAppearance;
+        release.Add(()=>Appearance.Changed-=OnAppearance);
+    }
+    void OnAppearance(){if(!disposed)root.Dispatcher.Invoke(PaintMac);}
+    void PaintMac(){
+        bool light=Appearance.Light;
+        root.Background=light?(M.Brush)root.FindResource("HomeBackdrop"):new M.LinearGradientBrush(
+            (M.Color)M.ColorConverter.ConvertFromString("#242428"),(M.Color)M.ColorConverter.ConvertFromString("#1A1A1C"),new W.Point(0,0),new W.Point(1,1));
+        root.SetValue(C.TextBlock.ForegroundProperty,WpfDesign.Brush(Appearance.InkHex));
+        Find<C.TextBlock>("BrandTitle").Foreground=WpfDesign.Brush(Appearance.InkHex);
+        Find<C.TextBox>("DeviceId").Foreground=WpfDesign.Brush(Appearance.InkHex);
+        Find<C.TextBox>("DeviceId").Background=M.Brushes.Transparent;
+        if(W.LogicalTreeHelper.GetParent(Find<C.TextBox>("DeviceId")) is C.Grid idRow&&W.LogicalTreeHelper.GetParent(idRow) is C.Border idFrame){
+            idFrame.Background=WpfDesign.Brush(Appearance.FieldHex);idFrame.BorderBrush=WpfDesign.Brush(Appearance.LineHex);
+        }
+        Find<C.Border>("HomeFooter").Background=WpfDesign.Brush(Appearance.FooterHex);
+        Find<C.Border>("HomeFooter").BorderBrush=WpfDesign.Brush(Appearance.LineHex);
+        Find<C.Border>("FooterBrand").BorderBrush=WpfDesign.Brush(Appearance.LineHex);
+        foreach(var name in new[]{"History","Settings","Update","Exit"}){
+            var action=Find<C.Button>(name);
+            action.Background=WpfDesign.Brush(Appearance.CardHex);
+            action.BorderBrush=WpfDesign.Brush(Appearance.LineHex);
+            action.Foreground=WpfDesign.Brush(Appearance.InkHex);
+            if(action.Content is W.DependencyObject visual)WpfDesign.Ink(visual,Appearance.InkHex);
+        }
+        if(Find<C.Button>("Copy").Content is W.DependencyObject copy)WpfDesign.Ink(copy,Appearance.InkHex);
+        if(W.LogicalTreeHelper.GetParent(Find<C.TextBlock>("Version")) is C.Border versionHost){
+            versionHost.Background=WpfDesign.Brush(Appearance.CardHex);versionHost.BorderBrush=WpfDesign.Brush(Appearance.LineHex);
+        }
+        Find<C.TextBlock>("Version").Foreground=WpfDesign.Brush(Appearance.MutedHex);
+        Find<C.Border>("UpdateDialog").Background=WpfDesign.Brush(Appearance.CardHex);
+        Find<C.Border>("UpdateDialog").BorderBrush=WpfDesign.Brush(Appearance.LineHex);
+        Find<C.TextBlock>("OverlayTitle").Foreground=WpfDesign.Brush(Appearance.InkHex);
+        Find<C.TextBlock>("OverlayMessage").Foreground=WpfDesign.Brush(Appearance.MutedHex);
+        Find<C.Grid>("UpdateOverlay").Background=WpfDesign.Brush(light?"#99F4F7FB":"#CC121214");
+        foreach(var label in Walk(root).OfType<C.Label>())label.Foreground=WpfDesign.Brush(Appearance.InkHex);
+        foreach(var block in Walk(root).OfType<C.TextBlock>()){
+            if(InsideButton(block))continue;
+            if(block.Name is "PeerPresence" or "PasswordError" or "OverlayPercent" or "HeaderStatus" or "ConnectionStatus")continue;
+            if(block.Name.StartsWith("UpdateStep",StringComparison.Ordinal))continue;
+            if(block.Foreground is not M.SolidColorBrush paint)continue;
+            if(paint.Color.R==10&&paint.Color.G==132)continue;
+            if(paint.Color==M.Color.FromRgb(48,209,88)||paint.Color==M.Color.FromRgb(255,69,58))continue;
+            block.Foreground=WpfDesign.Brush(block.FontWeight==W.FontWeights.SemiBold||block.FontSize>=18?Appearance.InkHex:Appearance.MutedHex);
+        }
+        var arrow=Find<C.StackPanel>("LinkArrow");
+        if(arrow.Children[0] is System.Windows.Shapes.Rectangle left)left.Fill=WpfDesign.Brush(light?"#C7D2E2":"#3A3A3C");
+        if(arrow.Children[2] is System.Windows.Shapes.Rectangle right)right.Fill=WpfDesign.Brush(light?"#C7D2E2":"#3A3A3C");
+        if(arrow.Children[1] is C.Border hub){hub.Background=WpfDesign.Brush(light?"#E8F2FF":"#1C3A5A");hub.BorderBrush=WpfDesign.Brush("#0A84FF");}
+        if(Find<C.Button>("PasswordEye").Content is W.DependencyObject eye)WpfDesign.Ink(eye,Appearance.MutedHex);
+        foreach(var name in new[]{"History","Settings","Update","Exit","Stop","Resume","Retry"}){
+            var action=Find<C.Button>(name);
+            if(name is "History" or "Settings" or "Update" or "Exit"){
+                action.Background=WpfDesign.Brush(Appearance.CardHex);
+                action.BorderBrush=WpfDesign.Brush(Appearance.LineHex);
+                action.Foreground=WpfDesign.Brush(Appearance.InkHex);
+            }
+            if(action.Content is W.DependencyObject visual)WpfDesign.Ink(visual,Appearance.InkHex);
+        }
+    }
+    static bool InsideButton(W.DependencyObject node){
+        for(var parent=W.LogicalTreeHelper.GetParent(node);parent!=null;parent=W.LogicalTreeHelper.GetParent(parent))
+            if(parent is C.Button)return true;
+        return false;
+    }
+    static IEnumerable<W.DependencyObject> Walk(W.DependencyObject node){
+        yield return node;
+        foreach(var child in W.LogicalTreeHelper.GetChildren(node).OfType<W.DependencyObject>())
+            foreach(var nested in Walk(child))yield return nested;
     }
     static M.TranslateTransform EntranceTransform(W.FrameworkElement element)
     {
@@ -388,7 +462,7 @@ internal sealed class WpfHomePresentation : IDisposable
         Find<C.TextBlock>("OverlayMessage").Text=message;
         Find<C.TextBlock>("OverlayPercent").Text=percent.HasValue?$"{percent}%":stage==0?"Αναζήτηση έκδοσης":"Προετοιμασία…";
         Find<C.TextBlock>("OverlayPercent").FontSize=percent.HasValue?30:16;
-        Find<C.TextBlock>("OverlayPercent").Foreground=WpfDesign.Brush("#F5F5F7");
+        Find<C.TextBlock>("OverlayPercent").Foreground=WpfDesign.Brush(Appearance.InkHex);
         Find<C.TextBlock>("OverlayNote").Text=stage==2?"Το FlameDesk θα επανεκκινηθεί για να εφαρμοστεί η ενημέρωση.":"Η διαδικασία συνεχίζεται αυτόματα.";
         Find<C.Button>("OverlayDone").Visibility=W.Visibility.Collapsed;
         Find<W.FrameworkElement>("UpdateSteps").Visibility=W.Visibility.Visible;
@@ -403,7 +477,7 @@ internal sealed class WpfHomePresentation : IDisposable
         for(int i=0;i<3;i++){
             var label=Find<C.TextBlock>("UpdateStep"+i);
             label.Text=(i<stage?"✓  ":"")+(i==0?"Έλεγχος":i==1?"Λήψη":"Εγκατάσταση");
-            label.Foreground=WpfDesign.Brush(i<stage?"#30D158":i==stage?"#1D1D1F":"#8E8E93");
+            label.Foreground=WpfDesign.Brush(i<stage?"#30D158":i==stage?Appearance.InkHex:"#8E8E93");
             label.FontWeight=i==stage?W.FontWeights.SemiBold:W.FontWeights.Normal;
         }
         if(stage!=lastOverlayStage){
@@ -493,16 +567,16 @@ internal sealed class WpfHomePresentation : IDisposable
         root.Resources.MergedDictionaries.Add((W.ResourceDictionary)W.Markup.XamlReader.Parse(HomeResources));
         var button=new W.Style(typeof(C.Button),(W.Style)root.FindResource(typeof(C.Button)));
         button.Setters.Add(new W.Setter(C.Control.BackgroundProperty,(M.Brush)root.FindResource("HomeButton")));
-        button.Setters.Add(new W.Setter(C.Control.ForegroundProperty,WpfDesign.Brush("#1D1D1F")));
-        button.Setters.Add(new W.Setter(C.Control.BorderBrushProperty,WpfDesign.Brush("#E5E5EA")));
+        button.Setters.Add(new W.Setter(C.Control.ForegroundProperty,WpfDesign.Brush(Appearance.InkHex)));
+        button.Setters.Add(new W.Setter(C.Control.BorderBrushProperty,WpfDesign.Brush(Appearance.LineHex)));
         button.Setters.Add(new W.Setter(C.Control.PaddingProperty,new W.Thickness(16,9,16,9)));
         button.Setters.Add(new W.Setter(C.Control.FontSizeProperty,14d));
         button.Setters.Add(new W.Setter(W.FrameworkElement.MinHeightProperty,40d));root.Resources[typeof(C.Button)]=button;
         foreach(var type in new[]{typeof(C.TextBox),typeof(C.PasswordBox)}){
             var field=new W.Style(type,(W.Style)root.FindResource(type));
-            field.Setters.Add(new W.Setter(C.Control.BackgroundProperty,WpfDesign.Brush("#FFFFFF")));
-            field.Setters.Add(new W.Setter(C.Control.ForegroundProperty,WpfDesign.Brush("#1D1D1F")));
-            field.Setters.Add(new W.Setter(C.Control.BorderBrushProperty,WpfDesign.Brush("#E5E5EA")));
+            field.Setters.Add(new W.Setter(C.Control.BackgroundProperty,WpfDesign.Brush(Appearance.CardHex)));
+            field.Setters.Add(new W.Setter(C.Control.ForegroundProperty,WpfDesign.Brush(Appearance.InkHex)));
+            field.Setters.Add(new W.Setter(C.Control.BorderBrushProperty,WpfDesign.Brush(Appearance.LineHex)));
             field.Setters.Add(new W.Setter(C.Control.PaddingProperty,new W.Thickness(14,10,14,10)));
             field.Setters.Add(new W.Setter(W.FrameworkElement.HeightProperty,48d));
             root.Resources[type]=field;
@@ -519,7 +593,7 @@ internal sealed class WpfHomePresentation : IDisposable
         var button=Find<C.Button>(name);
         button.Click+=(_,_)=>source.PerformClick();
         Observe(source,()=>{button.Content=WpfDesign.Label(name=="Update"?ReleaseCaption:caption??source.Text,icon);button.IsEnabled=source.Enabled;
-            if(button.Content is W.DependencyObject visual)WpfDesign.Ink(visual,name=="Connect"?"#FFFFFF":"#1D1D1F");
+            if(button.Content is W.DependencyObject visual)WpfDesign.Ink(visual,name=="Connect"?"#FFFFFF":Appearance.InkHex);
             button.Visibility=source.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
             W.Automation.AutomationProperties.SetName(button,source.AccessibleName??source.Text);
             if(name is "Settings")ArrangeHeaderActions();});

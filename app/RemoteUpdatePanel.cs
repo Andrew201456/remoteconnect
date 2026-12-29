@@ -25,7 +25,7 @@ internal sealed class RemoteUpdatePanel : Control
             bool hc=SystemInformation.HighContrast;
             g.SmoothingMode=SmoothingMode.AntiAlias;
             using var shape=Theme.Round(new Rectangle(1,1,Width-2,Height-2),Width/4);
-            using var fill=new SolidBrush(hc?SystemColors.Control:pressed?Theme.Selected:over?Theme.Hover:Theme.Button);
+            using var fill=new SolidBrush(hc?SystemColors.Control:pressed?Theme.Selected:over?Appearance.Track:Appearance.Field);
             g.FillPath(fill,shape);
             using var pen=new Pen(hc?SystemColors.ControlText:over||Focused?Theme.Text:Theme.Muted,Math.Max(1.5f,Width/18f)){
                 StartCap=LineCap.Round,EndCap=LineCap.Round};
@@ -174,15 +174,15 @@ internal sealed class RemoteUpdatePanel : Control
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         bool hc=SystemInformation.HighContrast;
-        var ink=hc?SystemColors.WindowText:Color.FromArgb(245,245,247);
-        var muted=hc?ink:Color.FromArgb(152,152,157);
+        var ink=hc?SystemColors.WindowText:Appearance.Ink;
+        var muted=hc?ink:Appearance.Muted;
         var accent=hc?ink:Problem?Color.FromArgb(255,69,58):Color.FromArgb(10,132,255);
-        var dim=hc?ink:Color.FromArgb(72,72,74);
+        var dim=hc?ink:Appearance.Track;
         var state=g.Save();
         float scale=(float)Width/LogicalWidth;
         g.ScaleTransform(scale,scale);
         var box=new Rectangle(0,0,LogicalWidth,LogicalHeight);
-        using var fill=new SolidBrush(hc?SystemColors.Window:Color.FromArgb(44,44,46));
+        using var fill=new SolidBrush(hc?SystemColors.Window:Appearance.Card);
         g.FillRectangle(fill,box);
         // Keep vector geometry in DIPs. Rasterize each line once at its final pixel size.
         void Label(string value,float size,int x,int y,int width,int height,Color color,bool bold=false,bool center=false,bool wrap=false){
@@ -210,10 +210,10 @@ internal sealed class RemoteUpdatePanel : Control
             Label("FlameDesk",14,50,11,80,30,ink,true);
             Label(peer,13,143,11,150,30,muted);
             if(version.Length>0)Label(version,13,298,11,118,30,accent,true,true);
-            using var divider=new Pen(hc?dim:Color.FromArgb(28,255,255,255),1f/scale);
+            using var divider=new Pen(hc?dim:Appearance.Light?Color.FromArgb(28,0,0,0):Color.FromArgb(28,255,255,255),1f/scale);
             g.DrawLine(divider,20,52,452,52);
             var ring=new RectangleF(34,78,44,44);
-            using var track=new Pen(hc?SystemColors.GrayText:Color.FromArgb(72,72,74),2.2f);
+            using var track=new Pen(hc?SystemColors.GrayText:Appearance.Track,2.2f);
             g.DrawEllipse(track,ring);
             float sweep=Finished?360:percent.HasValue?360*motion.Fraction:84;
             float start=percent.HasValue||Finished||hc?-90:(Environment.TickCount64%1200)*360f/1200-90;
@@ -245,7 +245,7 @@ internal sealed class RemoteUpdatePanel : Control
                 Step(2,340,"Σύνδεση",90);
             }
         }
-        using var border=new Pen(hc?ink:Color.FromArgb(36,255,255,255),1f/scale);
+        using var border=new Pen(hc?ink:Appearance.Light?Color.FromArgb(40,0,0,0):Color.FromArgb(36,255,255,255),1f/scale);
         using var path=Theme.Round(new Rectangle(1,1,LogicalWidth-2,LogicalHeight-2),14);
         g.DrawPath(border,path);
         g.Restore(state);

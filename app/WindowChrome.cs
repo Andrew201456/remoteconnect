@@ -12,9 +12,9 @@ internal static class WindowChrome
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)||SystemInformation.HighContrast||
             !form.IsHandleCreated||form.FormBorderStyle==FormBorderStyle.None)return;
-        Set(form.Handle,ImmersiveDarkMode,1);
-        Set(form.Handle,CaptionColor,ColorTranslator.ToWin32(Theme.Night));
-        Set(form.Handle,TextColor,ColorTranslator.ToWin32(Theme.Text));
+        Set(form.Handle,ImmersiveDarkMode,Appearance.Light?0:1);
+        Set(form.Handle,CaptionColor,ColorTranslator.ToWin32(Appearance.Canvas));
+        Set(form.Handle,TextColor,ColorTranslator.ToWin32(Appearance.Ink));
         Set(form.Handle,CornerPreference,Round);
     }
 

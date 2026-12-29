@@ -25,19 +25,24 @@ internal sealed class WpfSettingsPresentation : IDisposable
     static W.Thickness T(double v)=>new(v);
     static C.TextBlock Text(string text,double size=14,bool strong=false)=>new(){
         Text=text,FontSize=size,FontWeight=strong?W.FontWeights.SemiBold:W.FontWeights.Normal,
-        Foreground=B(strong?"#1D1D1F":"#6E6E73"),TextWrapping=W.TextWrapping.Wrap
+        Foreground=B(strong?Appearance.InkHex:Appearance.MutedHex),TextWrapping=W.TextWrapping.Wrap
     };
     internal WpfSettingsPresentation(SettingsWorkspace source,F.Form owner){this.source=source;this.owner=owner;}
     internal void Attach(){
         if(F.SystemInformation.HighContrast)return;
         foreach(var input in Descendants(source).OfType<F.TextBox>().Where(x=>x.UseSystemPasswordChar))passwordInputs.Add(input);
         InstallDarkResources(root);
-        root.Background=new M.LinearGradientBrush(B("#E7F1FF").Color,B("#F7F8FC").Color,new W.Point(0,0),new W.Point(1,1));
         root.SetValue(W.Input.KeyboardNavigation.TabNavigationProperty,W.Input.KeyboardNavigationMode.Cycle);
         root.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new W.GridLength(228)});
         root.SizeChanged+=(_,_)=>{root.ColumnDefinitions[0].Width=new W.GridLength(root.ActualWidth<760?196:228);page.Margin=T(root.ActualWidth<760?16:28);};
         root.ColumnDefinitions.Add(new C.ColumnDefinition());
-        var side=new C.Border{Background=B("#E8F3FC"),BorderBrush=B("#D7E3F2"),BorderThickness=new W.Thickness(0,0,1,0),Padding=new W.Thickness(14,18,12,16),Child=new C.ScrollViewer{Content=nav,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=C.ScrollBarVisibility.Disabled}};
+        var side=new C.Border{BorderThickness=new W.Thickness(0,0,1,0),Padding=new W.Thickness(16,16,12,16),Child=new C.ScrollViewer{Content=nav,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=C.ScrollBarVisibility.Disabled}};
+        side.Name="SettingsSide";
+        var lights=new C.StackPanel{Orientation=C.Orientation.Horizontal,Margin=new W.Thickness(4,0,0,18)};
+        lights.Children.Add(Traffic("Κλείσιμο","#FF5F57",()=>owner.Close()));
+        lights.Children.Add(Traffic("Ελαχιστοποίηση","#FEBC2E",()=>owner.WindowState=F.FormWindowState.Minimized));
+        lights.Children.Add(Traffic("Μεγιστοποίηση","#28C840",()=>owner.WindowState=owner.WindowState==F.FormWindowState.Maximized?F.FormWindowState.Normal:F.FormWindowState.Maximized));
+        nav.Children.Add(lights);
         var brand=new C.StackPanel{Orientation=C.Orientation.Horizontal,Margin=new W.Thickness(4,0,0,18)};
         var logo=AppBrand.CreateLogo(30);logo.Margin=new W.Thickness(0,0,9,0);brand.Children.Add(logo);
         brand.Children.Add(Text(Program.AppName,18,true));nav.Children.Add(brand);
@@ -55,7 +60,31 @@ internal sealed class WpfSettingsPresentation : IDisposable
         host.Child=root;owner.Controls.Add(host);host.BringToFront();
         owner.Shown+=OnShown;
         source.EnabledChanged+=OnSourceEnabled;
+        Appearance.Changed+=OnAppearance;
+        if(owner.FormBorderStyle==F.FormBorderStyle.None){
+            side.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount<2)WindowChrome.BeginMoveOrResize(owner,2);};
+            root.PreviewMouseLeftButtonDown+=(_,e)=>{
+                if(owner.WindowState!=F.FormWindowState.Normal)return;
+                var point=e.GetPosition(root);
+                int hit=WindowChrome.ResizeHit(point.X,point.Y,root.ActualWidth,root.ActualHeight,8);
+                if(hit==0)return;e.Handled=true;WindowChrome.BeginMoveOrResize(owner,hit);
+            };
+        }
+        ApplyChrome();
         Select(active);
+    }
+    void OnAppearance(){if(disposed)return;root.Dispatcher.Invoke(()=>{ApplyChrome();Select(active);});}
+    void ApplyChrome(){
+        root.Background=new M.LinearGradientBrush(B(Appearance.Light?"#F7FBFF":"#242428").Color,B(Appearance.CanvasHex).Color,new W.Point(0,0),new W.Point(1,1));
+        if(root.Children.OfType<C.Border>().FirstOrDefault() is C.Border side){
+            side.Background=new M.LinearGradientBrush(B(Appearance.Light?"#F8FBFF":"#2C2C2E").Color,B(Appearance.Light?"#F3F6F4":"#242426").Color,new W.Point(0,0),new W.Point(0,1));
+            side.BorderBrush=B(Appearance.LineHex);
+        }
+    }
+    C.Button Traffic(string tip,string hex,Action click){
+        var button=new C.Button{Width=14,Height=14,MinHeight=14,MinWidth=14,Padding=T(0),Margin=new W.Thickness(0,0,8,0),Background=B(hex),BorderThickness=T(0),ToolTip=tip,Focusable=false};
+        W.Automation.AutomationProperties.SetName(button,tip);
+        button.Click+=(_,_)=>click();return button;
     }
     void OnSourceEnabled(object? sender,EventArgs e)=>root.IsEnabled=source.Enabled;
     void OnShown(object? sender,EventArgs e)=>Select(active);
@@ -78,10 +107,10 @@ internal sealed class WpfSettingsPresentation : IDisposable
     void PaintNav(C.Button link,string key,bool selected){
         link.Background=selected?B("#0A84FF"):M.Brushes.Transparent;
         link.BorderBrush=M.Brushes.Transparent;
-        link.Foreground=selected?B("#FFFFFF"):B("#1D1D1F");
+        link.Foreground=selected?B("#FFFFFF"):B(Appearance.InkHex);
         W.Automation.AutomationProperties.SetItemStatus(link,selected?"Επιλεγμένο":"");
         if(link.Content is W.DependencyObject content)
-            WpfDesign.Ink(content,selected?"#FFFFFF":key switch{"access" or "display"=>"#0A84FF","audio" or "files"=>"#5856D6","about"=>"#30D158",_=>"#8E8E93"});
+            WpfDesign.Ink(content,selected?"#FFFFFF":key switch{"access" or "display"=>"#0A84FF","audio"=>"#5E5CE6","files"=>"#FF9F0A","advanced"=>"#8E8E93","about"=>"#30D158",_=>"#8E8E93"});
     }
     static C.Button Button(string title,Action click){
         var button=new C.Button{Content=title,HorizontalContentAlignment=W.HorizontalAlignment.Center,MinHeight=44,Padding=new W.Thickness(16,10,16,10)};
@@ -102,8 +131,8 @@ internal sealed class WpfSettingsPresentation : IDisposable
     void Render(F.Control c,C.Panel parent){
         if(c is F.TextBox input){
             if(passwordInputs.Contains(input)){
-                var password=new C.PasswordBox{Password=input.Text,MaxLength=input.MaxLength,Background=B("#FFFFFF"),Foreground=B("#1D1D1F"),BorderBrush=B("#E5E5EA"),Padding=T(10),FontSize=16};
-                var plain=new C.TextBox{Text=input.Text,MaxLength=input.MaxLength,Background=B("#FFFFFF"),Foreground=B("#1D1D1F"),BorderBrush=B("#E5E5EA"),Padding=T(10),FontSize=16};
+                var password=new C.PasswordBox{Password=input.Text,MaxLength=input.MaxLength,Background=B(Appearance.FieldHex),Foreground=B(Appearance.InkHex),BorderBrush=B(Appearance.LineHex),CaretBrush=B("#0A84FF"),Padding=T(10),FontSize=16};
+                var plain=new C.TextBox{Text=input.Text,MaxLength=input.MaxLength,Background=B(Appearance.FieldHex),Foreground=B(Appearance.InkHex),BorderBrush=B(Appearance.LineHex),CaretBrush=B("#0A84FF"),Padding=T(10),FontSize=16};
                 var holder=new C.Grid();holder.Children.Add(password);holder.Children.Add(plain);
                 bool syncing=false;
                 password.PasswordChanged+=(_,_)=>{if(!syncing)input.Text=password.Password;};
@@ -121,7 +150,7 @@ internal sealed class WpfSettingsPresentation : IDisposable
             }
             var field=new C.TextBox{Text=input.Text,IsReadOnly=input.ReadOnly,MaxLength=input.MaxLength,AcceptsReturn=input.Multiline,TextWrapping=W.TextWrapping.Wrap,
                 VerticalScrollBarVisibility=input.Multiline?C.ScrollBarVisibility.Auto:C.ScrollBarVisibility.Disabled,
-                MinHeight=input.Multiline?100:40,Padding=T(10),Background=B("#FFFFFF"),Foreground=B("#1D1D1F"),BorderBrush=B("#E5E5EA"),FontSize=15};
+                MinHeight=input.Multiline?100:40,Padding=T(10),Background=B(Appearance.FieldHex),Foreground=B(Appearance.InkHex),BorderBrush=B(Appearance.LineHex),CaretBrush=B("#0A84FF"),FontSize=15};
             W.Automation.AutomationProperties.SetName(field,input.AccessibleName??input.PlaceholderText);
             field.TextChanged+=(_,_)=>{if(input.Text!=field.Text)input.Text=field.Text;};
             Watch(input,field,()=>{if(field.Text!=input.Text)field.Text=input.Text;field.IsEnabled=input.Enabled;});Add(parent,field);return;
@@ -135,14 +164,14 @@ internal sealed class WpfSettingsPresentation : IDisposable
             toggle.Click+=(_,_)=>check.Checked=toggle.IsChecked==true;
             void SyncCheck(){toggle.IsChecked=check.Checked;toggle.IsEnabled=check.Enabled;label.Text=check.Text;}
             EventHandler handler=(_,_)=>{if(!disposed)foreach(var sync in refresh.ToArray())sync();};check.CheckedChanged+=handler;unsubscribe.Add(()=>check.CheckedChanged-=handler);
-            var surfaceRow=new C.Border{Child=row,Background=B("#FFFFFF"),BorderBrush=B("#E6E8EE"),BorderThickness=new W.Thickness(1),CornerRadius=new W.CornerRadius(12),Padding=new W.Thickness(14,6,10,6)};
+            var surfaceRow=new C.Border{Child=row,Background=B(Appearance.CardHex),BorderBrush=B(Appearance.LineHex),BorderThickness=new W.Thickness(1),CornerRadius=new W.CornerRadius(12),Padding=new W.Thickness(14,6,10,6)};
             Watch(check,surfaceRow,SyncCheck);Add(parent,surfaceRow);return;
         }
         if(c is F.Button button){
             var action=Button(button.Text,()=>{button.PerformClick();if(!disposed&&!owner.IsDisposed)foreach(var sync in refresh.ToArray())sync();});
             if(button.Text.StartsWith("Αποθήκευση",StringComparison.Ordinal)){action.Background=(M.Brush)root.FindResource("Accent");action.Foreground=B("#FFFFFF");action.BorderBrush=B("#0A84FF");}
             else if(button.Text.StartsWith("Απενεργοποίηση",StringComparison.Ordinal)){action.Background=B("#FFF1F0");action.Foreground=B("#FF3B30");action.BorderBrush=B("#FFD5D2");}
-            else{action.Background=B("#FFFFFF");action.Foreground=B("#1D1D1F");action.BorderBrush=B("#E5E5EA");}
+            else{action.Background=B(Appearance.CardHex);action.Foreground=B(Appearance.InkHex);action.BorderBrush=B(Appearance.LineHex);}
             Watch(button,action,()=>{action.Content=button.Text;action.IsEnabled=button.Enabled;action.Visibility=button.Visible?W.Visibility.Visible:W.Visibility.Collapsed;});
             Add(parent,action);return;
         }
@@ -153,13 +182,14 @@ internal sealed class WpfSettingsPresentation : IDisposable
         }
         if(c is Surface surface&&surface.Name=="SettingsCard"){
             var content=new C.StackPanel();
-            var card=new C.Border{Child=content,Padding=T(root.ActualWidth<760?16:20),Background=B("#FFFFFF"),BorderBrush=B("#E6E8EE"),BorderThickness=new W.Thickness(1),CornerRadius=new W.CornerRadius(16)};
+            var card=new C.Border{Child=content,Padding=T(root.ActualWidth<760?16:20),Background=B(Appearance.CardHex),BorderBrush=B(Appearance.LineHex),BorderThickness=new W.Thickness(1),CornerRadius=new W.CornerRadius(16),
+                Effect=new M.Effects.DropShadowEffect{BlurRadius=22,ShadowDepth=1,Opacity=Appearance.Light?0.08:0.22,Color=M.Colors.Black}};
             foreach(F.Control child in surface.Controls)Render(child,content);Add(parent,card);return;
         }
         foreach(F.Control child in c.Controls)Render(child,parent);
     }
     public void Dispose(){
-        if(disposed)return;disposed=true;owner.Shown-=OnShown;source.EnabledChanged-=OnSourceEnabled;
+        if(disposed)return;disposed=true;owner.Shown-=OnShown;source.EnabledChanged-=OnSourceEnabled;Appearance.Changed-=OnAppearance;
         foreach(var release in unsubscribe)release();unsubscribe.Clear();refresh.Clear();
         if(!host.IsDisposed){host.Child=null;host.Dispose();}
     }
