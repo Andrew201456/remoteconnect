@@ -559,22 +559,11 @@ internal sealed partial class RemoteForm
         busy=true;if(listening)End("Ρυθμίσεις");UpdateButtons();
         try{
             var area=Screen.FromControl(this).WorkingArea;
-            bool macWindow=!SystemInformation.HighContrast;
             using var form=new Form{Text=$"{Program.AppName} — Ρυθμίσεις",
                 ClientSize=new Size(Math.Min(1030,Math.Max(580,area.Width-80)),Math.Min(760,Math.Max(420,area.Height-90))),
-                MinimumSize=new Size(700,480),StartPosition=FormStartPosition.CenterParent,
-                FormBorderStyle=macWindow?FormBorderStyle.None:FormBorderStyle.Sizable,
+                MinimumSize=new Size(700,480),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.Sizable,
                 MaximizeBox=true,MinimizeBox=false,Font=Font,BackColor=Appearance.Canvas,ForeColor=Appearance.Ink,Icon=FlameMark.AppIcon};
-            if(macWindow){
-                void RoundSettings(){
-                    form.Region?.Dispose();
-                    if(form.WindowState==FormWindowState.Maximized){form.Region=null;return;}
-                    using var shape=Theme.Round(new Rectangle(0,0,Math.Max(1,form.ClientSize.Width),Math.Max(1,form.ClientSize.Height)),16);
-                    form.Region=new Region(shape);
-                }
-                form.Shown+=(_,_)=>RoundSettings();
-                form.Resize+=(_,_)=>RoundSettings();
-            }else form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
+            form.HandleCreated+=(_,_)=>WindowChrome.Apply(form);
             var box=new SettingsWorkspace();
             var startWithWindows=new SettingsToggle{Name="StartWithWindows",Text="Άνοιγμα μαζί με τα Windows στο tray",AutoSize=true};
             var startupError=Theme.Caption(string.Empty,9);

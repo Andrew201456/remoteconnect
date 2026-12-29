@@ -36,13 +36,8 @@ internal sealed class WpfSettingsPresentation : IDisposable
         root.ColumnDefinitions.Add(new C.ColumnDefinition{Width=new W.GridLength(228)});
         root.SizeChanged+=(_,_)=>{root.ColumnDefinitions[0].Width=new W.GridLength(root.ActualWidth<760?196:228);page.Margin=T(root.ActualWidth<760?16:28);};
         root.ColumnDefinitions.Add(new C.ColumnDefinition());
-        var side=new C.Border{BorderThickness=new W.Thickness(0,0,1,0),Padding=new W.Thickness(16,16,12,16),Child=new C.ScrollViewer{Content=nav,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=C.ScrollBarVisibility.Disabled}};
+        var side=new C.Border{BorderThickness=new W.Thickness(0,0,1,0),Padding=new W.Thickness(16,18,12,16),Child=new C.ScrollViewer{Content=nav,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=C.ScrollBarVisibility.Disabled}};
         side.Name="SettingsSide";
-        var lights=new C.StackPanel{Orientation=C.Orientation.Horizontal,Margin=new W.Thickness(4,0,0,18)};
-        lights.Children.Add(Traffic("Κλείσιμο","#FF5F57",()=>owner.Close()));
-        lights.Children.Add(Traffic("Ελαχιστοποίηση","#FEBC2E",()=>owner.WindowState=F.FormWindowState.Minimized));
-        lights.Children.Add(Traffic("Μεγιστοποίηση","#28C840",()=>owner.WindowState=owner.WindowState==F.FormWindowState.Maximized?F.FormWindowState.Normal:F.FormWindowState.Maximized));
-        nav.Children.Add(lights);
         var brand=new C.StackPanel{Orientation=C.Orientation.Horizontal,Margin=new W.Thickness(4,0,0,18)};
         var logo=AppBrand.CreateLogo(30);logo.Margin=new W.Thickness(0,0,9,0);brand.Children.Add(logo);
         brand.Children.Add(Text(Program.AppName,18,true));nav.Children.Add(brand);
@@ -61,15 +56,6 @@ internal sealed class WpfSettingsPresentation : IDisposable
         owner.Shown+=OnShown;
         source.EnabledChanged+=OnSourceEnabled;
         Appearance.Changed+=OnAppearance;
-        if(owner.FormBorderStyle==F.FormBorderStyle.None){
-            side.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount<2)WindowChrome.BeginMoveOrResize(owner,2);};
-            root.PreviewMouseLeftButtonDown+=(_,e)=>{
-                if(owner.WindowState!=F.FormWindowState.Normal)return;
-                var point=e.GetPosition(root);
-                int hit=WindowChrome.ResizeHit(point.X,point.Y,root.ActualWidth,root.ActualHeight,8);
-                if(hit==0)return;e.Handled=true;WindowChrome.BeginMoveOrResize(owner,hit);
-            };
-        }
         ApplyChrome();
         Select(active);
     }
@@ -80,11 +66,6 @@ internal sealed class WpfSettingsPresentation : IDisposable
             side.Background=new M.LinearGradientBrush(B(Appearance.Light?"#F8FBFF":"#2C2C2E").Color,B(Appearance.Light?"#F3F6F4":"#242426").Color,new W.Point(0,0),new W.Point(0,1));
             side.BorderBrush=B(Appearance.LineHex);
         }
-    }
-    C.Button Traffic(string tip,string hex,Action click){
-        var button=new C.Button{Width=14,Height=14,MinHeight=14,MinWidth=14,Padding=T(0),Margin=new W.Thickness(0,0,8,0),Background=B(hex),BorderThickness=T(0),ToolTip=tip,Focusable=false};
-        W.Automation.AutomationProperties.SetName(button,tip);
-        button.Click+=(_,_)=>click();return button;
     }
     void OnSourceEnabled(object? sender,EventArgs e)=>root.IsEnabled=source.Enabled;
     void OnShown(object? sender,EventArgs e)=>Select(active);
