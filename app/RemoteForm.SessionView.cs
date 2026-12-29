@@ -387,7 +387,7 @@ internal sealed partial class RemoteForm
             !(session?.DesktopStatus==true&&latestDesktop?.Desktop is {Epoch:>0,Available:false})&&
             (age<=(session?.StreamV4==true?7500:3500)||
              latestDesktop is { } recent&&now-Interlocked.Read(ref recent.IdleAt)<3500);
-        SetSessionDot(healthy?Color.FromArgb(73,211,143):CanControl?Color.FromArgb(239,78,87):Theme.Muted);
+        SetSessionDot(healthy?Theme.Ready:CanControl?Theme.Error:Theme.Muted);
         double fps=receivedFrames*1000.0/elapsed;
         UpdateIslandMetrics(fps,healthy,now);
         RefreshSessionStatus();
@@ -698,12 +698,12 @@ internal sealed partial class RemoteForm
                 StartPosition=FormStartPosition.Manual;
                 TopMost=true;
                 AutoScaleMode=AutoScaleMode.None;
-                BackColor=Color.FromArgb(37,36,49);
+                BackColor=Theme.Card;
                 ClientSize=LogicalToDeviceUnits(new Size(318,78));
                 var area=Screen.PrimaryScreen?.WorkingArea??SystemInformation.WorkingArea;
                 Location=new Point(area.Right-Width-12,area.Bottom-Height-12);
                 var title=new Label{Text=Program.AppName+"  •  Ενεργή σύνδεση",
-                    ForeColor=Color.FromArgb(201,184,255),Font=new Font("Segoe UI",10,FontStyle.Bold),
+                    ForeColor=Theme.Accent,Font=new Font("Segoe UI",10,FontStyle.Bold),
                     TextAlign=ContentAlignment.BottomLeft,Dock=DockStyle.Top,Height=Height/2};
                 var body=new Label{Text="Νέα σύνδεση από "+peer,ForeColor=Color.White,
                     Font=new Font("Segoe UI",10),TextAlign=ContentAlignment.MiddleLeft,Dock=DockStyle.Fill};

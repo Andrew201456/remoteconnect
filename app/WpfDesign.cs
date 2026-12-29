@@ -13,8 +13,7 @@ internal static class WpfDesign
         root.UseLayoutRounding=true;
         root.SnapsToDevicePixels=true;
         M.TextOptions.SetTextFormattingMode(root,M.TextFormattingMode.Display);
-        M.TextOptions.SetTextRenderingMode(root,M.TextRenderingMode.ClearType);
-        M.RenderOptions.SetClearTypeHint(root,M.ClearTypeHint.Enabled);
+        M.TextOptions.SetTextRenderingMode(root,M.TextRenderingMode.Grayscale);
         root.SetValue(C.TextBlock.FontFamilyProperty,new M.FontFamily("Segoe UI"));
         root.SetValue(C.TextBlock.ForegroundProperty,Brush("#F7F6FF"));
         root.SetValue(C.TextBlock.FontSizeProperty,14d);
@@ -51,6 +50,7 @@ internal static class WpfDesign
             "display"=>"M4,3 L20,3 Q22,3 22,5 L22,16 Q22,18 20,18 L4,18 Q2,18 2,16 L2,5 Q2,3 4,3 Z M12,18 L12,22 M8,22 L16,22",
             "audio"=>"M3,9 L7,9 13,4 13,20 7,15 3,15 Z M17,7 Q23,12 17,17",
             "files"=>"M2,6 Q2,4 4,4 L9,4 12,7 20,7 Q22,7 22,9 L22,18 Q22,20 20,20 L4,20 Q2,20 2,18 Z M2,10 L22,10",
+            "trash"=>"M3,6 L21,6 M9,6 L9,3 15,3 15,6 M5,6 L6,20 Q6,21 8,21 L16,21 Q18,21 18,20 L19,6 M10,10 L10,17 M14,10 L14,17",
             "pause"=>"M8,5 L8,19 M16,5 L16,19",
             "resume"=>"M6,4 L20,12 6,20 Z",
             "disconnect"=>"M8,4 L12,8 8,12 M16,12 L12,16 16,20 M2,12 L8,12 M16,12 L22,12",
@@ -90,7 +90,7 @@ internal static class WpfDesign
  <LinearGradientBrush x:Key="Backdrop" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#1B1929"/><GradientStop Color="#11111A" Offset=".48"/><GradientStop Color="#151521" Offset="1"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="Glass" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#262538"/><GradientStop Color="#1C1C29" Offset="1"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="Accent" StartPoint="0,0" EndPoint="1,.8"><GradientStop Color="#8052DD"/><GradientStop Color="#7044CD" Offset=".55"/><GradientStop Color="#6339BD" Offset="1"/></LinearGradientBrush>
- <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{StaticResource Glass}"/><Setter Property="BorderBrush" Value="#3D3B51"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="22"/><Setter Property="Padding" Value="26"/></Style>
+ <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{StaticResource Glass}"/><Setter Property="BorderBrush" Value="#3D3B51"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="18"/><Setter Property="Padding" Value="26"/></Style>
  <LinearGradientBrush x:Key="ButtonGlass" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#353348"/><GradientStop Offset="1" Color="#282739"/></LinearGradientBrush>
  <Style TargetType="ToolTip"><Setter Property="Background" Value="#292839"/><Setter Property="Foreground" Value="#F7F6FF"/><Setter Property="BorderBrush" Value="#48465F"/><Setter Property="Padding" Value="11,7"/><Setter Property="FontSize" Value="13"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>
  <Style TargetType="Button">
@@ -104,7 +104,7 @@ internal static class WpfDesign
    </Border>
    <ControlTemplate.Triggers>
     <Trigger Property="IsMouseOver" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Highlight" Storyboard.TargetProperty="Opacity" To=".075" Duration="0:0:0.12" DecelerationRatio=".85"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Highlight" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12" DecelerationRatio=".85"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger>
-    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#E0C0FF"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#B9A1FF"/></Trigger>
     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Press" Property="Opacity" Value=".17"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".63"/></Trigger>
    </ControlTemplate.Triggers>

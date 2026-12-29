@@ -1592,6 +1592,7 @@ using(var streamMenu=new LiveSessionMenu(optionEvents.Add,volumeEvents.Add)){
             "visible settings actions fit entirely inside the popup");
     }
     CheckPopupGeometry();
+    CaptureSurface(panel,"session-settings");
     Check(!buttons.Any(x=>x.Name=="SessionPermissionRequest"),"settings do not advertise unsupported privilege elevation");
     Check(new[]{"ΠΡΟΦΙΛ ΡΟΗΣ","ΟΘΟΝΗ & ΠΡΟΒΟΛΗ","Ήχος","Μεταφορά αρχείων"}.All(title=>Children(panel).OfType<Label>().Any(l=>l.Text==title)),
         "settings separate stream, display, sound and files");
@@ -2276,6 +2277,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         }
         int fullCardHeight=updateCard.Height;
         collapse.PerformClick();
+        CaptureSurface(updateCard,"session-progress-compact");
         Check(updateCard.Compact&&updateCard.Height<fullCardHeight/2&&updateCard.Percent==42&&!updateButton.Enabled,
             "collapsing the remote update keeps the existing operation and percentage");
         collapse.PerformClick();
@@ -2463,6 +2465,7 @@ using(var incoming=new Session("notice-test",true){Authenticated=true,PeerId="12
     RestoreNotice();
     Check(NoticeConnected()&&notice.WindowState==FormWindowState.Normal&&!FlashRequested(),
         "opening the taskbar window stops flashing without reconnecting");
+    CaptureSurface(notice,"session-access");
     var noticeSize=notice.ClientSize;
     bool stableNotice=true;
     for(int cycle=0;cycle<20;cycle++){

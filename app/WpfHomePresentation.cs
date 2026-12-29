@@ -184,17 +184,17 @@ internal sealed class WpfHomePresentation : IDisposable
         // A short staggered reveal makes the home screen feel intentional without
         // running a permanent animation loop or touching the remote video pipeline.
         var sequence=new (string Name,int Delay,int Distance)[]{
-            ("HomeHeaderFrame",0,8),
-            ("LocalCard",90,16),("RemoteCard",165,16)};
+            ("HomeHeaderFrame",0,4),
+            ("LocalCard",35,6),("RemoteCard",65,6)};
         foreach(var item in sequence){
             var element=Find<W.FrameworkElement>(item.Name);
             if(element.Visibility!=W.Visibility.Visible)continue;
             var slide=EntranceTransform(element);
-            var fade=new M.Animation.DoubleAnimation(0,1,TimeSpan.FromMilliseconds(420)){
+            var fade=new M.Animation.DoubleAnimation(0,1,TimeSpan.FromMilliseconds(190)){
                 BeginTime=TimeSpan.FromMilliseconds(item.Delay),
                 EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut},
                 FillBehavior=M.Animation.FillBehavior.Stop};
-            var rise=new M.Animation.DoubleAnimation(item.Distance,0,TimeSpan.FromMilliseconds(430)){
+            var rise=new M.Animation.DoubleAnimation(item.Distance,0,TimeSpan.FromMilliseconds(200)){
                 BeginTime=TimeSpan.FromMilliseconds(item.Delay),
                 EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut},
                 FillBehavior=M.Animation.FillBehavior.Stop};
@@ -556,8 +556,8 @@ internal sealed class WpfHomePresentation : IDisposable
    <Grid Name="Cards" Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width=".95*"/><ColumnDefinition Width="1.05*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Border Grid.Row="{Binding Path=(Grid.Row),ElementName=LocalCard}" Grid.Column="{Binding Path=(Grid.Column),ElementName=LocalCard}" Margin="{Binding Margin,ElementName=LocalCard}" Opacity="{Binding Opacity,ElementName=LocalCard}" Background="#0C0B14" CornerRadius="18" IsHitTestVisible="False"><Border.Effect><DropShadowEffect Color="#03030A" BlurRadius="18" ShadowDepth="5" Opacity=".26"/></Border.Effect></Border>
     <Border Name="LocalCard"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <Grid Margin="0,0,0,24"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="LocalIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Name="LocalTitle" Text="Ο υπολογιστής μου" FontSize="23" FontWeight="SemiBold"/><TextBlock Name="DeviceName" Foreground="#BAB8CF" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/></StackPanel></Grid>
-     <StackPanel Grid.Row="1"><TextBlock Text="Το ID σου" FontSize="14" FontWeight="SemiBold" Foreground="#C6B3FF" Margin="0,0,0,9"/>
+     <Grid Margin="0,0,0,20"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="LocalIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Name="LocalTitle" Text="Ο υπολογιστής μου" FontSize="23" FontWeight="SemiBold"/><TextBlock Name="DeviceName" Foreground="#C5C3D9" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/></StackPanel></Grid>
+     <StackPanel Grid.Row="1"><TextBlock Text="Το ID σου" FontSize="14" FontWeight="SemiBold" Foreground="#D8D7E9" Margin="0,0,0,7"/>
       <Border CornerRadius="13" BorderBrush="#63528A" BorderThickness="1" Background="#1A1829"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Name="DeviceId" Height="78" MinHeight="0" FontFamily="Segoe UI Semibold" FontSize="36" Background="Transparent" BorderThickness="0" Padding="16,12" VerticalContentAlignment="Center" AutomationProperties.Name="Το ID μου"/><Button Name="Copy" Grid.Column="1" Width="52" Height="52" MinHeight="0" VerticalAlignment="Center" HorizontalContentAlignment="Center" Margin="0,0,12,0" Padding="0" Background="{DynamicResource HomeIcon}" BorderBrush="#A783E8" ToolTip="Αντιγραφή του ID"/></Grid></Border>
       <TextBlock Text="Δώσε αυτό το ID στο άτομο που θα σε υποστηρίξει." Foreground="#C2C1D5" FontSize="14" Margin="0,12,0,0" TextWrapping="Wrap"/>
      </StackPanel>
@@ -567,10 +567,10 @@ internal sealed class WpfHomePresentation : IDisposable
     </Grid></Border>
     <Border Grid.Row="{Binding Path=(Grid.Row),ElementName=RemoteCard}" Grid.Column="{Binding Path=(Grid.Column),ElementName=RemoteCard}" Margin="{Binding Margin,ElementName=RemoteCard}" Opacity="{Binding Opacity,ElementName=RemoteCard}" Background="#0C0B14" CornerRadius="18" IsHitTestVisible="False"><Border.Effect><DropShadowEffect Color="#03030A" BlurRadius="18" ShadowDepth="5" Opacity=".26"/></Border.Effect></Border>
     <Border Name="RemoteCard" Grid.Column="1"><StackPanel>
-     <Grid Name="RemoteHeading" Margin="0,0,0,20"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="RemoteIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Name="RemoteTitle" Text="Σύνδεση σε άλλο PC" FontSize="23" FontWeight="SemiBold"/><TextBlock Text="Συμπλήρωσε τα στοιχεία του άλλου υπολογιστή." FontSize="12" Foreground="#BAB8CF" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Grid>
-     <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Label Target="{Binding ElementName=PeerId}" Content="ID υπολογιστή" Foreground="#D8D7E9" FontSize="13" FontWeight="SemiBold" Padding="0" VerticalAlignment="Center"/><Border Name="PeerPresenceBadge" Grid.Column="1" CornerRadius="9" Padding="8,3" BorderThickness="1" Visibility="Collapsed" Background="#392B59" BorderBrush="#A783E8"><TextBlock Name="PeerPresence" FontSize="11" FontWeight="SemiBold" Foreground="#C9B2FF"/></Border></Grid>
+     <Grid Name="RemoteHeading" Margin="0,0,0,20"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Style="{DynamicResource IconBadge}" Margin="0,0,12,0"><ContentControl Name="RemoteIcon"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Name="RemoteTitle" Text="Σύνδεση σε άλλο PC" FontSize="23" FontWeight="SemiBold"/><TextBlock Text="Συμπλήρωσε τα στοιχεία του άλλου υπολογιστή." FontSize="13" Foreground="#C5C3D9" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></Grid>
+     <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Label Target="{Binding ElementName=PeerId}" Content="ID υπολογιστή" Foreground="#D8D7E9" FontSize="14" FontWeight="SemiBold" Padding="0" VerticalAlignment="Center"/><Border Name="PeerPresenceBadge" Grid.Column="1" CornerRadius="9" Padding="8,3" BorderThickness="1" Visibility="Collapsed" Background="#392B59" BorderBrush="#A783E8"><TextBlock Name="PeerPresence" FontSize="11" FontWeight="SemiBold" Foreground="#C9B2FF"/></Border></Grid>
      <TextBox Name="PeerId" AutomationProperties.Name="ID υπολογιστή"/>
-     <Label Target="{Binding ElementName=PeerPassword}" Content="Κωδικός πρόσβασης" Foreground="#D8D7E9" FontSize="13" FontWeight="SemiBold" Padding="0,15,0,7"/>
+     <Label Target="{Binding ElementName=PeerPassword}" Content="Κωδικός πρόσβασης" Foreground="#D8D7E9" FontSize="14" FontWeight="SemiBold" Padding="0,15,0,7"/>
      <Grid>
       <PasswordBox Name="PeerPassword" MaxLength="256" Padding="14,10,52,10" AutomationProperties.Name="Κωδικός πρόσβασης"/>
       <TextBox Name="PeerPasswordVisible" Visibility="Collapsed" MaxLength="256" Padding="14,10,52,10" IsUndoEnabled="False" AutomationProperties.Name="Ορατός κωδικός"/>

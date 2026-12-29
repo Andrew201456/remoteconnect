@@ -189,6 +189,7 @@ internal sealed class RemoteUpdatePanel : Control
         void Label(string value,float size,int x,int y,int width,int height,Color color,bool bold=false,bool center=false,bool wrap=false){
             var saved=g.Save();
             g.ResetTransform();
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             int D(int n)=>(int)Math.Round(n*scale);
             using var font=new Font(bold?"Segoe UI Semibold":"Segoe UI",Math.Max(1,size*scale),FontStyle.Regular,GraphicsUnit.Pixel);
             var boxPx=Rectangle.FromLTRB(D(x),D(y),D(x+width),D(y+height));
@@ -229,7 +230,7 @@ internal sealed class RemoteUpdatePanel : Control
             else if(Done||Problem)Label(Problem?"!":"✓",30,26,67,80,60,accent,true,true);
             else FlameMark.DrawVector(g,new Rectangle(48,80,36,36));
             Label(Title,21,128,55,328,34,ink,true);
-            Label(Detail,14,129,91,320,58,muted,wrap:true);
+            Label(Detail,14,129,91,Rejoining?290:320,58,muted,wrap:true);
             if(Finished){
                 Label(Problem?"Έλεγξε την κατάσταση στο άλλο PC.":"Η συνεδρία παραμένει ενεργή.",14,20,159,426,36,accent,true);
             }else if(Rejoining){

@@ -21,7 +21,7 @@ internal sealed class WpfTrayPresentation(F.Form owner,F.ContextMenuStrip source
             if(entry is F.ToolStripSeparator){popup.Items.Add(new C.Separator());continue;}
             string title=entry.Text??string.Empty;
             string icon=title switch{
-                _ when entry.Name=="TrayClipboardFiles"=>"files",
+                _ when entry.Name=="TrayClipboardFiles"||title.Contains("αρχεί",StringComparison.Ordinal)=>"files",
                 _ when title.StartsWith("Άνοιγμα",StringComparison.Ordinal)=>"display",
                 _ when title.StartsWith("Εγκαταστάσεις",StringComparison.Ordinal)=>"download",
                 _ when title.StartsWith("Εμφάνιση",StringComparison.Ordinal)=>"connect",

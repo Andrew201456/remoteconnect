@@ -1,7 +1,7 @@
 internal sealed partial class RemoteForm
 {
-    static readonly Color HomeBackground=Color.FromArgb(19,15,39);
-    static readonly Color HomePanel=Color.FromArgb(26,21,48);
+    static readonly Color HomeBackground=Theme.Night;
+    static readonly Color HomePanel=Theme.Card;
     HomeHeroPanel? homeHero;
     Surface? homeDeviceCard,homeConnectCard;
     bool homeResizing;
@@ -244,7 +244,7 @@ internal sealed partial class RemoteForm
         if(recentPeers.Count==0)menu.Items.Add(new System.Windows.Controls.MenuItem{Header="Δεν υπάρχουν πρόσφατες συνδέσεις",IsEnabled=false});
         else{
             menu.Items.Add(new System.Windows.Controls.Separator());
-            var clear=new System.Windows.Controls.MenuItem{Header="Εκκαθάριση ιστορικού",Icon=WpfDesign.Icon("exit",17)};
+            var clear=new System.Windows.Controls.MenuItem{Header="Εκκαθάριση ιστορικού",Icon=WpfDesign.Icon("trash",17)};
             clear.Click+=(_,_)=>{recentPeers.Clear();try{Microsoft.Win32.Registry.SetValue(RegistryPath,"RecentRemoteIds",Array.Empty<string>(),Microsoft.Win32.RegistryValueKind.MultiString);}catch{}};
             menu.Items.Add(clear);
         }
@@ -273,11 +273,11 @@ internal sealed partial class RemoteForm
         content.Controls.Add(CreateHomeWorkspace(),0,0);
         root.Controls.Add(content,0,1);
 
-        updates.BackColor=Color.FromArgb(24,21,44);
+        updates.BackColor=Theme.SessionRail;
         updates.HomeFooter=true;
         updates.Margin=new Padding(26,0,26,12);
         updates.Padding=new Padding(12,2,12,4);
-        update.BackColor=Color.FromArgb(48,39,76);
+        update.BackColor=Theme.Button;
         exitButton.BackColor=Color.FromArgb(68,30,50);
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         updates.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -332,12 +332,12 @@ internal sealed partial class RemoteForm
         settings.Margin=Padding.Empty;
         settings.Name="HomeSettings";
         settings.Quiet=false;
-        settings.BackColor=Color.FromArgb(43,34,72);
+        settings.BackColor=Theme.Button;
         settings.LeadingSymbol=MenuSymbol.Settings;
         FixUtilityButton(settings,128,38);
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         historyButton.Anchor=AnchorStyles.Right;
-        historyButton.BackColor=Color.FromArgb(43,34,72);
+        historyButton.BackColor=Theme.Button;
         FixUtilityButton(historyButton,106,38);
         historyButton.Margin=new Padding(0,0,8,0);
         Theme.StyleMenu(historyMenu);
@@ -371,7 +371,7 @@ internal sealed partial class RemoteForm
         foreach(var field in connection.Controls.OfType<Surface>()){
             field.Margin=new Padding(0,0,0,9);
             field.Padding=new Padding(14,10,14,10);
-            field.BorderTint=Color.FromArgb(91,75,126);
+            field.BorderTint=Color.FromArgb(83,81,106);
         }
         workspace.Controls.Add(device,0,1);
         workspace.Controls.Add(connection,1,1);
@@ -385,7 +385,7 @@ internal sealed partial class RemoteForm
     {
         var strip=new Surface(1){
             Name="HomeStatus",RowCount=3,Padding=new Padding(13,8,13,8),Margin=new Padding(0,13,0,0),
-            BackColor=Color.FromArgb(22,30,43),BorderTint=Color.FromArgb(46,59,77),CornerRadius=12
+            BackColor=Theme.Device,BorderTint=Theme.Line,CornerRadius=12
         };
         status.ForeColor=Theme.Muted;
         status.Margin=Padding.Empty;
@@ -393,8 +393,8 @@ internal sealed partial class RemoteForm
         status.WrapText=true;
         status.TextChanged+=(_,_)=>{
             bool online=status.Text.StartsWith("Online",StringComparison.Ordinal);
-            strip.BackColor=online?Color.FromArgb(17,44,43):Color.FromArgb(22,30,43);
-            strip.BorderTint=online?Color.FromArgb(53,118,99):Color.FromArgb(46,59,77);
+            strip.BackColor=online?Color.FromArgb(17,44,43):Theme.Device;
+            strip.BorderTint=online?Color.FromArgb(53,118,99):Theme.Line;
             strip.Invalidate();
             status.ForeColor=online?Theme.Ready:status.Text.StartsWith("Απορρίφθηκε",StringComparison.Ordinal)||
                     status.Text.StartsWith("Αδυναμία",StringComparison.Ordinal)||status.Text.StartsWith("Έχεις εισαγάγει λάθος",StringComparison.Ordinal)?Theme.Error:Theme.Muted;
@@ -418,8 +418,8 @@ internal sealed partial class RemoteForm
     {
         var connect=new Surface(1){
             Name="ConnectionForm",RowCount=6,Padding=new Padding(17,13,17,13),
-            BackColor=Color.FromArgb(58,35,91),GradientEnd=Color.FromArgb(22,18,42),
-            BorderTint=Color.FromArgb(172,112,222),CornerRadius=26,NeonEdge=true
+            BackColor=Color.FromArgb(36,35,54),GradientEnd=Color.FromArgb(27,27,41),
+            BorderTint=Theme.Line,CornerRadius=18,NeonEdge=true
         };
         for(int i=0;i<connect.RowCount;i++)connect.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         connect.Controls.Add(CreateCardHeading("ConnectionHeading","Σύνδεση σε άλλο PC",HomeSymbol.Connect),0,0);
@@ -462,14 +462,14 @@ internal sealed partial class RemoteForm
     {
         var local=new Surface(1){
             Name="DevicePanel",RowCount=6,Padding=new Padding(17,13,17,13),
-            BackColor=Color.FromArgb(49,33,83),GradientEnd=Color.FromArgb(19,20,43),
-            BorderTint=Color.FromArgb(158,105,211),CornerRadius=26,NeonEdge=true
+            BackColor=Color.FromArgb(36,35,54),GradientEnd=Color.FromArgb(27,27,41),
+            BorderTint=Theme.Line,CornerRadius=18,NeonEdge=true
         };
         for(int i=0;i<local.RowCount;i++)local.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         local.Controls.Add(CreateCardHeading("DeviceHeading","Ο υπολογιστής μου",HomeSymbol.Laptop),0,0);
         local.Controls.Add(Theme.Caption("ID συσκευής",9,true),0,1);
         var idRow=new Surface(2){BackColor=Theme.Field,Margin=Padding.Empty,Padding=new Padding(12,9,9,9),
-            BorderTint=Color.FromArgb(108,85,150),NeonEdge=false,CornerRadius=14};
+            BorderTint=Color.FromArgb(99,82,138),NeonEdge=false,CornerRadius=14};
         ownId.Font=new Font("Segoe UI Semibold",25);
         ownId.BackColor=Theme.Field;
         ownId.ForeColor=Theme.Text;
@@ -478,7 +478,7 @@ internal sealed partial class RemoteForm
         ownId.Margin=Padding.Empty;
         ownId.AccessibleName="Το ID μου";
         copy.Anchor=AnchorStyles.Right;
-        copy.BackColor=Color.FromArgb(52,43,105);
+        copy.BackColor=Theme.Selected;
         copy.Margin=new Padding(6,0,0,0);
         monitorTips.SetToolTip(copy,"Αντιγραφή του ID");
         ownId.Dock=DockStyle.None;

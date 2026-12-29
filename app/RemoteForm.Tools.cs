@@ -132,7 +132,12 @@ internal sealed partial class RemoteForm
             BorderStyle=BorderStyle.None,ForeColor=Theme.Text,BackColor=Theme.SessionRail,Dock=DockStyle.Fill};
         var input=new TextBox{PlaceholderText="Μήνυμα…",MaxLength=600,ForeColor=Theme.Text,BackColor=Theme.Field,Dock=DockStyle.Fill};
         var send=new ActionButton{Text="Αποστολή",BackColor=Theme.Selected,Dock=DockStyle.Fill};
-        layout.Controls.Add(transcript,0,0);layout.Controls.Add(input,0,1);layout.Controls.Add(send,0,2);
+        layout.Controls.Add(transcript,0,0);
+        var composer=Theme.Input(input,"Μήνυμα");
+        composer.Dock=DockStyle.Fill;
+        composer.Margin=new Padding(3,1,3,2);
+        composer.Padding=new Padding(10,7,10,5);
+        layout.Controls.Add(composer,0,1);layout.Controls.Add(send,0,2);
         dialog.AcceptButton=send;
         send.Click+=(_,_)=>{
             string text=new string(input.Text.Where(c=>!char.IsControl(c)).ToArray()).Trim();

@@ -118,18 +118,18 @@ internal static class Theme
             if(r.Width<4||r.Height<4)return;
             e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
             using var shape=Round(r,8);
-            using var brush=new LinearGradientBrush(r,Color.FromArgb(105,83,166),Color.FromArgb(75,53,132),35f);
+            using var brush=new LinearGradientBrush(r,Color.FromArgb(75,61,113),Color.FromArgb(61,49,94),35f);
             e.Graphics.FillPath(brush,shape);
         }
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             int y=e.Item.ContentRectangle.Top+e.Item.ContentRectangle.Height/2;
-            using var pen=new Pen(Color.FromArgb(75,65,105));
+            using var pen=new Pen(Theme.Line);
             e.Graphics.DrawLine(pen,12,y,Math.Max(12,e.Item.Width-12),y);
         }
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor=e.Item.Enabled?Text:Color.FromArgb(145,137,166);
+            e.TextColor=e.Item.Enabled?Text:Color.FromArgb(166,163,187);
             base.OnRenderItemText(e);
         }
     }
@@ -137,7 +137,7 @@ internal static class Theme
     // Keep the native ToolStrip interaction model (keyboard, checked state and dismissal).
     internal static void StyleTray(ContextMenuStrip menu){
         if(SystemInformation.HighContrast)return;
-        menu.BackColor=Color.FromArgb(25,20,45);
+        menu.BackColor=Theme.Card;
         menu.ForeColor=Text;
         menu.Font=new Font("Segoe UI",10);
         menu.Padding=new Padding(8,7,8,7);
@@ -177,14 +177,14 @@ internal static class Theme
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){
             var bounds=e.ToolStrip.ClientRectangle;
             if(bounds.Width<2||bounds.Height<2)return;
-            using var brush=new LinearGradientBrush(bounds,Color.FromArgb(48,30,78),Color.FromArgb(19,17,37),65f);
+            using var brush=new LinearGradientBrush(bounds,Color.FromArgb(38,37,56),Color.FromArgb(27,27,41),65f);
             e.Graphics.FillRectangle(brush,bounds);
         }
         protected override void OnRenderImageMargin(ToolStripRenderEventArgs e){}
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
             var r=e.ToolStrip.ClientRectangle;
             if(r.Width<3||r.Height<3)return;
-            using var pen=new Pen(Color.FromArgb(148,85,200));
+            using var pen=new Pen(Color.FromArgb(78,75,99));
             e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
             using var outline=Round(new Rectangle(1,1,r.Width-3,r.Height-3),12);
             e.Graphics.DrawPath(pen,outline);
@@ -195,7 +195,7 @@ internal static class Theme
             if(r.Width<2||r.Height<2)return;
             e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
             using var p=Round(r,8);
-            using var b=new LinearGradientBrush(r,Color.FromArgb(105,44,175),Color.FromArgb(72,34,119),0f);
+            using var b=new LinearGradientBrush(r,Color.FromArgb(74,54,121),Color.FromArgb(59,46,89),0f);
             e.Graphics.FillPath(b,p);
         }
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
@@ -206,7 +206,7 @@ internal static class Theme
             var r=e.ImageRectangle;
             if(r.Width<4||r.Height<4){base.OnRenderItemCheck(e);return;}
             using var p=Round(r,7);
-            using var b=new SolidBrush(Color.FromArgb(87,48,135));
+            using var b=new SolidBrush(Color.FromArgb(61,57,79));
             using var pen=new Pen(Color.White,2){StartCap=LineCap.Round,EndCap=LineCap.Round};
             e.Graphics.FillPath(b,p);
             e.Graphics.DrawLines(pen,[new Point(r.Left+r.Width/5,r.Top+r.Height/2),
@@ -265,7 +265,7 @@ internal sealed class Surface : TableLayoutPanel
         var brush=new LinearGradientBrush(bounds,BackColor,GradientEnd,55f);
         if(GlassStyle){
             Color highlight=Color.FromArgb(
-                Math.Min(255,BackColor.R+20),Math.Min(255,BackColor.G+13),Math.Min(255,BackColor.B+29));
+                Math.Min(255,BackColor.R+8),Math.Min(255,BackColor.G+6),Math.Min(255,BackColor.B+14));
             brush.InterpolationColors=new ColorBlend{
                 Colors=[highlight,BackColor,GradientEnd],Positions=[0f,.28f,1f]};
         }
@@ -319,7 +319,7 @@ internal sealed class Surface : TableLayoutPanel
         }
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-        using var shape=Theme.Round(new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2)),BackColor==Theme.Field?9:CornerRadius);
+        using var shape=Theme.Round(new Rectangle(1,1,Math.Max(1,Width-2),Math.Max(1,Height-2)),BackColor==Theme.Field?LogicalToDeviceUnits(10):CornerRadius);
         bool themed=!SystemInformation.HighContrast;
         using Brush fill=InteriorBrush(ClientRectangle);
         using var border=new Pen(ContainsFocus&&BackColor==Theme.Field?Theme.Accent:
@@ -327,7 +327,7 @@ internal sealed class Surface : TableLayoutPanel
         g.FillPath(fill,shape);
         if(GlassStyle&&themed){
             using var edgeBrush=new LinearGradientBrush(ClientRectangle,
-                Color.FromArgb(158,111,205),Color.FromArgb(65,53,102),65f);
+                Color.FromArgb(101,89,140),Color.FromArgb(61,58,77),65f);
             using var edge=new Pen(edgeBrush,1.15f);
             g.DrawPath(edge,shape);
         }else g.DrawPath(border,shape);
@@ -368,7 +368,7 @@ internal sealed class BufferedLayoutPanel : TableLayoutPanel
             surface.PixelOffsetMode=PixelOffsetMode.HighQuality;
             using var outline=Theme.Round(new Rectangle(1,1,Width-2,Height-2),LogicalToDeviceUnits(14));
             using var footerFill=new SolidBrush(BackColor);surface.FillPath(footerFill,outline);
-            using var edge=new Pen(Color.FromArgb(67,66,108));surface.DrawPath(edge,outline);
+            using var edge=new Pen(Theme.Line);surface.DrawPath(edge,outline);
             return;
         }
         if(!CanPaintGlass){base.OnPaintBackground(e);return;}
@@ -431,8 +431,8 @@ internal sealed class ActionButton : Button
     internal bool StatusPill;
     internal bool GraphiteStyle;
     internal bool SettingsNavStyle;
-    internal static readonly Color SettingsNavBackground=Color.FromArgb(24,18,43),
-        SettingsNavHover=Color.FromArgb(48,31,76),SettingsNavBorder=Color.FromArgb(108,70,153);
+    internal static readonly Color SettingsNavBackground=Color.FromArgb(26,25,39),
+        SettingsNavHover=Theme.Hover,SettingsNavBorder=Color.FromArgb(89,77,125);
     ButtonGlyph glyph;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal ButtonGlyph Glyph
@@ -606,24 +606,24 @@ internal sealed class ActionButton : Button
         bool glow=UpdateGlow&&!ShowsUpdateProgress;
         int inset=(bare?LogicalToDeviceUnits(2):1)+(int)Math.Round(pressAmount);
         using var shape=Theme.Round(new Rectangle(inset,inset,Math.Max(1,Width-2*inset),Math.Max(1,Height-2*inset)),
-            StatusPill?Height/2:HomePrimary?13:SessionGlass?LogicalToDeviceUnits(10):10);
+            StatusPill?Height/2:LogicalToDeviceUnits(HomePrimary?12:10));
         if((!Quiet&&!bare)||hover>0){
             using Brush fill=bare
                 ? new SolidBrush(Color.FromArgb((int)Math.Round(32*hover),255,242,230))
                 : SessionGlass
                 ? new LinearGradientBrush(ClientRectangle,
-                    SessionDanger?Blend(Color.FromArgb(218,53,68),Color.FromArgb(250,79,75),hover):
+                    SessionDanger?Blend(Color.FromArgb(196,57,86),Color.FromArgb(220,70,100),hover):
                         Blend(selected||ShowsUpdateProgress?Theme.SessionSelectedTop:Theme.SessionButtonTop,
                             Color.FromArgb(96,75,121),hover*.65f),
-                    SessionDanger?Color.FromArgb(159,29,53):selected||ShowsUpdateProgress?Theme.SessionSelectedBottom:Theme.SessionButtonBottom,90f)
+                    SessionDanger?Color.FromArgb(161,37,66):selected||ShowsUpdateProgress?Theme.SessionSelectedBottom:Theme.SessionButtonBottom,90f)
                 : HomePrimary&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
-                    Blend(Color.FromArgb(126,47,218),Color.FromArgb(159,72,235),hover),
-                    Blend(Color.FromArgb(190,54,190),Color.FromArgb(213,79,213),hover),0f)
+                    Blend(Color.FromArgb(133,87,230),Color.FromArgb(149,105,240),hover),
+                    Blend(Color.FromArgb(101,60,189),Color.FromArgb(117,79,207),hover),0f)
                 : VioletAccent&&Enabled
                 ? new LinearGradientBrush(ClientRectangle,
-                    Blend(Color.FromArgb(120,49,207),Color.FromArgb(155,76,237),hover),
-                    Color.FromArgb(169,49,182),18f)
+                    Blend(Color.FromArgb(122,80,219),Color.FromArgb(144,103,238),hover),
+                    Color.FromArgb(101,61,187),18f)
                 : new SolidBrush(fillColor);
             g.FillPath(fill,shape);
             if((HomePrimary||VioletAccent)&&Enabled){
@@ -636,7 +636,7 @@ internal sealed class ActionButton : Button
                         Positions=[0f,Math.Max(.001f,center-.12f),center,Math.Min(.999f,center+.12f),1f]};
                     g.FillRectangle(sheen,ClientRectangle);g.Restore(saved);
                 }
-                using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(233,170,255),Color.FromArgb(142,157,255),0f);
+                using var edgeBrush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(173,149,235),Color.FromArgb(129,101,215),0f);
                 using var edgePen=new Pen(edgeBrush,1.3f);
                 g.DrawPath(edgePen,shape);
             }
@@ -651,7 +651,7 @@ internal sealed class ActionButton : Button
                 using var ripple=new GraphicsPath();
                 ripple.AddEllipse(clickOrigin.X-radius,clickOrigin.Y-radius,radius*2,radius*2);
                 using var light=new PathGradientBrush(ripple){
-                    CenterColor=Color.FromArgb((int)(70*clickGlow),230,208,255),
+                    CenterColor=Color.FromArgb((int)(48*clickGlow),230,208,255),
                     SurroundColors=[Color.FromArgb(0,230,208,255)]};
                 g.FillPath(light,ripple);
             }
@@ -660,17 +660,17 @@ internal sealed class ActionButton : Button
         if(Focused&&ShowFocusCues||!Quiet&&!primary&&!bare||bare&&hover>0||SettingsNavStyle&&Enabled&&hover>0){
             Color line=Focused&&ShowFocusCues||selected?accent:
                 SettingsNavStyle&&Quiet?Blend(background,SettingsNavBorder,hover):Blend(edge,accent,hover*.35f);
-            if(SessionGlass)line=SessionDanger?Blend(Color.FromArgb(139,70,94),Color.FromArgb(211,117,147),hover):
+            if(SessionGlass&&!(Focused&&ShowFocusCues))line=SessionDanger?Blend(Color.FromArgb(139,70,94),Color.FromArgb(211,117,147),hover):
                 selected||ShowsUpdateProgress?Theme.SessionSelectedEdge:Blend(Theme.SessionButtonEdge,Theme.SessionSelectedEdge,hover*.55f);
             if(bare)line=Focused&&ShowFocusCues?accent:Color.FromArgb((int)Math.Round(48*hover),255,232,218);
             if(SettingsNavStyle&&Enabled&&selected){
-                using var halo=new Pen(Color.FromArgb(100,180,69,255),3f);
+                using var halo=new Pen(Color.FromArgb(55,165,124,255),3f);
                 g.DrawPath(halo,shape);
             }
             using var border=new Pen(line);
             g.DrawPath(border,shape);
         }
-        Color ink=Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):StatusPill?ForeColor:muted;
+        Color ink=Enabled&&SessionDanger?Theme.Text:Enabled?(primary&&!VioletAccent?Theme.OnAccent:ForeColor):StatusPill?ForeColor:muted;
         if(glow){
             double pulse=SystemInformation.IsMenuAnimationEnabled ? .5-.5*Math.Cos(Environment.TickCount64*Math.PI/950):.65;
             using var wash=new SolidBrush(Color.FromArgb(25+(int)(29*pulse),145,92,235));
@@ -693,8 +693,8 @@ internal sealed class ActionButton : Button
             return;
         }
         if(glyph==ButtonGlyph.None&&SecondaryText is {Length:>0} subtitle){
-            int left=LeadingSymbol==MenuSymbol.None?10:32;
-            if(LeadingSymbol!=MenuSymbol.None)MenuSymbols.Draw(g,LeadingSymbol,new Rectangle(9,(Height-16)/2,16,16),selected?accent:muted);
+            int left=LogicalToDeviceUnits(LeadingSymbol==MenuSymbol.None?10:32),icon=LogicalToDeviceUnits(16);
+            if(LeadingSymbol!=MenuSymbol.None)MenuSymbols.Draw(g,LeadingSymbol,new Rectangle(LogicalToDeviceUnits(9),(Height-icon)/2,icon,icon),selected?accent:muted);
             var titleRect=new Rectangle(left,2,Math.Max(1,Width-left-7),Math.Max(1,Height/2));
             TextRenderer.DrawText(g,Text,Font,titleRect,ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
             using var small=new Font(Font.FontFamily,8f);
@@ -710,12 +710,7 @@ internal sealed class ActionButton : Button
             TextRenderer.DrawText(g,Text,Font,ClientRectangle,ink,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         else if(glyph is ButtonGlyph.Home or ButtonGlyph.History or ButtonGlyph.Info)DrawNavigation(g,ink);
-        else if(SessionGlass&&!SessionIconLabel&&glyph!=ButtonGlyph.Monitor&&!(SessionDanger&&Width>=LogicalToDeviceUnits(100))){
-            var saved=g.Save();
-            float scale=DeviceDpi/96f;
-            g.TranslateTransform(Width/2f,Height/2f);g.ScaleTransform(scale,scale);g.TranslateTransform(-Width/2f,-Height/2f);
-            DrawGlyph(g,selected?Color.FromArgb(190,158,255):ink);g.Restore(saved);
-        }else DrawGlyph(g,ink);
+        else DrawGlyph(g,SessionGlass&&selected&&glyph!=ButtonGlyph.Monitor?Theme.Accent:ink);
     }
 
     void DrawNavigation(Graphics graphics,Color ink)
@@ -762,13 +757,23 @@ internal sealed class ActionButton : Button
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
             return;
         }
-        int x=SessionIconLabel?LogicalToDeviceUnits(10):(Width-16)/2,y=(Height-16)/2;
+        // Keep labels outside the icon transform so GDI sees physical coordinates.
+        bool withText=glyph==ButtonGlyph.Disconnect&&Width>=LogicalToDeviceUnits(100);
+        int side=LogicalToDeviceUnits(16);
+        int leftEdge=withText?LogicalToDeviceUnits(9):SessionIconLabel?LogicalToDeviceUnits(10):(Width-side)/2;
+        if(withText)TextRenderer.DrawText(graphics,Text,Font,
+            new Rectangle(leftEdge+LogicalToDeviceUnits(18),0,Math.Max(1,Width-leftEdge-LogicalToDeviceUnits(22)),Height),ink,
+            TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         if(SessionIconLabel){
-            int left=x+LogicalToDeviceUnits(23);
+            int left=leftEdge+LogicalToDeviceUnits(23);
             TextRenderer.DrawText(graphics,Text,Font,new Rectangle(left,0,Math.Max(1,Width-left-LogicalToDeviceUnits(5)),Height),ink,
                 TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         }
-        using var stroke=new Pen(ink,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+        var saved=graphics.Save();
+        graphics.TranslateTransform(leftEdge,(Height-side)/2);
+        graphics.ScaleTransform(side/16f,side/16f);
+        int x=0,y=0;
+        using var stroke=new Pen(ink,1.6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
         if(glyph==ButtonGlyph.Pin){
             graphics.DrawLines(stroke,[new Point(x+4,y+1),new Point(x+12,y+1),new Point(x+11,y+7),new Point(x+14,y+10),new Point(x+2,y+10),new Point(x+5,y+7),new Point(x+4,y+1)]);
             graphics.DrawLine(stroke,x+8,y+10,x+8,y+15);
@@ -821,15 +826,10 @@ internal sealed class ActionButton : Button
             using var dot=new SolidBrush(ink);
             for(int i=0;i<3;i++)graphics.FillEllipse(dot,x+1+i*6,y+6,3,3);
         }else if(glyph==ButtonGlyph.Disconnect){
-            bool withText=Width>=LogicalToDeviceUnits(100);
-            if(withText)x=LogicalToDeviceUnits(9);
             // Door and outward arrow distinguish session disconnect from window close.
             graphics.DrawLines(stroke,[new(x+9,y+1),new(x+2,y+1),new(x+2,y+15),new(x+9,y+15)]);
             graphics.DrawLine(stroke,x+6,y+8,x+15,y+8);
             graphics.DrawLines(stroke,[new(x+11,y+4),new(x+15,y+8),new(x+11,y+12)]);
-            if(withText)TextRenderer.DrawText(graphics,Text,Font,
-                new Rectangle(x+LogicalToDeviceUnits(18),0,Math.Max(1,Width-x-LogicalToDeviceUnits(22)),Height),ink,
-                TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         }else if(glyph==ButtonGlyph.Download){
             graphics.DrawLine(stroke,x+8,y+1,x+8,y+11);
             graphics.DrawLines(stroke,[new(x+4,y+7),new(x+8,y+11),new(x+12,y+7)]);
@@ -847,6 +847,7 @@ internal sealed class ActionButton : Button
             using var front=Theme.Round(new Rectangle(x+5,y+5,10,10),2);
             graphics.DrawPath(stroke,front);
         }
+        graphics.Restore(saved);
     }
 }
 
@@ -888,7 +889,7 @@ internal sealed class FlameMark : Control
         return (Icon)original.Clone();
     }
     // Same cubic curves and transparent core as AppBrand.CreateGradientLogo.
-    internal static void DrawVector(Graphics g,Rectangle bounds){
+    internal static void DrawVector(Graphics g,Rectangle bounds,float motion=0){
         if(bounds.Width<1||bounds.Height<1)return;
         var state=g.Save();
         try{
@@ -899,10 +900,10 @@ internal sealed class FlameMark : Control
             g.SmoothingMode=SmoothingMode.AntiAlias;
             using var flame=new GraphicsPath(FillMode.Alternate);
             flame.AddBeziers(new PointF[]{
-                new(50,3),new(45,18),new(31,25),new(34,42),new(26,36),new(23,29),new(25,20),
+                new(50+motion,3),new(45,18),new(31,25),new(34,42),new(26,36),new(23,29),new(25,20),
                 new(11,34),new(8,47),new(14,62),new(20,79),new(35,91),new(52,91),
                 new(72,91),new(87,77),new(89,58),new(91,42),new(80,25),new(68,16),
-                new(70,30),new(63,38),new(58,44),new(59,28),new(55,14),new(50,3)});
+                new(70,30),new(63,38),new(58,44),new(59,28),new(55,14),new(50+motion,3)});
             flame.CloseFigure();
             flame.AddBeziers(new PointF[]{new(52,53),new(46,60),new(40,66),new(42,74),
                 new(44,83),new(57,86),new(64,77),new(70,68),new(62,58),new(52,53)});

@@ -4,18 +4,18 @@ using System.Drawing.Drawing2D;
 internal sealed class SettingsWorkspace : TableLayoutPanel
 {
     readonly Dictionary<string,(TableLayoutPanel Page,ActionButton Button)> pages=[];
-    readonly SettingsPageHost body=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Color.FromArgb(19,15,39),Padding=new Padding(16,16,20,18),Margin=Padding.Empty};
+    readonly SettingsPageHost body=new(){Dock=DockStyle.Fill,AutoScroll=true,BackColor=Theme.Night,Padding=new Padding(16,16,20,18),Margin=Padding.Empty};
     readonly FlowLayoutPanel navigation=new(){Name="SettingsSidebar",Dock=DockStyle.Fill,AutoScroll=true,
         FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10,12,10,12),Margin=Padding.Empty,BackColor=ActionButton.SettingsNavBackground};
     string? selected;
     internal event Action<string>? PageChanged;
     internal SettingsWorkspace(){
         Name="SettingsWorkspace";Dock=DockStyle.Fill;Margin=Padding.Empty;DoubleBuffered=true;
-        BackColor=Color.FromArgb(19,15,39);ColumnCount=2;RowCount=2;
+        BackColor=Theme.Night;ColumnCount=2;RowCount=2;
         ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,244));ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         RowStyles.Add(new RowStyle(SizeType.Absolute,68));RowStyles.Add(new RowStyle(SizeType.Percent,100));
         var header=new BufferedLayoutPanel{Dock=DockStyle.Fill,Margin=Padding.Empty,Padding=new Padding(20,8,20,8),
-            BackColor=Color.FromArgb(19,15,39),ColumnCount=2,RowCount=1};
+            BackColor=Theme.Night,ColumnCount=2,RowCount=1};
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         header.Controls.Add(new HomeEmblem(HomeSymbol.Flame){Size=new Size(40,40),Anchor=AnchorStyles.Left,Margin=Padding.Empty},0,0);
         var title=Theme.Caption(Program.AppName+"  —  Ρυθμίσεις",19,true);title.Anchor=AnchorStyles.Left;title.Margin=Padding.Empty;
@@ -70,8 +70,8 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
         }
     }
     internal static Surface Card(string title,string subtitle,MenuSymbol symbol){
-        var card=new Surface(1){Name="SettingsCard",BackColor=Color.FromArgb(40,29,65),
-            GradientEnd=Color.FromArgb(23,21,44),BorderTint=Color.FromArgb(101,73,145),
+        var card=new Surface(1){Name="SettingsCard",BackColor=Color.FromArgb(36,35,54),
+            GradientEnd=Theme.Card,BorderTint=Theme.Line,
             Padding=new Padding(18,14,18,14),Margin=new Padding(0,0,0,12),CornerRadius=17,RowCount=0};
         Add(card,Heading(title,subtitle,symbol,large:false));return card;
     }
@@ -130,8 +130,8 @@ internal sealed class SettingsWorkspace : TableLayoutPanel
             if(Width<6||Height<6)return;
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
             using var path=Theme.Round(new Rectangle(2,2,Width-4,Height-4),11);
-            using var brush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(124,54,190),Color.FromArgb(64,31,111),45f);
-            using var pen=new Pen(Color.FromArgb(167,103,220));
+            using var brush=new LinearGradientBrush(ClientRectangle,Color.FromArgb(118,77,211),Color.FromArgb(97,58,178),45f);
+            using var pen=new Pen(Color.FromArgb(144,104,236));
             g.FillPath(brush,path);g.DrawPath(pen,path);
             int size=(int)(Math.Min(Width,Height)*.53);
             MenuSymbols.Draw(g,symbol,new Rectangle((Width-size)/2,(Height-size)/2,size,size),Color.FromArgb(224,211,255));
@@ -172,9 +172,9 @@ internal sealed class SettingsToggle : CheckBox{
         if(Width<w+2||Height<h)return;
         var r=new Rectangle(Width-w-2,(Height-h)/2,w,h);
         using var shape=Theme.Round(r,h/2);
-        using Brush fill=Checked&&Enabled?new LinearGradientBrush(r,Color.FromArgb(119,48,222),Color.FromArgb(190,60,206),0f):
-            new SolidBrush(Color.FromArgb(56,49,82));
-        using var border=new Pen(Checked&&Enabled?Color.FromArgb(188,119,255):Color.FromArgb(104,93,135));
+        using Brush fill=Checked&&Enabled?new LinearGradientBrush(r,Color.FromArgb(132,87,230),Color.FromArgb(101,60,189),0f):
+            new SolidBrush(Theme.Button);
+        using var border=new Pen(Checked&&Enabled?Theme.Accent:Theme.Line);
         g.FillPath(fill,shape);g.DrawPath(border,shape);
         int inset=LogicalToDeviceUnits(3),diameter=h-inset*2;
         using var knob=new SolidBrush(Enabled?Color.FromArgb(249,242,255):Theme.Muted);
