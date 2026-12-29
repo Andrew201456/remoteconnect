@@ -30,7 +30,6 @@ internal sealed partial class RemoteForm
         var chat=Item("Συνομιλία",OpenConversation);
 
         Item("Πάγωμα και αρχεία : F9",OpenStreamSettings);
-        Item("Ποιότητα και προβολή  ·  F9",OpenStreamSettings);
         var recover=Item("Επαναφορά χειρισμού",()=>_=RecoverViewerInputAsync());
         var nextDisplay=Item("Επόμενη οθόνη",()=>_=SelectNextMonitorAsync());
         islandMenu.Items.Add(new ToolStripSeparator());

@@ -841,17 +841,18 @@ internal sealed class ActionButton : Button
     {
         if(glyph==ButtonGlyph.Monitor){
             if(SessionBareIcon){
-                int side=LogicalToDeviceUnits(16);
-                var icon=new Rectangle((Width-side)/2,(Height-side)/2,side,side);
+                int iconSide=LogicalToDeviceUnits(16);
+                var icon=new Rectangle((Width-iconSide)/2,(Height-iconSide)/2,iconSide,iconSide);
                 var savedMonitor=graphics.Save();
                 graphics.TranslateTransform(icon.Left,icon.Top);
-                graphics.ScaleTransform(side/16f,side/16f);
-                using var strokeMonitor=new Pen(ink,1.6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
-                graphics.DrawRectangle(strokeMonitor,1,2,14,9);
-                graphics.DrawLine(strokeMonitor,8,11,8,14);
-                graphics.DrawLine(strokeMonitor,5,14,11,14);
+                graphics.ScaleTransform(iconSide/16f,iconSide/16f);
+                using(var monitorStroke=new Pen(ink,1.6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
+                    graphics.DrawRectangle(monitorStroke,1,2,14,9);
+                    graphics.DrawLine(monitorStroke,8,11,8,14);
+                    graphics.DrawLine(monitorStroke,5,14,11,14);
+                }
                 graphics.Restore(savedMonitor);
-                var screen=new Rectangle(icon.Left+side/16,icon.Top+side*2/16,side*14/16,side*9/16);
+                var screen=new Rectangle(icon.Left+iconSide/16,icon.Top+iconSide*2/16,Math.Max(1,iconSide*14/16),Math.Max(1,iconSide*9/16));
                 TextRenderer.DrawText(graphics,Text,Font,screen,ink,
                     TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
                 return;
