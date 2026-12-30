@@ -561,9 +561,10 @@ internal sealed partial class RemoteForm
                 sessionBar.SuspendLayout();
                 int icon=D(32),gap=D(2),pad=D(8);
                 sessionBar.Padding=new Padding(pad,0,pad,0);
-                wideSessionToolbar=available>=D(710);
+                bool updating=remoteUpdateButton.ShowsUpdateProgress;
+                wideSessionToolbar=available>=D(updating?770:710);
                 int slots=available>=D(820)?4:available>=D(710)?3:2;
-                if(available<D(420))slots=1;
+                if(available<D(420)||updating&&available<D(580))slots=1;
                 toolbarMonitors.SetSlots(slots);
                 int shown=available<D(420)?0:Math.Min(slots,remoteMonitors.Length);
                 var flags=TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;
@@ -586,8 +587,8 @@ internal sealed partial class RemoteForm
                     button.Visible=visible;
                     int buttonWidth=button==remoteStop?disconnectW:icon;
                     if(button==remoteUpdateButton&&button.ShowsUpdateProgress){
-                        buttonWidth=wideSessionToolbar?D(214):D(176);
-                        button.Size=new Size(buttonWidth,D(48));
+                        buttonWidth=available>=D(620)?D(158):available>=D(530)?D(138):D(96);
+                        button.Size=new Size(buttonWidth,D(40));
                     }else button.Size=new Size(buttonWidth,icon);
                     int right=button==islandPin?D(16):button==remoteStop?0:gap;
                     int left=button==toolbarAudio&&shown==0?D(8):0;
@@ -600,18 +601,14 @@ internal sealed partial class RemoteForm
                 }
                 sessionBar.ColumnStyles[0].SizeType=SizeType.Absolute;
                 sessionBar.ColumnStyles[0].Width=flameW;
+                // Leave room for every fixed action. Both labels support ellipsis.
+                int fixedWidth=pad*2+flameW+monitorW+iconsW;
+                detailsW=Math.Clamp(available-fixedWidth,0,detailsW);
                 sessionBar.ColumnStyles[1].SizeType=SizeType.Absolute;
                 sessionBar.ColumnStyles[1].Width=detailsW;
                 sessionBar.ColumnStyles[2].SizeType=SizeType.Absolute;
                 sessionBar.ColumnStyles[2].Width=monitorW;
-                int natural=pad*2+flameW+detailsW+monitorW+iconsW;
-                if(natural>available){
-                    int floor=Math.Max(peerW,statW);
-                    int cut=Math.Min(Math.Max(0,detailsW-floor),natural-available);
-                    detailsW-=cut;
-                    sessionBar.ColumnStyles[1].Width=detailsW;
-                    natural-=cut;
-                }
+                int natural=fixedWidth+detailsW;
                 toolbarNaturalWidth=natural;
                 int height=D(56);
                 if(sessionBar.Width!=natural||sessionBar.Height!=height)

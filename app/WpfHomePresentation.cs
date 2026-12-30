@@ -122,7 +122,7 @@ internal sealed class WpfHomePresentation : IDisposable
                 themeToggle.ToolTip="Η προτίμηση θέματος δεν αποθηκεύτηκε";
         };
         var historyAction=Find<C.Button>("History");
-        historyAction.Content=Mark("history",30);
+        historyAction.Content=Mark("history",26);
         historyAction.Click+=(_,_)=>showHistory(historyAction);
         Observe(history,()=>historyAction.IsEnabled=history.Enabled);
         void SyncStatus(){
@@ -132,7 +132,9 @@ internal sealed class WpfHomePresentation : IDisposable
             stateText.Text=connecting.Visible?"Σύνδεση":status.Text;
             Find<C.StackPanel>("LocalIdentity").ToolTip=Environment.MachineName+" · "+status.Text;
             Find<C.ProgressBar>("Connecting").Visibility=connecting.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
-            bool quiet=online||status.Text.Length==0
+            // Authentication can publish the same error to the native status and the field.
+            // Keep the last inline text suppressed here even after the user starts editing.
+            bool quiet=online||status.Text.Length==0||status.Text==error.Text
                 ||status.Text.StartsWith("Πρόσβαση",StringComparison.Ordinal)
                 ||status.Text.StartsWith("Εισερχόμενη",StringComparison.Ordinal)
                 ||status.Text.StartsWith("Σύνδεση",StringComparison.Ordinal)
@@ -147,7 +149,8 @@ internal sealed class WpfHomePresentation : IDisposable
         Observe(status,SyncStatus);Observe(connecting,SyncStatus);
         updateState=()=>{
             var text=Find<C.TextBlock>("UpdateStatus");text.Text=updateProgress.Text;
-            text.Visibility=updateProgress.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
+            bool completed=updateProgress.Text.StartsWith("Έχεις την τελευταία έκδοση",StringComparison.Ordinal);
+            text.Visibility=updateProgress.Visible&&!completed?W.Visibility.Visible:W.Visibility.Collapsed;
             var progress=Find<C.ProgressBar>("Download");
             progress.Visibility=updateProgress.Visible&&update is ActionButton {ShowsUpdateProgress:true}?W.Visibility.Visible:W.Visibility.Collapsed;
             int? percent=(update as ActionButton)?.UpdatePercent;
@@ -173,7 +176,7 @@ internal sealed class WpfHomePresentation : IDisposable
             Find<C.TextBlock>("PasswordHint").Visibility=empty?W.Visibility.Visible:W.Visibility.Collapsed;
         }
         var editPeer=Find<C.Button>("EditPeer");
-        editPeer.Content=Mark("pencil",25);
+        editPeer.Content=Mark("pencil",21);
         editPeer.Click+=(_,_)=>{id.Focus();id.SelectAll();};
         var shell=Find<C.Border>("PasswordShell");
         shell.IsKeyboardFocusWithinChanged+=(_,_)=>PaintField();
@@ -187,7 +190,7 @@ internal sealed class WpfHomePresentation : IDisposable
     void OnAppearance(){if(!disposed)root.Dispatcher.Invoke(PaintHome);}
     void SizeWorkspace(){
         // Scale the form and the pinned footer together in device-independent units.
-        double scale=Math.Clamp(Math.Min(root.ActualWidth/820,root.ActualHeight/545),.78,1.6);
+        double scale=Math.Clamp(Math.Min(root.ActualWidth/820,root.ActualHeight/545),.9,1.2);
         if(root.ActualWidth>0)scale=Math.Min(scale,root.ActualWidth/670);
         var transform=new M.ScaleTransform(scale,scale);
         transform.Freeze();
@@ -315,18 +318,20 @@ internal sealed class WpfHomePresentation : IDisposable
         string description=light?"Μετάβαση σε σκούρο θέμα":"Μετάβαση σε φωτεινό θέμα";
         button.ToolTip=description;
         W.Automation.AutomationProperties.SetName(button,description);
-        button.Content=Mark(light?"moon":"sun",31);
+        button.Content=Mark(light?"moon":"sun",28);
         if(button.Content is W.DependencyObject visual)WpfDesign.Ink(visual,Appearance.InkHex);
     }
     internal void ShowPasswordError(string message){
         var error=Find<C.TextBlock>("PasswordError");
+        var general=Find<C.TextBlock>("ConnectionStatus");
+        if(general.Text==message)general.Visibility=W.Visibility.Collapsed;
         error.Text=message;
         error.Visibility=W.Visibility.Visible;
         maskPassword?.Invoke();
         var field=Find<C.PasswordBox>("PeerPassword");
         field.Focus();field.SelectAll();error.BringIntoView();
     }
-    static C.Grid Mark(string icon,double size=26){
+    static C.Grid Mark(string icon,double size=23){
         var glyph=WpfDesign.Icon(icon,size);glyph.Margin=new W.Thickness(0);
         var row=new C.Grid();row.Children.Add(glyph);return row;
     }
@@ -491,7 +496,7 @@ internal sealed class WpfHomePresentation : IDisposable
         Observe(source,()=>{
             if(name=="Connect")PaintConnectCaption();
             else if(name=="Copy")PaintCopyMark();
-            else if(name is "Settings" or "Update")button.Content=Mark(icon,name=="Settings"?29:27);
+            else if(name is "Settings" or "Update")button.Content=Mark(icon,name=="Settings"?26:24);
             else button.Content=WpfDesign.Label(caption??source.Text,icon);
             if(name!="Copy"&&name!="Connect"&&button.Content is W.DependencyObject visual)
                 WpfDesign.Ink(visual,Appearance.InkHex);
@@ -518,8 +523,8 @@ internal sealed class WpfHomePresentation : IDisposable
  <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <ScrollViewer Name="WorkspaceScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
   <Grid MinHeight="{Binding ViewportHeight,ElementName=WorkspaceScroll}">
-   <StackPanel Name="HomeBoard" VerticalAlignment="Center" HorizontalAlignment="Center" Width="535" Margin="0,5">
-    <Viewbox Name="RemoteIcon" Width="215" Height="164" HorizontalAlignment="Center" IsHitTestVisible="False">
+   <StackPanel Name="HomeBoard" VerticalAlignment="Center" HorizontalAlignment="Center" Width="464" Margin="0,5">
+    <Viewbox Name="RemoteIcon" Width="92" Height="70" HorizontalAlignment="Center" IsHitTestVisible="False">
      <Canvas Width="344" Height="262" SnapsToDevicePixels="False" UseLayoutRounding="False">
       <Ellipse Canvas.Left="34" Canvas.Top="247" Width="276" Height="18">
        <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#76000000"/><GradientStop Offset="1" Color="#00000000"/></RadialGradientBrush></Ellipse.Fill>
@@ -546,20 +551,20 @@ internal sealed class WpfHomePresentation : IDisposable
       </Path>
      </Canvas>
     </Viewbox>
-    <TextBlock Name="RemoteTitle" Text="Συνεργάτης" FontWeight="Bold" FontSize="32" TextAlignment="Center" Margin="0,11,0,0"/>
+    <TextBlock Name="RemoteTitle" Text="Συνεργάτης" FontWeight="Bold" FontSize="24" TextAlignment="Center" Margin="0,10,0,0"/>
     <StackPanel Name="PartnerRow" Orientation="Horizontal" HorizontalAlignment="Center" Height="44">
      <StackPanel Name="PeerPresenceBadge" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
-      <Ellipse Name="PeerPresenceDot" Width="13" Height="13" Margin="0,0,11,0" VerticalAlignment="Center"/>
-      <TextBlock Name="PeerPresence" FontSize="19" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
-      <Border Name="PeerDivider" Width="1" Height="18" Margin="24,0,19,0" VerticalAlignment="Center"/>
+      <Ellipse Name="PeerPresenceDot" Width="10" Height="10" Margin="0,0,8,0" VerticalAlignment="Center"/>
+      <TextBlock Name="PeerPresence" FontSize="16" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+      <Border Name="PeerDivider" Width="1" Height="16" Margin="17,0,13,0" VerticalAlignment="Center"/>
      </StackPanel>
      <Grid>
-      <TextBlock Name="PeerHint" Text="ID συνεργάτη" IsHitTestVisible="False" FontSize="19" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-      <TextBox Name="PeerId" Width="132" Height="44" FontSize="20.5" FontWeight="Medium" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" AutomationProperties.Name="ID συνεργάτη"/>
+      <TextBlock Name="PeerHint" Text="ID συνεργάτη" IsHitTestVisible="False" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      <TextBox Name="PeerId" Width="115" Height="44" FontSize="17" FontWeight="Medium" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" AutomationProperties.Name="ID συνεργάτη"/>
      </Grid>
      <Button Name="EditPeer" Width="38" Height="38" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" ToolTip="Επεξεργασία ID" AutomationProperties.Name="Επεξεργασία ID"/>
     </StackPanel>
-    <Border Name="PasswordShell" Margin="0,21,0,0" Height="49" CornerRadius="10" BorderThickness="1">
+    <Border Name="PasswordShell" Margin="0,12,0,0" Height="46" CornerRadius="10" BorderThickness="1">
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="58"/><ColumnDefinition/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
       <Viewbox Width="25" Height="25" IsHitTestVisible="False">
@@ -567,9 +572,9 @@ internal sealed class WpfHomePresentation : IDisposable
         <Path Name="KeyIcon" Data="M10.2,13.2 A7,7 0 1 1 13,16 L10,19 H8 V21 H6 V23 H2 V19 Z M18,6.6 A1.5,1.5 0 1 1 17.99,6.6" StrokeThickness="2" StrokeLineJoin="Round"/>
        </Canvas>
       </Viewbox>
-      <TextBlock Name="PasswordHint" Grid.Column="1" Text="Κωδικός" FontSize="19" VerticalAlignment="Center" IsHitTestVisible="False"/>
-      <PasswordBox Name="PeerPassword" Grid.Column="1" MaxLength="256" FontSize="19" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" AutomationProperties.Name="Κωδικός πρόσβασης"/>
-      <TextBox Name="PeerPasswordVisible" Grid.Column="1" Visibility="Collapsed" MaxLength="256" IsUndoEnabled="False" FontSize="19" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" AutomationProperties.Name="Ορατός κωδικός"/>
+      <TextBlock Name="PasswordHint" Grid.Column="1" Text="Κωδικός" FontSize="16" VerticalAlignment="Center" IsHitTestVisible="False"/>
+      <PasswordBox Name="PeerPassword" Grid.Column="1" MaxLength="256" FontSize="16" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" AutomationProperties.Name="Κωδικός πρόσβασης"/>
+      <TextBox Name="PeerPasswordVisible" Grid.Column="1" Visibility="Collapsed" MaxLength="256" IsUndoEnabled="False" FontSize="16" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" AutomationProperties.Name="Ορατός κωδικός"/>
       <Button Name="PasswordEye" Grid.Column="2" Width="45" Height="44" Padding="0" Background="Transparent" BorderThickness="0">
        <Grid Width="28" Height="28" IsHitTestVisible="False">
         <Path Name="EyeOutline" StrokeThickness="2" Data="M2,14 C7,3 21,3 26,14 C21,25 7,25 2,14 Z M10.3,14 A3.7,3.7 0 1 1 17.7,14 A3.7,3.7 0 1 1 10.3,14 Z" StrokeLineJoin="Round"/>
@@ -579,12 +584,16 @@ internal sealed class WpfHomePresentation : IDisposable
      </Grid>
     </Border>
     <TextBlock Name="PasswordError" Foreground="#FF594F" Visibility="Collapsed" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0" AutomationProperties.LiveSetting="Assertive"/>
-    <Button Name="Connect" Height="49" Padding="0" Foreground="White" Background="#0075F5" BorderThickness="0" Margin="0,18,0,0">
+    <Grid Margin="0,14,0,0">
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <Button Name="Connect" Height="46" Padding="0" Foreground="White" Background="#0075F5" BorderThickness="0">
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-      <TextBlock Name="ConnectCaption" FontSize="22" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+      <TextBlock Name="ConnectCaption" FontSize="18" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
       <Path Name="ConnectArrow" Stroke="White" StrokeThickness="2.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="13,0,0,0" Data="M1,8 H21 M14,1 L21,8 14,15"/>
      </StackPanel>
-    </Button>
+     </Button>
+     <Button Name="Stop" Grid.Column="1" Height="46" Margin="10,0,0,0" Padding="12,0"/>
+    </Grid>
        <ProgressBar Name="Connecting" Height="4" MinHeight="4" MaxHeight="4" Margin="0,10,0,0" Minimum="0" Maximum="100" Value="0" IsIndeterminate="False" Visibility="Collapsed" BorderThickness="0" BorderBrush="Transparent" Background="Transparent" Foreground="#0A84FF">
         <ProgressBar.Template>
          <ControlTemplate TargetType="ProgressBar">
@@ -603,7 +612,7 @@ internal sealed class WpfHomePresentation : IDisposable
        </ProgressBar>
     <TextBlock Name="ConnectionStatus" FontSize="14" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
     <WrapPanel HorizontalAlignment="Center">
-     <Button Name="Stop" Margin="4,8,4,0"/><Button Name="Resume" Margin="4,8,4,0"/><Button Name="Retry" Margin="4,8,4,0"/>
+     <Button Name="Resume" Margin="4,8,4,0"/><Button Name="Retry" Margin="4,8,4,0"/>
     </WrapPanel>
    </StackPanel>
   </Grid>
@@ -611,11 +620,11 @@ internal sealed class WpfHomePresentation : IDisposable
  <Border Name="CaptionRule" Height="1" VerticalAlignment="Top" IsHitTestVisible="False"/>
  <Border Name="HomeFooter" Grid.Row="1" BorderThickness="0,1,0,0">
   <StackPanel Name="FooterBody">
-   <Grid MinHeight="64" Margin="30,0,20,0">
+   <Grid MinHeight="58" Margin="24,0,18,0">
     <StackPanel Name="LocalIdentity" Orientation="Horizontal" HorizontalAlignment="Left">
      <Path Name="Laptop" StrokeThickness="2" StrokeLineJoin="Round" Margin="0,0,17,0" VerticalAlignment="Center" Data="M4,16 V4 Q4,2 6,2 H23 Q25,2 25,4 V16 Z M4,16 L2,19 Q1,20 3,20 H26 Q28,20 27,19 L25,16"/>
-     <TextBlock Name="LocalIdCaption" Text="Το ID μου" FontSize="19" Margin="0,0,14,0" VerticalAlignment="Center"/>
-     <TextBox Name="DeviceId" MinWidth="155" FontSize="25" FontWeight="SemiBold" Height="44" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" AutomationProperties.Name="Το ID μου"/>
+     <TextBlock Name="LocalIdCaption" Text="Το ID μου" FontSize="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
+     <TextBox Name="DeviceId" MinWidth="128" FontSize="20" FontWeight="SemiBold" Height="44" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" AutomationProperties.Name="Το ID μου"/>
      <Button Name="Copy" Width="42" Height="42" Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Αντιγραφή του ID"/>
     </StackPanel>
     <StackPanel Name="FooterActions" Orientation="Horizontal" HorizontalAlignment="Right">

@@ -51,7 +51,12 @@ internal static class WpfUiChecks
             Check(shown.Visibility==W.Visibility.Visible&&shown.Text==password.Text,"eye reveals the current connection password");
             shown.Text="new-test-password";
             Check(password.Text==shown.Text,"edits while revealed reach the existing password handler");
-            view.ShowPasswordError("Λάθος κωδικός πρόσβασης.");
+            status.Text="Λάθος κωδικός πρόσβασης. Δοκίμασε ξανά.";
+            view.ShowPasswordError(status.Text);
+            Check(view.Find<C.TextBlock>("PasswordError").IsVisible&&!view.Find<C.TextBlock>("ConnectionStatus").IsVisible,
+                "password feedback is shown only once");
+            status.Enabled=false;status.Enabled=true;
+            Check(!view.Find<C.TextBlock>("ConnectionStatus").IsVisible,"a status refresh cannot duplicate the password warning");
             status.Text="Online";
             var warning=view.Find<C.TextBlock>("PasswordError");
             Check(warning.Visibility==W.Visibility.Visible&&shown.Text.Length==0&&shown.Visibility==W.Visibility.Collapsed,
@@ -107,7 +112,28 @@ internal static class WpfUiChecks
                     }
                     Check(view.Find<C.TextBox>("PeerId").ActualHeight>=44&&view.Find<C.PasswordBox>("PeerPassword").ActualHeight>=44,"fields preserve usable target sizes");
                     Check(view.Find<C.Button>("Exit").Visibility==W.Visibility.Collapsed,"full exit stays on the tray");
+                    Check(display.Width<120&&view.Find<C.TextBlock>("RemoteTitle").FontSize<=24,"compact monitor and typography");
                     Capture(view.View,"home-"+size.Width+"x"+size.Height);
+                    if(size.Width<=902){
+                        stop.Text="Αποσύνδεση";
+                        stop.Visible=true;
+                        connecting.Visible=true;
+                        progress.Text="Έχεις την τελευταία έκδοση (v1.1.38).";
+                        progress.Visible=true;
+                        F.Application.DoEvents();view.View.UpdateLayout();
+                        var cancel=Bounds(view.Find<C.Button>("Stop"));
+                        Check(cancel.Width>0&&cancel.Left>=Bounds(connect).Right&&cancel.Bottom<Bounds(footer).Top&&
+                            Bounds(view.Find<C.ProgressBar>("Connecting")).Bottom<Bounds(footer).Top&&scroll.ScrollableHeight<2,
+                            "cancel and progress fit above the footer during a connection");
+                        Capture(view.View,"home-joining-"+size.Width);
+                        connecting.Visible=stop.Visible=progress.Visible=false;
+                        status.Text="Λάθος κωδικός πρόσβασης. Δοκίμασε ξανά.";
+                        view.ShowPasswordError(status.Text);
+                        F.Application.DoEvents();view.View.UpdateLayout();
+                        Capture(view.View,"home-error-"+size.Width);
+                        peer.Text="222 333 445";peer.Text="222 333 444";view.SetPeerPresence(true);
+                        status.Text="Online";
+                    }
                 }
             }finally{Appearance.Set(priorTheme);}
         }

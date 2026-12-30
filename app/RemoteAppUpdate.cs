@@ -229,7 +229,6 @@ internal sealed partial class RemoteForm
                 if(!remoteInstalling){remoteInstalling=true;remoteUpdatePercent=0;}
                 remoteUpdatePercent=Math.Max(remoteUpdatePercent??0,progress.Percent.Value);
                 RefreshRemoteUpdateButton();
-                refitToolbarActions?.Invoke();
                 break;
             case RemoteUpdateStage.Restarting when version!=null&&active.PeerKey is {Length:>0} key&&updateReconnect==null:
                 updateReconnect=new ViewerUpdateReconnect(active,key,version,requestedMonitor){InstallPercent=remoteInstalling?remoteUpdatePercent:null};

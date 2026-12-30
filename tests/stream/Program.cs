@@ -2262,6 +2262,15 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(updateButton.Text=="Λήψη 42%"&&!updateButton.Enabled&&PeerStatus(updateStatus.Text)==peerStatusBefore&&
             updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:42},
             "authenticated download progress and its bar appear in the toolbar without replacing peer status");
+        overlay.PerformLayout();
+        Check(overlay.ClientRectangle.Contains(updateButton.Bounds)&&overlay.Width<=form.ClientSize.Width&&
+            overlay.Controls.Cast<Control>().Where(c=>c.Visible&&c.Width>0).All(c=>overlay.ClientRectangle.Contains(c.Bounds)),
+            "remote progress and adjacent actions fit inside the viewer toolbar");
+        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+            long paintBy=Environment.TickCount64+220;
+            while(Environment.TickCount64<paintBy){Application.DoEvents();Thread.Sleep(10);}
+            CaptureSurface(overlay,"session-update-download");
+        }
         var delayedProgress=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",21);
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,delayedProgress])!)&&updateButton.Text=="Λήψη 42%",
             "out-of-order updates cannot move the percentage backwards");
@@ -2278,6 +2287,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         var prepared=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Installing,"1.0.125",90);
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,prepared])!)&&updateButton.Text=="Εγκατάσταση 90%",
             "verified preparation waits for restart rather than claiming completion");
+        CaptureSurface(overlay,"session-update-install");
         host.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(
             request.UpdateRequestId,RemoteUpdateStage.Restarting,"1.0.125"))).GetAwaiter().GetResult();
         Packet? ready;
@@ -2299,7 +2309,10 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Reconnecting&&
             waitSurface.Detail.Contains("Εγκατάσταση · 90%")&&Children(form).All(c=>c.Name!="RemoteUpdatePanel"),
             "automatic reconnect remains in the viewer without opening an update card or reporting premature completion");
+        if(!SystemInformation.HighContrast&&RemotePointer.ClientAnimationsEnabled()!=false)
+            Check(waitSurface.Spinning,"the reconnect indicator animates while visible");
         if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+            CaptureSurface(waitSurface,"session-update-reconnecting");
             using var palette=new Panel{Size=new Size(13*56,3*44),BackColor=Theme.Night};
             int symbolSlot=0;
             foreach(var glyph in Enum.GetValues<ButtonGlyph>().Where(value=>value!=ButtonGlyph.None)){
@@ -2317,6 +2330,7 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
             "confirmed installation completes without opening an update card");
         Check(Press(Keys.Escape)&&formType.GetProperty("IsReconnectingAfterUpdate",ports)!.GetValue(form) is false,
             "Escape cancels an automatic reconnect without forwarding input to the host");
+        Check(!waitSurface.Spinning,"reconnect animation stops after cancellation");
         Check(Children(form).All(c=>c.Name!="RemoteUpdatePanel"),"returning home does not create a remote progress panel");
         try{pump.WaitAsync(timeout.Token).GetAwaiter().GetResult();}
         catch(OperationCanceledException)when(viewer.Token.IsCancellationRequested){}

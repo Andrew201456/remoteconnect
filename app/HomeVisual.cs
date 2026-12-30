@@ -152,13 +152,15 @@ internal sealed class UpdateProgressMotion : IDisposable
     long changedAt;
     internal bool Active{get;private set;}
     internal int? Percent{get;private set;}
-    internal float Fraction=>(float)(SystemInformation.HighContrast?(Percent??0):display)/100f;
+    bool animate;
+    bool ShowSweep=>owner.Name=="RemoteAppUpdate"&&Active&&animate;
+    internal float Fraction=>(float)(animate?display:(Percent??0))/100f;
     internal UpdateProgressMotion(Control owner){
         this.owner=owner;
         timer.Tick+=(_,_)=>{
             Advance();
             owner.Invalidate();
-            if(Percent.HasValue&&Math.Abs(display-Percent.Value)<.01)timer.Stop();
+            if(!ShowSweep&&Percent.HasValue&&Math.Abs(display-Percent.Value)<.01)timer.Stop();
         };
     }
     internal void Set(bool active,int? percent){
@@ -166,7 +168,8 @@ internal sealed class UpdateProgressMotion : IDisposable
         if(percent.HasValue)percent=Math.Clamp(percent.Value,0,100);
         if(Active==active&&Percent==percent)return;
         Advance();
-        if(!Active||!Percent.HasValue)display=0;
+        // Switching from download to installation starts a fresh track.
+        if(!Active||!Percent.HasValue||percent<Percent)display=0;
         Active=active;Percent=percent;from=display;
         if(!active){timer.Stop();clock.Reset();display=0;}
         else{
@@ -182,21 +185,33 @@ internal sealed class UpdateProgressMotion : IDisposable
         display=from+(target-from)*p*p*(3-2*p);
     }
     internal void RefreshVisibility(){
-        if(!Active||!owner.Visible||owner.IsDisposed||SystemInformation.HighContrast)timer.Stop();
-        else if(Percent==null||Math.Abs(display-Percent.Value)>.01)timer.Start();
+        animate=Active&&owner.Visible&&!owner.IsDisposed&&!SystemInformation.HighContrast&&RemotePointer.ClientAnimationsEnabled()!=false;
+        timer.Enabled=animate&&(ShowSweep||Percent==null||Math.Abs(display-Percent.Value)>.01);
     }
     internal void Draw(Graphics g,Rectangle bounds){
         if(bounds.Width<2||bounds.Height<2)return;
         using var shape=Theme.Round(bounds,bounds.Height/2);
-        using var track=new SolidBrush(Color.FromArgb(58,58,60));
+        using var track=new SolidBrush(Color.FromArgb(65,78,94));
         g.FillPath(track,shape);
         var saved=g.Save();g.SetClip(shape);
-        int width=Percent.HasValue?(int)Math.Round(bounds.Width*(SystemInformation.HighContrast?Percent.Value:display)/100):Math.Max(2,bounds.Width/3);
-        int x=Percent.HasValue?bounds.Left:bounds.Left+(int)((bounds.Width-width)*(1-Math.Cos(clock.ElapsedMilliseconds%1800/1800d*2*Math.PI))/2);
+        int width=Percent.HasValue?(int)Math.Round(bounds.Width*Fraction):Math.Max(2,bounds.Width/3);
+        int x=Percent.HasValue?bounds.Left:!animate?bounds.Left+(bounds.Width-width)/2:bounds.Left+(int)((bounds.Width-width)*(1-Math.Cos(clock.ElapsedMilliseconds%1800/1800d*2*Math.PI))/2);
         if(width>0){
             var fillBounds=new Rectangle(x,bounds.Y,width,bounds.Height);
             using var fill=new SolidBrush(Color.FromArgb(10,132,255));
             g.FillRectangle(fill,fillBounds);
+            if(ShowSweep&&Percent.HasValue&&width>2){
+                // The moving highlight stays inside the last reported progress.
+                g.SetClip(fillBounds,CombineMode.Intersect);
+                int span=Math.Max(12,bounds.Width/3);
+                int offset=(int)((width+span)*(clock.ElapsedMilliseconds%1250)/1250d);
+                var strip=new Rectangle(x-span+offset,bounds.Y,span,bounds.Height);
+                using var shine=new LinearGradientBrush(strip,Color.Transparent,Color.Transparent,0f);
+                shine.InterpolationColors=new ColorBlend{
+                    Colors=[Color.FromArgb(0,170,231,255),Color.FromArgb(210,170,231,255),Color.FromArgb(0,170,231,255)],
+                    Positions=[0f,.5f,1f]};
+                g.FillRectangle(shine,strip);
+            }
         }
         g.Restore(saved);
     }
@@ -262,6 +277,26 @@ internal enum DesktopWaitState { Protected, Locked, Unavailable, Restoring, Reco
 internal sealed class DesktopWaitView : Control
 {
     internal bool UpdateBackdrop;
+    readonly System.Windows.Forms.Timer spin=new(){Interval=30};
+    Rectangle spinnerArea;
+    bool disposed;
+    internal bool Spinning=>spin.Enabled;
+    void SyncSpinner(){
+        if(disposed)return;
+        spin.Enabled=IsHandleCreated&&Visible&&State==DesktopWaitState.Reconnecting&&
+            !SystemInformation.HighContrast&&RemotePointer.ClientAnimationsEnabled()!=false;
+    }
+    protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);SyncSpinner();}
+    protected override void OnHandleDestroyed(EventArgs e){if(!disposed)spin.Stop();base.OnHandleDestroyed(e);}
+    protected override void OnVisibleChanged(EventArgs e){base.OnVisibleChanged(e);SyncSpinner();}
+    protected override void Dispose(bool disposing){
+        if(disposing&&!disposed){
+            disposed=true;
+            spin.Dispose();
+            backdrop?.Dispose();backdrop=null;
+        }
+        base.Dispose(disposing);
+    }
     Image? backdrop;
     internal DesktopWaitState State{get;private set;}
     internal string Title=>State switch{
@@ -281,6 +316,7 @@ internal sealed class DesktopWaitView : Control
         // Default remains Protected for unit tests only. Live sessions no longer
         // publish Protected from DesktopAvailabilityCheck.Read(), so this overlay
         // is not shown for UAC during remote control.
+        spin.Tick+=(_,_)=>{if(!spinnerArea.IsEmpty)Invalidate(spinnerArea);};
         SetState(DesktopWaitState.Protected);
     }
 
@@ -305,6 +341,7 @@ internal sealed class DesktopWaitView : Control
         Text=Title+"\r\n"+Detail;
         AccessibleName=Title;
         AccessibleDescription=Detail;
+        SyncSpinner();
         Invalidate();
     }
     internal void SetBackdrop(Image? source){
@@ -321,12 +358,16 @@ internal sealed class DesktopWaitView : Control
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;
         bool hc=SystemInformation.HighContrast;
-        if(!hc&&backdrop!=null){
-            g.InterpolationMode=InterpolationMode.HighQualityBilinear;
-            g.DrawImage(backdrop,ClientRectangle);
-            using var dim=new SolidBrush(Color.FromArgb(150,8,8,10));
-            g.FillRectangle(dim,ClientRectangle);
-        }else g.Clear(hc?SystemColors.Window:Color.FromArgb(12,12,14));
+        // Animation ticks repaint only the ring, without resampling the last desktop frame.
+        bool ringOnly=Spinning&&!spinnerArea.IsEmpty&&spinnerArea.Contains(e.ClipRectangle);
+        if(!ringOnly){
+            if(!hc&&backdrop!=null){
+                g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                g.DrawImage(backdrop,ClientRectangle);
+                using var dim=new SolidBrush(Color.FromArgb(150,8,8,10));
+                g.FillRectangle(dim,ClientRectangle);
+            }else g.Clear(hc?SystemColors.Window:Color.FromArgb(12,12,14));
+        }
         if(Width<4||Height<4)return;
         int D(int value)=>LogicalToDeviceUnits(value);
         int width=Math.Min(D(420),Math.Max(1,Width-D(32)));
@@ -337,6 +378,7 @@ internal sealed class DesktopWaitView : Control
         var flags=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|
             TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis;
         if(width<D(260)||Height<D(150)){
+            spinnerArea=Rectangle.Empty;
             TextRenderer.DrawText(g,Text,bodyFont,ClientRectangle,textColor,flags);
             return;
         }
@@ -345,9 +387,13 @@ internal sealed class DesktopWaitView : Control
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
         var card=new Rectangle(left,top,width,height);
-        if(!hc){
+        if(ringOnly){
+            using var background=new SolidBrush(Color.FromArgb(44,44,46));
+            g.FillRectangle(background,spinnerArea);
+        }else if(!hc){
             using var shadow=new SolidBrush(Color.FromArgb(70,0,0,0));
-            g.FillPath(shadow,Theme.Round(new Rectangle(card.X,card.Y+D(8),card.Width,card.Height),D(16)));
+            using var shadowShape=Theme.Round(new Rectangle(card.X,card.Y+D(8),card.Width,card.Height),D(16));
+            g.FillPath(shadow,shadowShape);
             using var sheet=new SolidBrush(Color.FromArgb(44,44,46));
             using var shape=Theme.Round(card,D(16));
             g.FillPath(sheet,shape);
@@ -356,6 +402,7 @@ internal sealed class DesktopWaitView : Control
         }
         int cx=Width/2,y=top+D(22);
         var icon=new Rectangle(cx-D(16),y,D(32),D(32));
+        spinnerArea=Rectangle.Inflate(icon,D(4),D(4));
         using(var pen=new Pen(hc?SystemColors.WindowText:Color.FromArgb(10,132,255),Math.Max(1.6f,D(2))){
             StartCap=LineCap.Round,EndCap=LineCap.Round}){
             if(State is DesktopWaitState.Locked or DesktopWaitState.Protected){
@@ -363,9 +410,15 @@ internal sealed class DesktopWaitView : Control
                 using var body=Theme.Round(new Rectangle(cx-D(8),y+D(12),D(16),D(12)),D(3));
                 g.DrawPath(pen,body);
             }else{
-                g.DrawArc(pen,icon,40,280);
+                if(Spinning){
+                    using var track=new Pen(Color.FromArgb(62,78,96),pen.Width);
+                    g.DrawEllipse(track,icon);
+                    float phase=(Environment.TickCount64%1100)/1100f;
+                    g.DrawArc(pen,icon,phase*360-90,210+60*MathF.Sin(phase*MathF.Tau));
+                }else g.DrawArc(pen,icon,40,280);
             }
         }
+        if(ringOnly)return;
         var heading=new Rectangle(left+D(24),icon.Bottom+D(12),width-D(48),D(28));
         TextRenderer.DrawText(g,Title,titleFont,heading,textColor,flags);
         var bodyBounds=new Rectangle(left+D(28),heading.Bottom+D(2),width-D(56),Math.Max(1,top+height-heading.Bottom-D(18)));
