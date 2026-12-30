@@ -621,13 +621,19 @@ internal sealed partial class RemoteForm
         }
         latestDesktop?.Dispose(); latestDesktop=null;
         HideAccessNotice();
-        desktopPaused.UpdateBackdrop=keepViewer;
+        if(!keepViewer){
+            var dropped=screen.Image;screen.Image=null;dropped?.Dispose();
+        }
+        bool keepFrame=keepViewer&&screen.Image!=null;
+        desktopPaused.UpdateBackdrop=keepFrame;
+        desktopPaused.SetBackdrop(keepFrame?screen.Image:null);
         if(keepViewer){
             desktopPaused.SetState(DesktopWaitState.Reconnecting,
                 (updateReconnect?.InstallPercent is int installPercent?$"Εγκατάσταση · {installPercent}%\r\n":"")+
                 (updateReconnect!.SystemRestart
                     ?updateReconnect.Installation?"Αναμονή τοπικής έγκρισης στο άλλο PC…":"Ο υπολογιστής επανεκκινείται. Περιμένουμε να επανέλθει η σύνδεση…"
-                    :UpdateReconnectMessage)+"\r\nEsc για ακύρωση");desktopPaused.Show();
+                    :UpdateReconnectMessage)+"\r\nEsc για ακύρωση");
+            desktopPaused.Show();
         }else{
             if(fullscreen)ToggleFullscreen();
             if(hadViewer&&WindowState==FormWindowState.Maximized)WindowState=FormWindowState.Normal;
@@ -638,7 +644,6 @@ internal sealed partial class RemoteForm
         latestMove=null;presentedDesktopEpoch=-1;shownDesktopStateEpoch=0;
         screen.Visible=keepViewer;UpdateButtons();ApplyViewerLayout();
         screen.FrameReadyAt=0;screen.RenderWait=screen.RenderDraw=default;
-        var im = screen.Image; screen.Image = null; im?.Dispose();
         status.Text=keepViewer?(updateReconnect?.Installation==true?"Αναμονή τοπικής έγκρισης…":UpdateReconnectMessage):message;
         RefreshSessionStatus();
         // A delayed async continuation could post to a torn-down WinForms context.

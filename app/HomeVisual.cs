@@ -262,6 +262,7 @@ internal enum DesktopWaitState { Protected, Locked, Unavailable, Restoring, Reco
 internal sealed class DesktopWaitView : Control
 {
     internal bool UpdateBackdrop;
+    Image? backdrop;
     internal DesktopWaitState State{get;private set;}
     internal string Title=>State switch{
         DesktopWaitState.Locked=>"Κλειδωμένα Windows",
@@ -306,15 +307,28 @@ internal sealed class DesktopWaitView : Control
         AccessibleDescription=Detail;
         Invalidate();
     }
+    internal void SetBackdrop(Image? source){
+        backdrop?.Dispose();
+        backdrop=null;
+        if(source!=null){
+            try{backdrop=new Bitmap(source);}
+            catch(Exception ex)when(ex is ArgumentException or System.Runtime.InteropServices.ExternalException){}
+        }
+        Invalidate();
+    }
 
     protected override void OnPaintBackground(PaintEventArgs e){}
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;
         bool hc=SystemInformation.HighContrast;
-        g.Clear(hc?SystemColors.Window:Color.FromArgb(12,12,14));
+        if(!hc&&backdrop!=null){
+            g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+            g.DrawImage(backdrop,ClientRectangle);
+            using var dim=new SolidBrush(Color.FromArgb(150,8,8,10));
+            g.FillRectangle(dim,ClientRectangle);
+        }else g.Clear(hc?SystemColors.Window:Color.FromArgb(12,12,14));
         if(Width<4||Height<4)return;
         int D(int value)=>LogicalToDeviceUnits(value);
-        if(State==DesktopWaitState.Reconnecting&&UpdateBackdrop)return;
         int width=Math.Min(D(420),Math.Max(1,Width-D(32)));
         using var titleFont=new Font("Segoe UI Semibold",15);
         using var bodyFont=new Font("Segoe UI",10);

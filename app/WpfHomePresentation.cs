@@ -399,6 +399,7 @@ internal sealed class WpfHomePresentation : IDisposable
         Find<C.Button>("Update").Foreground=WpfDesign.Brush(Appearance.Light?"#0057D6":"#6EBEFF");
         Find<C.TextBlock>("PasswordHint").Foreground=WpfDesign.Brush(Appearance.MutedHex);
         PaintThemeToggle();
+        PaintCaptionButtons();
     }
     void PaintThemeToggle(){
         if(disposed)return;
@@ -547,11 +548,98 @@ internal sealed class WpfHomePresentation : IDisposable
     }
     internal void InstallWindowActions(F.Form? window){
         var controls=Find<C.StackPanel>("WindowActions");
-        controls.Visibility=W.Visibility.Collapsed;
-        if(window is RemoteForm){
-            EventHandler hidePassword=(_,_)=>maskPassword?.Invoke();
-            window.Deactivate+=hidePassword;release.Add(()=>window.Deactivate-=hidePassword);
+        if(window is not RemoteForm){controls.Visibility=W.Visibility.Collapsed;return;}
+        controls.Visibility=W.Visibility.Visible;
+        EventHandler hidePassword=(_,_)=>maskPassword?.Invoke();
+        window.Deactivate+=hidePassword;release.Add(()=>window.Deactivate-=hidePassword);
+        var minimize=Find<C.Button>("WindowMinimize");
+        var maximize=Find<C.Button>("WindowMaximize");
+        var close=Find<C.Button>("WindowClose");
+        void SyncWindow(){
+            bool restored=window.WindowState!=F.FormWindowState.Maximized;
+            maximize.ToolTip=restored?"Μεγιστοποίηση":"Επαναφορά";
+            W.Automation.AutomationProperties.SetName(maximize,(string)maximize.ToolTip);
+            PaintCaptionButtons();
         }
+        void Toggle(){window.WindowState=window.WindowState==F.FormWindowState.Maximized?F.FormWindowState.Normal:F.FormWindowState.Maximized;}
+        void Post(Action command){
+            if(!window.IsDisposed&&window.IsHandleCreated)
+                window.BeginInvoke((Action)(()=>{if(!window.IsDisposed)command();}));
+        }
+        minimize.Click+=(_,_)=>Post(()=>window.WindowState=F.FormWindowState.Minimized);
+        maximize.Click+=(_,_)=>Toggle();
+        close.Click+=(_,_)=>Post(window.Close);
+        EventHandler resize=(_,_)=>SyncWindow();
+        window.Resize+=resize;release.Add(()=>window.Resize-=resize);
+        SyncWindow();
+        var header=Find<C.Border>("HomeHeaderFrame");
+        header.MouseLeftButtonDown+=(_,e)=>{
+            if(e.OriginalSource is W.DependencyObject source&&InsideButton(source))return;
+            if(e.ClickCount==2)Toggle();
+            else WindowChrome.BeginMoveOrResize(window,2);
+            e.Handled=true;
+        };
+    }
+    void PaintCaptionButtons(){
+        string ink=Appearance.InkHex;
+        string soft=Appearance.Light?"#1A1C1C1E":"#38FFFFFF";
+        foreach(var name in new[]{"WindowMinimize","WindowMaximize","WindowClose"}){
+            var button=Find<C.Button>(name);
+            bool close=name=="WindowClose";
+            string icon=close?"close":name=="WindowMinimize"?"minimize":button.ToolTip as string=="Επαναφορά"?"restore":"maximize";
+            if(button.Content is not C.Grid grid||grid.Children.Count!=2){
+                grid=new C.Grid();
+                grid.Children.Add(new C.Border{CornerRadius=new W.CornerRadius(7),Opacity=0,IsHitTestVisible=false});
+                grid.Children.Add(CaptionGlyph(icon));
+                button.Content=grid;
+                button.MouseEnter+=CaptionEnter;
+                button.MouseLeave+=CaptionLeave;
+                button.PreviewMouseLeftButtonDown+=CaptionDown;
+                button.PreviewMouseLeftButtonUp+=CaptionUp;
+            }else if(grid.Tag as string!=icon){
+                grid.Children.RemoveAt(1);
+                grid.Children.Add(CaptionGlyph(icon));
+            }
+            grid.Tag=icon;
+            ((C.Border)grid.Children[0]).Background=WpfDesign.Brush(close?"#E81123":soft);
+            if(!(close&&button.IsMouseOver))WpfDesign.Ink((W.DependencyObject)grid.Children[1],ink);
+            button.Background=M.Brushes.Transparent;
+            button.BorderThickness=new W.Thickness(0);
+        }
+    }
+    static W.FrameworkElement CaptionGlyph(string icon){
+        var glyph=WpfDesign.Icon(icon,15);glyph.Margin=new W.Thickness(0);
+        glyph.RenderTransformOrigin=new W.Point(.5,.5);
+        glyph.RenderTransform=new M.ScaleTransform(1,1);
+        return glyph;
+    }
+    void CaptionEnter(object sender,W.Input.MouseEventArgs e){
+        var button=(C.Button)sender;var grid=(C.Grid)button.Content;
+        var glyph=(W.FrameworkElement)grid.Children[1];
+        if(button.Name=="WindowClose")WpfDesign.Ink(glyph,"#FFFFFF");
+        Fade((C.Border)grid.Children[0],1);Zoom(glyph,1.16);
+    }
+    void CaptionLeave(object sender,W.Input.MouseEventArgs e){
+        var button=(C.Button)sender;var grid=(C.Grid)button.Content;
+        var glyph=(W.FrameworkElement)grid.Children[1];
+        WpfDesign.Ink(glyph,Appearance.InkHex);
+        Fade((C.Border)grid.Children[0],0);Zoom(glyph,1);
+    }
+    void CaptionDown(object sender,W.Input.MouseButtonEventArgs e){
+        var grid=(C.Grid)((C.Button)sender).Content;
+        Zoom((W.FrameworkElement)grid.Children[1],.88);
+    }
+    void CaptionUp(object sender,W.Input.MouseButtonEventArgs e){
+        var button=(C.Button)sender;var grid=(C.Grid)button.Content;
+        Zoom((W.FrameworkElement)grid.Children[1],button.IsMouseOver?1.16:1);
+    }
+    static void Fade(W.UIElement element,double to)=>element.BeginAnimation(W.UIElement.OpacityProperty,new M.Animation.DoubleAnimation(to,TimeSpan.FromMilliseconds(150)){
+        EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut}});
+    static void Zoom(W.FrameworkElement glyph,double to){
+        if(glyph.RenderTransform is not M.ScaleTransform scale)return;
+        var anim=new M.Animation.DoubleAnimation(to,TimeSpan.FromMilliseconds(150)){EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut}};
+        scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,anim);
+        scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,anim);
     }
     void ArrangeHeaderActions(){
         double size=36;

@@ -762,13 +762,30 @@ internal sealed class ActionButton : Button
             g.FillEllipse(dotBrush,Width-offset-dot,offset,dot,dot);
         }
         if(ShowsUpdateProgress){
-            int pad=LogicalToDeviceUnits(5),height=LogicalToDeviceUnits(5);
-            var track=new Rectangle(pad,Height-height-LogicalToDeviceUnits(6),Math.Max(1,Width-pad*2),height);
-            string progressText=Name=="RemoteAppUpdate"?(UpdatePercent is int pct?
-                (Width>=LogicalToDeviceUnits(90)?Text:$"{pct}%"):Width>=LogicalToDeviceUnits(90)?"Έλεγχος…":"…"):Text;
-            TextRenderer.DrawText(g,progressText,Font,new Rectangle(pad,1,Math.Max(1,Width-pad*2),Math.Max(1,track.Top-2)),
+            int pad=LogicalToDeviceUnits(8);
+            int? percent=UpdatePercent;
+            string pct=percent is int value?value+"%":"…";
+            bool labeled=Name=="RemoteAppUpdate"&&Width>=LogicalToDeviceUnits(150);
+            if(labeled){
+                int titleH=LogicalToDeviceUnits(16);
+                TextRenderer.DrawText(g,"Ενημέρωση",Font,new Rectangle(pad,LogicalToDeviceUnits(4),Math.Max(1,Width-pad*2),titleH),
+                    Color.FromArgb(235,235,245),TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+                int pctW=Math.Max(LogicalToDeviceUnits(36),TextRenderer.MeasureText(pct,Font,Size.Empty,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix).Width);
+                int barH=Math.Max(4,LogicalToDeviceUnits(6));
+                int barTop=Math.Max(titleH+LogicalToDeviceUnits(6),Height-LogicalToDeviceUnits(14));
+                var track=new Rectangle(pad,barTop,Math.Max(1,Width-pad*2-pctW-LogicalToDeviceUnits(8)),barH);
+                ProgressMotion.Draw(g,track);
+                TextRenderer.DrawText(g,pct,Font,new Rectangle(track.Right+LogicalToDeviceUnits(8),barTop-LogicalToDeviceUnits(6),pctW,barH+LogicalToDeviceUnits(12)),
+                    Color.FromArgb(235,235,245),TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
+                return;
+            }
+            int edgePad=LogicalToDeviceUnits(5),height=LogicalToDeviceUnits(5);
+            var compact=new Rectangle(edgePad,Height-height-LogicalToDeviceUnits(6),Math.Max(1,Width-edgePad*2),height);
+            string progressText=Name=="RemoteAppUpdate"?(percent is int shown?
+                (Width>=LogicalToDeviceUnits(90)?Text:$"{shown}%"):Width>=LogicalToDeviceUnits(90)?"Έλεγχος…":"…"):Text;
+            TextRenderer.DrawText(g,progressText,Font,new Rectangle(edgePad,1,Math.Max(1,Width-edgePad*2),Math.Max(1,compact.Top-2)),
                 Theme.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
-            ProgressMotion.Draw(g,track);
+            ProgressMotion.Draw(g,compact);
             return;
         }
         if(textDanger){

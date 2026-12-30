@@ -139,8 +139,8 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Appearance.Canvas;ForeColor=Appearance.Ink;DoubleBuffered=true;
-        integratedHomeChrome=false;integratedFrame=false;
-        FormBorderStyle=FormBorderStyle.Sizable;ControlBox=true;MinimizeBox=true;MaximizeBox=true;
+        integratedHomeChrome=!SystemInformation.HighContrast;integratedFrame=integratedHomeChrome;
+        if(integratedHomeChrome)FormBorderStyle=FormBorderStyle.None;
         ClientSize=nativeHome||SystemInformation.HighContrast?new Size(1000,510):new Size(1100,720);MinimumSize=SizeFromClientSize(new Size(650,478));
         homeRoot=BuildHomeView(nativeHome);
         wpfHome?.InstallWindowActions(this);
@@ -339,6 +339,17 @@ internal sealed partial class RemoteForm : Form
 
     // Deliver exactly one presentation per native message instead of allowing the
     // WinForms BeginInvoke queue to continuously drain callbacks ahead of WM_PAINT.
+    protected override CreateParams CreateParams{
+        get{
+            const int thickFrame=0x00040000;
+            var parameters=base.CreateParams;
+            // Home has no system title bar. The thick frame keeps resizing.
+            if(FormBorderStyle==FormBorderStyle.None&&integratedHomeChrome&&!fullscreen)
+                parameters.Style|=thickFrame;
+            return parameters;
+        }
+    }
+
     protected override void WndProc(ref Message m){
         Func<int,int,bool>? drag=null;
         if(wpfHome!=null)drag=wpfHome.IsDragRegion;

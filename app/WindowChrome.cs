@@ -29,7 +29,7 @@ internal static class WindowChrome
         int x=(short)(packed&0xFFFF),y=(short)((packed>>16)&0xFFFF);
         var client=form.PointToClient(new Point(x,y));
         int edge=ResizeHit(client.X,client.Y,form.ClientSize.Width,form.ClientSize.Height,6);
-        if(edge is 12 or 13 or 14){message.Result=edge;return true;}
+        if(edge!=0){message.Result=edge;return true;}
         return false;
     }
     static bool AdjustClient(Form form,ref Message message){

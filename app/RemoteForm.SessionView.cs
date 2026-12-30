@@ -17,7 +17,7 @@ internal sealed partial class RemoteForm
     }
 
     const int ToolbarHeight=46,ToolbarRowHeight=60,ToolbarMaxWidth=840;
-    bool wideSessionToolbar,toolbarFitting;
+    bool wideSessionToolbar,toolbarFitting,switchingFrame;
     int toolbarNaturalWidth;
     long sessionConnectedAt;
     readonly ActionButton toolbarAudio=SessionShortcut("SessionAudioShortcut","Ήχος απομακρυσμένου PC",ButtonGlyph.Audio);
@@ -295,6 +295,7 @@ internal sealed partial class RemoteForm
         }
         if(desktopPaused.Visible){
             desktopPaused.Hide();
+            desktopPaused.SetBackdrop(null);
             status.Text="Η σύνδεση συνεχίζεται";
             SetSessionDot(Theme.Ready);
             screen.Focus();
@@ -584,9 +585,10 @@ internal sealed partial class RemoteForm
                         button==systemActionsButton||button==remoteUpdateButton?available>=D(480):true;
                     button.Visible=visible;
                     int buttonWidth=button==remoteStop?disconnectW:icon;
-                    if(button==remoteUpdateButton&&button.ShowsUpdateProgress)
-                        buttonWidth=wideSessionToolbar?D(104):D(100);
-                    button.Size=new Size(buttonWidth,icon);
+                    if(button==remoteUpdateButton&&button.ShowsUpdateProgress){
+                        buttonWidth=wideSessionToolbar?D(214):D(176);
+                        button.Size=new Size(buttonWidth,D(48));
+                    }else button.Size=new Size(buttonWidth,icon);
                     int right=button==islandPin?D(16):button==remoteStop?0:gap;
                     int left=button==toolbarAudio&&shown==0?D(8):0;
                     button.Margin=new Padding(left,0,right,0);
@@ -695,6 +697,19 @@ internal sealed partial class RemoteForm
             WindowChrome.UseSystemCaption(this,integratedFrame);
             WindowChrome.RefreshFrame(this);
             if(integratedFrame)wpfHome?.ApplyCaptionInset(this);
+        }
+        if(!fullscreen&&!switchingFrame){
+            var wanted=customFrame?FormBorderStyle.None:FormBorderStyle.Sizable;
+            if(FormBorderStyle!=wanted){
+                switchingFrame=true;
+                var boundsNow=Bounds;
+                var stateNow=WindowState;
+                try{
+                    FormBorderStyle=wanted;
+                    if(stateNow==FormWindowState.Maximized)WindowState=FormWindowState.Maximized;
+                    else if(!boundsNow.IsEmpty)Bounds=boundsNow;
+                }finally{switchingFrame=false;}
+            }
         }
         homeRoot.Visible=!remote;
         sessionRoot.Visible=remote;
