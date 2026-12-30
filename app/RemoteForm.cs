@@ -344,7 +344,9 @@ internal sealed partial class RemoteForm : Form
     // Deliver exactly one presentation per native message instead of allowing the
     // WinForms BeginInvoke queue to continuously drain callbacks ahead of WM_PAINT.
     protected override void WndProc(ref Message m){
-        if(integratedFrame&&WindowChrome.HandleHomeFrame(this,ref m,wpfHome?.IsDragRegion))return;
+        Func<int,int,bool>? drag=null;
+        if(wpfHome!=null)drag=wpfHome.IsDragRegion;
+        if(integratedFrame&&WindowChrome.HandleHomeFrame(this,ref m,drag))return;
         const int WmSizing=0x0214, WmExitSizeMove=0x0232;
         if(m.Msg==WmSizing)BeginHomeResize();
         if(m.Msg==PresentFrameMessage){
