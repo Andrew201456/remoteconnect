@@ -68,6 +68,7 @@ internal static class WpfUiChecks
                 owner.ClientSize=size;F.Application.DoEvents();view.View.UpdateLayout();
                 var remote=view.Find<C.Border>("RemoteCard");
                 bool compact=WpfHomePresentation.StackCards(view.View.ActualWidth);
+                bool dense=compact||size.Height<680;
                 Check(C.Grid.GetRow(remote)==0&&C.Grid.GetRow(view.Find<C.Border>("LocalCard"))==(compact?1:0),"compact layout puts the connection form first and wide cards share a row");
                 Check(view.Find<C.Grid>("HomeBoard").VerticalAlignment==(size.Height<560||compact?W.VerticalAlignment.Top:W.VerticalAlignment.Center),
                     "home content centers vertically when the two-column layout has room");
@@ -80,13 +81,13 @@ internal static class WpfUiChecks
                 var connect=view.Find<C.Button>("Connect");
                 var shell=view.Find<C.Border>("PasswordShell");
                 var scroll=view.Find<C.ScrollViewer>("WorkspaceScroll");
-                double expectedFormWidth=Math.Clamp((view.View.ActualWidth-88)/2,300,420);
+                double expectedFormWidth=dense?300:Math.Clamp((view.View.ActualWidth-88)/2,300,420);
                 Check(Math.Abs(connect.ActualWidth-expectedFormWidth)<1.5&&Math.Abs(connect.ActualHeight-46)<1.5,"connect button scales to the available home column");
                 Check(Math.Abs(shell.ActualWidth-expectedFormWidth)<1.5&&Math.Abs(shell.ActualHeight-46)<1.5,"password field matches the responsive connect width");
                 var localBadge=(C.Border)view.Find<C.ContentControl>("LocalIcon").Parent;
                 var remoteBadge=(C.Border)view.Find<C.ContentControl>("RemoteIcon").Parent;
-                Check(Math.Abs(localBadge.ActualWidth-(compact?240:280))<2&&Math.Abs(localBadge.ActualHeight-(compact?150:180))<2,"laptop illustration scales with the home layout");
-                Check(Math.Abs(remoteBadge.ActualWidth-(compact?220:270))<2&&Math.Abs(remoteBadge.ActualHeight-(compact?160:200))<2,"display illustration scales with the home layout");
+                Check(Math.Abs(localBadge.ActualWidth-(dense?240:280))<2&&Math.Abs(localBadge.ActualHeight-(dense?150:180))<2,"laptop illustration scales with the home layout");
+                Check(Math.Abs(remoteBadge.ActualWidth-(dense?220:270))<2&&Math.Abs(remoteBadge.ActualHeight-(dense?160:200))<2,"display illustration scales with the home layout");
                 if(!compact){
                     var point=connect.TranslatePoint(new W.Point(0,connect.ActualHeight),scroll);
                     Check(point.Y<=scroll.ActualHeight+1,"connection action is visible without scrolling");

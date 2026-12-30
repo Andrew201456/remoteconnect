@@ -771,6 +771,7 @@ internal sealed class WpfHomePresentation : IDisposable
     void ArrangeCards(){
         if(disposed)return;
         bool stack=StackCards(root.ActualWidth);
+        bool dense=stack||root.ActualHeight<680;
         C.Grid.SetColumn(local,0);C.Grid.SetColumn(remote,stack?0:2);
         C.Grid.SetRow(remote,0);C.Grid.SetRow(local,stack?1:0);
         local.Margin=new W.Thickness(0,stack?8:0,0,0);
@@ -791,36 +792,36 @@ internal sealed class WpfHomePresentation : IDisposable
         Find<C.Border>("HomeHeaderFrame").CornerRadius=new W.CornerRadius(0);
         Find<C.Border>("HomeFooter").MinHeight=56;
         Find<C.Border>("HomeFooter").CornerRadius=new W.CornerRadius(0);
-        Find<C.Border>("HomeFooter").Padding=new W.Thickness(stack?16:36,0,stack?16:36,0);
+        Find<C.Border>("HomeFooter").Padding=new W.Thickness(dense?16:36,0,dense?16:36,0);
         var frame=Find<C.Border>("WindowFrame");
         frame.BorderThickness=new W.Thickness(1);
         frame.CornerRadius=new W.CornerRadius(14);
         frame.Visibility=W.Visibility.Visible;
-        Find<C.TextBlock>("LocalIdCaption").Margin=new W.Thickness(0,stack?28:44,0,4);
-        Find<C.TextBlock>("RemoteIdCaption").Margin=new W.Thickness(0,stack?20:26,0,4);
+        Find<C.TextBlock>("LocalIdCaption").Margin=new W.Thickness(0,dense?28:44,0,4);
+        Find<C.TextBlock>("RemoteIdCaption").Margin=new W.Thickness(0,dense?20:26,0,4);
         foreach(var name in new[]{"LocalIdCaption","RemoteIdCaption"}){
-            Find<C.TextBlock>(name).FontSize=stack?13:18;
+            Find<C.TextBlock>(name).FontSize=dense?13:18;
             Find<C.TextBlock>(name).FontWeight=W.FontWeights.SemiBold;
         }
-        Find<C.TextBlock>("DeviceName").FontSize=stack?13:19;
+        Find<C.TextBlock>("DeviceName").FontSize=dense?13:19;
         Find<C.TextBlock>("DeviceName").Margin=new W.Thickness(0,4,0,0);
-        Find<C.TextBlock>("PeerPresence").FontSize=stack?13:18;
-        Find<C.TextBlock>("AccessNote").FontSize=stack?13:18;
-        Find<C.TextBlock>("ConnectionStatus").FontSize=stack?13:16;
-        Find<C.TextBlock>("PasswordHint").FontSize=stack?15:18;
+        Find<C.TextBlock>("PeerPresence").FontSize=dense?13:18;
+        Find<C.TextBlock>("AccessNote").FontSize=dense?13:18;
+        Find<C.TextBlock>("ConnectionStatus").FontSize=dense?13:16;
+        Find<C.TextBlock>("PasswordHint").FontSize=dense?15:18;
         Find<C.TextBlock>("Version").FontSize=18;
         Find<C.TextBlock>("FooterSecurityLabel").FontSize=18;
-        Find<C.StackPanel>("AccessRow").Margin=new W.Thickness(0,stack?10:18,0,0);
+        Find<C.StackPanel>("AccessRow").Margin=new W.Thickness(0,dense?10:18,0,0);
         var footerSplit=Find<C.Border>("FooterSplit");
         footerSplit.Height=22;
         footerSplit.Margin=new W.Thickness(18,0,18,0);
         var footerShield=Find<C.ContentControl>("FooterShield");
         footerShield.Width=footerShield.Height=20;
         var partner=Find<C.StackPanel>("PartnerStack");
-        double formWidth=Math.Clamp((root.ActualWidth-88)/2,300,420);
+        double formWidth=dense?300:Math.Clamp((root.ActualWidth-88)/2,300,420);
         partner.Width=partner.MinWidth=partner.MaxWidth=formWidth;
         partner.HorizontalAlignment=W.HorizontalAlignment.Center;
-        partner.Margin=new W.Thickness(0,16,0,0);
+        partner.Margin=new W.Thickness(0,dense?12:16,0,0);
         var shell=Find<C.Border>("PasswordShell");
         shell.Width=shell.MinWidth=shell.MaxWidth=formWidth;
         shell.Height=shell.MinHeight=shell.MaxHeight=46;
@@ -834,39 +835,39 @@ internal sealed class WpfHomePresentation : IDisposable
         connect.Margin=new W.Thickness(0,12,0,0);
         connect.HorizontalAlignment=W.HorizontalAlignment.Center;
         connect.HorizontalContentAlignment=W.HorizontalAlignment.Center;
-        connect.FontSize=stack?16:23;
-        Find<C.PasswordBox>("PeerPassword").FontSize=stack?16:20;
-        Find<C.TextBox>("PeerPasswordVisible").FontSize=stack?16:20;
+        connect.FontSize=dense?16:23;
+        Find<C.PasswordBox>("PeerPassword").FontSize=dense?16:20;
+        Find<C.TextBox>("PeerPasswordVisible").FontSize=dense?16:20;
         foreach(var name in new[]{"Copy","EditPeer"}){
             var button=Find<C.Button>(name);
-            button.MinWidth=button.MinHeight=0;button.Width=button.Height=stack?22:26;
+            button.MinWidth=button.MinHeight=0;button.Width=button.Height=dense?22:26;
             button.Padding=new W.Thickness(0);
             button.Margin=new W.Thickness(10,0,0,0);
             button.Background=M.Brushes.Transparent;
             button.BorderThickness=new W.Thickness(0);
         }
-        Find<C.TextBlock>("BrandTitle").FontSize=stack?18:22;
+        Find<C.TextBlock>("BrandTitle").FontSize=dense?18:22;
         foreach(var name in new[]{"LocalTitle","RemoteTitle"}){
             var block=Find<C.TextBlock>(name);
-            block.FontSize=stack?22:28;
+            block.FontSize=dense?22:28;
             block.FontWeight=W.FontWeights.SemiBold;
             block.Margin=new W.Thickness(0,12,0,0);
         }
         foreach(var name in new[]{"DeviceId","PeerId"}){
             var field=Find<C.TextBox>(name);
-            field.FontSize=stack?34:48;
+            field.FontSize=dense?34:48;
             field.FontWeight=W.FontWeights.Bold;
-            field.MinHeight=stack?48:64;
-            field.Height=stack?48:64;
+            field.MinHeight=dense?48:64;
+            field.Height=dense?48:64;
             field.Padding=new W.Thickness(0);
             field.BorderThickness=new W.Thickness(0);
             field.Background=M.Brushes.Transparent;
             FitPlainId(field);
         }
         var localBadge=(C.Border)Find<C.ContentControl>("LocalIcon").Parent;
-        localBadge.Width=stack?240:280;localBadge.Height=stack?150:180;localBadge.Margin=new W.Thickness(0,5,0,5);
+        localBadge.Width=dense?240:280;localBadge.Height=dense?150:180;localBadge.Margin=new W.Thickness(0,5,0,5);
         var remoteBadge=(C.Border)Find<C.ContentControl>("RemoteIcon").Parent;
-        remoteBadge.Width=stack?220:270;remoteBadge.Height=stack?160:200;remoteBadge.Margin=new W.Thickness(0);
+        remoteBadge.Width=dense?220:270;remoteBadge.Height=dense?160:200;remoteBadge.Margin=new W.Thickness(0);
         foreach(var badge in new[]{localBadge,remoteBadge}){
             badge.Padding=new W.Thickness(0);badge.BorderThickness=new W.Thickness(0);
             var holder=(C.ContentControl)badge.Child;
