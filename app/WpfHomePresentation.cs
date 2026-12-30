@@ -772,6 +772,7 @@ internal sealed class WpfHomePresentation : IDisposable
         button.Setters.Add(new W.Setter(C.Control.BorderBrushProperty,WpfDesign.Brush(Appearance.LineHex)));
         button.Setters.Add(new W.Setter(C.Control.PaddingProperty,new W.Thickness(16,9,16,9)));
         button.Setters.Add(new W.Setter(C.Control.FontSizeProperty,14d));
+        button.Setters.Add(new W.Setter(C.Control.FontFamilyProperty,new M.FontFamily("Segoe UI")));
         button.Setters.Add(new W.Setter(W.FrameworkElement.MinHeightProperty,40d));root.Resources[typeof(C.Button)]=button;
         C.ControlTemplate Round(int radius)=>(C.ControlTemplate)W.Markup.XamlReader.Parse(
             "<ControlTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" TargetType=\"Button\">"+
@@ -792,6 +793,7 @@ internal sealed class WpfHomePresentation : IDisposable
             field.Setters.Add(new W.Setter(C.Control.BorderBrushProperty,WpfDesign.Brush(Appearance.LineHex)));
             field.Setters.Add(new W.Setter(C.Control.PaddingProperty,new W.Thickness(14,10,14,10)));
             field.Setters.Add(new W.Setter(W.FrameworkElement.HeightProperty,48d));
+            field.Setters.Add(new W.Setter(C.Control.FontFamilyProperty,new M.FontFamily("Segoe UI")));
             root.Resources[type]=field;
         }
     }
@@ -903,7 +905,7 @@ internal sealed class WpfHomePresentation : IDisposable
 </ResourceDictionary>
 """;
     const string Layout="""
-<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Name="HomeWorkspace" FontFamily="Segoe UI" KeyboardNavigation.TabNavigation="Cycle">
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Name="HomeWorkspace" TextBlock.FontFamily="Segoe UI" KeyboardNavigation.TabNavigation="Cycle">
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
  <Border Name="HomeHeaderFrame" Height="64" CornerRadius="16,16,0,0" BorderThickness="0" Background="#1B2B3B">
   <Grid Margin="22,0,8,0">
