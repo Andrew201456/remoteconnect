@@ -81,16 +81,16 @@ internal static class Theme
         menu.BackColor=Color.FromArgb(28,28,30);
         menu.ForeColor=Color.White;
         menu.Font=new Font("Segoe UI",10f,FontStyle.Regular,GraphicsUnit.Point);
-        menu.Padding=new Padding(0,4,0,4);
+        menu.Padding=new Padding(menu.LogicalToDeviceUnits(7));
         menu.ShowImageMargin=false;
         menu.ShowCheckMargin=false;
         menu.Renderer=new IslandMenuRenderer();
         void SizeItems(){
             int widest=LogicalToDeviceUnits(menu,220);
             foreach(ToolStripItem item in menu.Items){
-                if(item is ToolStripSeparator)continue;
+                if(item is ToolStripSeparator){item.Margin=new Padding(0,4,0,4);continue;}
                 int text=TextRenderer.MeasureText(item.Text,menu.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix).Width;
-                widest=Math.Max(widest,text+LogicalToDeviceUnits(menu,24));
+                widest=Math.Max(widest,text+LogicalToDeviceUnits(menu,36));
                 item.AutoSize=false;
                 item.Height=LogicalToDeviceUnits(menu,36);
                 item.Margin=Padding.Empty;
@@ -116,15 +116,17 @@ internal static class Theme
             var r=e.ToolStrip.ClientRectangle;
             if(r.Width<4||r.Height<4)return;
             e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-            using var shape=Round(new Rectangle(0,0,r.Width-1,r.Height-1),12);
-            using var pen=new Pen(Color.FromArgb(20,255,255,255));
+            using var shape=Round(new Rectangle(1,1,r.Width-2,r.Height-2),e.ToolStrip.LogicalToDeviceUnits(12));
+            using var pen=new Pen(Color.FromArgb(46,255,255,255));
             e.Graphics.DrawPath(pen,shape);
         }
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
             if(!e.Item.Enabled||!e.Item.Selected)return;
             var r=new Rectangle(4,0,Math.Max(1,e.Item.Width-8),e.Item.Height);
             using var brush=new SolidBrush(Color.FromArgb(20,255,255,255));
-            e.Graphics.FillRectangle(brush,r);
+            using var hover=Round(r,7);
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            e.Graphics.FillPath(brush,hover);
         }
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){
             int y=e.Item.ContentRectangle.Top+e.Item.ContentRectangle.Height/2;
@@ -133,7 +135,8 @@ internal static class Theme
         }
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
             e.TextColor=e.Item.Enabled?Color.White:Color.FromArgb(142,142,147);
-            e.TextRectangle=new Rectangle(12,0,Math.Max(1,e.Item.Width-24),e.Item.Height);
+            int pad=e.ToolStrip.LogicalToDeviceUnits(12);
+            e.TextRectangle=new Rectangle(pad,0,Math.Max(1,e.Item.Width-2*pad),e.Item.Height);
             e.TextFormat|=TextFormatFlags.VerticalCenter|TextFormatFlags.Left|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;
             base.OnRenderItemText(e);
         }
@@ -143,7 +146,7 @@ internal static class Theme
     static void RoundMenu(ToolStripDropDown menu)
     {
         if(menu.Width<12||menu.Height<12)return;
-        using var shape=Round(new Rectangle(0,0,menu.Width,menu.Height),13);
+        using var shape=Round(menu.ClientRectangle,menu.LogicalToDeviceUnits(13));
         var previous=menu.Region;
         menu.Region=new Region(shape);
         previous?.Dispose();
@@ -1015,30 +1018,24 @@ internal sealed class FlameMark : Control
         using var original=new Icon(stream,64,64);
         return (Icon)original.Clone();
     }
-    // Same cubic curves and transparent core as AppBrand.CreateGradientLogo.
+    // Match the Windows icon at every DPI while keeping the animated tip.
     internal static void DrawVector(Graphics g,Rectangle bounds,float motion=0){
         if(bounds.Width<1||bounds.Height<1)return;
         var state=g.Save();
         try{
-            float scale=Math.Min(bounds.Width,bounds.Height)/90f;
+            float scale=Math.Min(bounds.Width,bounds.Height)/64f;
             g.TranslateTransform(bounds.Left+bounds.Width/2f,bounds.Top+bounds.Height/2f);
             g.ScaleTransform(scale,scale);
-            g.TranslateTransform(-50,-47);
+            g.TranslateTransform(-32,-32);
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            using var flame=new GraphicsPath(FillMode.Alternate);
-            flame.AddBeziers(new PointF[]{
-                new(50+motion,3),new(45,18),new(31,25),new(34,42),new(26,36),new(23,29),new(25,20),
-                new(11,34),new(8,47),new(14,62),new(20,79),new(35,91),new(52,91),
-                new(72,91),new(87,77),new(89,58),new(91,42),new(80,25),new(68,16),
-                new(70,30),new(63,38),new(58,44),new(59,28),new(55,14),new(50+motion,3)});
-            flame.CloseFigure();
-            flame.AddBeziers(new PointF[]{new(52,53),new(46,60),new(40,66),new(42,74),
-                new(44,83),new(57,86),new(64,77),new(70,68),new(62,58),new(52,53)});
-            flame.CloseFigure();
-            using var fill=new LinearGradientBrush(new Point(28,0),new Point(76,96),
-                Color.FromArgb(226,210,255),Color.FromArgb(125,82,232));
-            if(SystemInformation.HighContrast)g.FillPath(SystemBrushes.WindowText,flame);
-            else g.FillPath(fill,flame);
+            using var flame=new GraphicsPath();
+            flame.AddBezier(30+motion,2,48,15,56,25,55,39);
+            flame.AddBezier(55,39,54,67,10,69,9,38);
+            flame.AddBezier(9,38,9,30,13,22,17,18);
+            flame.AddBezier(17,18,17,24,20,28,23,29);
+            flame.AddBezier(23,29,30,21,34,14,30+motion,2);
+            using var blue=new SolidBrush(Color.FromArgb(0,122,255));
+            g.FillPath(SystemInformation.HighContrast?SystemBrushes.WindowText:blue,flame);
         }finally{g.Restore(state);}
     }
     public FlameMark(){Size=new Size(34,34);Margin=new Padding(0,1,9,0);DoubleBuffered=true;}

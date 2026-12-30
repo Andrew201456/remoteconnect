@@ -245,6 +245,7 @@ internal sealed partial class RemoteForm
     }
     void UpdateButtons()
     {
+        ResetPresence();
         bool idle=!busy&&!IsReconnectingAfterUpdate&&(session==null||listening);
         bool registered=directory.Id!=null;
         retry.Visible=!registered&&!busy; retry.Enabled=idle;

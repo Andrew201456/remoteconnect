@@ -9,7 +9,7 @@ internal sealed class IslandFlame(bool tab) : Control
         g.SmoothingMode=SmoothingMode.AntiAlias;
         if(tab){
             using var path=Theme.Round(new Rectangle(0,-12,Width-1,Height+11),LogicalToDeviceUnits(12));
-            using var body=new SolidBrush(Color.FromArgb(232,255,255,255));
+            using var body=new SolidBrush(Color.Black);
             using var rim=new Pen(Color.FromArgb(48,0,0,0));
             g.FillPath(body,path);g.DrawPath(rim,path);
         }
@@ -21,7 +21,7 @@ internal sealed class IslandFlame(bool tab) : Control
     }
     internal void Prepare(){
         SetStyle(ControlStyles.SupportsTransparentBackColor|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
-        BackColor=tab?Theme.SessionRail:Color.Transparent;Cursor=Cursors.SizeWE;
+        BackColor=tab?Color.Black:Color.Transparent;Cursor=Cursors.SizeWE;
         if(tab)SizeChanged+=(_,_)=>{
             if(Width<4||Height<4)return;
             using var path=Theme.Round(new Rectangle(0,-12,Width,Height+12),LogicalToDeviceUnits(12));
@@ -148,17 +148,14 @@ internal sealed partial class RemoteForm
             e.Graphics.DrawRectangle(rim,0,0,e.Bounds.Width-1,e.Bounds.Height-1);
             TextRenderer.DrawText(e.Graphics,e.ToolTipText,Font,Rectangle.Inflate(e.Bounds,-12,-8),Theme.Text,TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
         };
-        Theme.StyleIslandMenu(islandMenu);
         islandMore.Click+=(_,_)=>{
-            int width=Math.Max(islandMenu.PreferredSize.Width,islandMenu.LogicalToDeviceUnits(220));
-            foreach(ToolStripItem item in islandMenu.Items)
-                if(item.Available)width=Math.Max(width,item.Width);
-            int x=islandMore.Width-width;
-            int y=sessionBar.Height-islandMore.Bottom+islandMore.LogicalToDeviceUnits(6);
-            islandMenu.Show(islandMore,new Point(x,y));
+            int gap=islandMore.LogicalToDeviceUnits(8);
+            var anchor=new Point(islandMore.Width,islandMore.Height+sessionBar.Height-islandMore.Bottom+gap);
+            islandMenu.Show(islandMore,anchor,ToolStripDropDownDirection.BelowLeft);
         };
         islandMenu.Closed+=(_,_)=>{if(conversation?.ContainsFocus!=true)RestoreViewerFocus();};
         ConfigureTools();
+        Theme.StyleIslandMenu(islandMenu);
         foreach(var menu in new ContextMenuStrip[]{islandMenu,streamMenu,systemActionsMenu})IslandMotion.Attach(menu);
     }
 }

@@ -31,13 +31,21 @@ internal static class WpfUiChecks
             Check(view.View.FindName("HomeHeaderFrame")==null,"the OS caption is the only title bar");
             Check(view.Find<C.TextBlock>("PeerHint").Visibility==W.Visibility.Visible,"empty ID has a prompt");
             Check(view.Find<C.TextBox>("DeviceId").IsReadOnly,"local ID is selectable and read-only");
-            view.Find<C.TextBox>("PeerId").Text="987 654 321";
+            var partner=view.Find<C.TextBox>("PeerId");
+            Check(partner.IsReadOnly&&!partner.Focusable&&!partner.IsHitTestVisible,"partner ID has no caret before pencil");
+            view.Find<C.Button>("EditPeer").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+            Check(!partner.IsReadOnly&&partner.Focusable&&partner.IsHitTestVisible,"only pencil unlocks the partner field");
+            partner.Text="987 654 321";
             Check(peer.Text=="987 654 321","peer edit reaches existing connection state");
             peer.Text="111 222 333";Check(view.Find<C.TextBox>("PeerId").Text==peer.Text,"state reaches the visible input");
             view.SetPeerPresence(true);
             Check(view.Find<C.TextBlock>("PeerPresence").Text=="Διαθέσιμος","live peer status appears next to the ID");
             view.Find<C.Button>("EditPeer").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
             Check(view.Find<C.TextBox>("PeerId").SelectedText==peer.Text,"pencil selects the current ID");
+            view.Find<C.PasswordBox>("PeerPassword").Focus();
+            Check(partner.IsReadOnly&&!partner.Focusable,"leaving the field locks the partner ID");
+            view.SetPeerPresence(true,true);
+            Check(view.Find<C.TextBlock>("PeerPresence").Text=="Συνδεδεμένος","paired peer is connected, not unavailable");
             peer.Text="222 333 444";
             Check(view.Find<C.StackPanel>("PeerPresenceBadge").Visibility==W.Visibility.Collapsed,"editing the ID clears stale availability");
             view.SetPeerPresence(false);
@@ -84,6 +92,7 @@ internal static class WpfUiChecks
             view.SetPeerPresence(true);
             var priorTheme=Appearance.Light;
             try{
+                Appearance.Set(true);F.Application.DoEvents();Capture(view.View,"light-moon");
                 Appearance.Set(false);
                 foreach(var size in new[]{new System.Drawing.Size(650,478),new System.Drawing.Size(902,600),new System.Drawing.Size(1312,872),new System.Drawing.Size(1500,840)}){
                     owner.ClientSize=size;F.Application.DoEvents();view.View.UpdateLayout();

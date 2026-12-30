@@ -63,13 +63,14 @@ internal sealed class DeviceDirectory
         string path = "/v2/presence/" + id;
         using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + path);
         foreach (var h in Headers("GET", path)) request.Headers.Add(h.Key, h.Value);
-        using var response = await http.SendAsync(request);
+        request.Headers.CacheControl=new System.Net.Http.Headers.CacheControlHeaderValue{NoCache=true,NoStore=true};
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        using var response = await http.SendAsync(request,timeout.Token);
         if (response.StatusCode == HttpStatusCode.NotFound) return false;
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException("Presence check failed: " + (int)response.StatusCode, null, response.StatusCode);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.TryGetProperty("online", out var online) &&
-            online.ValueKind == JsonValueKind.True;
+        return document.RootElement.GetProperty("online").GetBoolean();
     }
     public async Task ConnectAsync(Session s, string host, CancellationToken token)
     {

@@ -41,11 +41,11 @@ internal sealed class WpfHomePresentation : IDisposable
     Action? updateState,copyState,maskPassword;
     internal void RefreshUpdateIndicator()=>updateState?.Invoke();
     internal void RefreshCopyIndicator()=>copyState?.Invoke();
-    internal void SetPeerPresence(bool? online){
+    internal void SetPeerPresence(bool? online,bool connected=false){
         if(disposed)return;
         var badge=Find<C.StackPanel>("PeerPresenceBadge");
         badge.Visibility=online.HasValue?W.Visibility.Visible:W.Visibility.Collapsed;
-        Find<C.TextBlock>("PeerPresence").Text=online==true?"Διαθέσιμος":online==false?"Μη διαθέσιμος":"";
+        Find<C.TextBlock>("PeerPresence").Text=connected?"Συνδεδεμένος":online==true?"Διαθέσιμος":online==false?"Μη διαθέσιμος":"";
         Find<System.Windows.Shapes.Ellipse>("PeerPresenceDot").Fill=WpfDesign.Brush(online==true?"#29EFC0":"#FF655B");
     }
     internal W.FrameworkElement View=>root;
@@ -107,7 +107,7 @@ internal sealed class WpfHomePresentation : IDisposable
         release.Add(()=>{secret.TextChanged-=edited;peer.TextChanged-=edited;});
         EventHandler focusPassword=(_,_)=>FocusField();secret.GotFocus+=focusPassword;release.Add(()=>secret.GotFocus-=focusPassword);
         root.IsVisibleChanged+=(_,_)=>{if(!root.IsVisible&&revealed)Mask(false);};
-        id.PreviewKeyDown+=(_,e)=>{if(e.Key==W.Input.Key.Enter){e.Handled=true;FocusField();}};
+        id.PreviewKeyDown+=(_,e)=>{if(e.Key is W.Input.Key.Enter or W.Input.Key.Escape){e.Handled=true;FocusField();LockPeer();}};
         void Submit(object sender,W.Input.KeyEventArgs e){
             if(e.Key==W.Input.Key.Enter){e.Handled=true;connect.PerformClick();}
         }
@@ -177,7 +177,21 @@ internal sealed class WpfHomePresentation : IDisposable
         }
         var editPeer=Find<C.Button>("EditPeer");
         editPeer.Content=Mark("pencil",21);
-        editPeer.Click+=(_,_)=>{id.Focus();id.SelectAll();};
+        void LockPeer(){
+            id.Select(0,0);
+            id.IsReadOnly=true;
+            id.Focusable=id.IsHitTestVisible=false;
+        }
+        LockPeer();
+        id.LostKeyboardFocus+=(_,_)=>LockPeer();
+        id.IsEnabledChanged+=(_,_)=>{if(!id.IsEnabled)LockPeer();};
+        root.PreviewMouseDown+=(_,_)=>{if(!id.IsReadOnly&&!id.IsMouseOver)LockPeer();};
+        editPeer.Click+=(_,_)=>{
+            if(!id.IsEnabled)return;
+            id.IsReadOnly=false;
+            id.Focusable=id.IsHitTestVisible=true;
+            id.Focus();id.SelectAll();
+        };
         var shell=Find<C.Border>("PasswordShell");
         shell.IsKeyboardFocusWithinChanged+=(_,_)=>PaintField();
         shell.MouseLeftButtonDown+=(_,e)=>{if(!e.Handled){FocusField();e.Handled=true;}};
@@ -347,30 +361,9 @@ internal sealed class WpfHomePresentation : IDisposable
             WindowChrome.ApplyHomeCaption(form);
     }
     internal bool IsDragRegion(int screenX,int screenY)=>false; // The OS owns the entire title bar.
-    // A transparent blue flame for the native title bar. The tray and installer keep their own icons.
-    static readonly Lazy<System.Drawing.Icon> HomeIcon=new(()=>{
-        using var bitmap=new System.Drawing.Bitmap(64,64);
-        using(var g=System.Drawing.Graphics.FromImage(bitmap)){
-            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var flame=new System.Drawing.Drawing2D.GraphicsPath();
-            flame.AddBezier(30,2,48,15,56,25,55,39);
-            flame.AddBezier(55,39,54,67,10,69,9,38);
-            flame.AddBezier(9,38,9,30,13,22,17,18);
-            flame.AddBezier(17,18,17,24,20,28,23,29);
-            flame.AddBezier(23,29,30,21,34,14,30,2);
-            using var blue=new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(0,122,255));
-            g.FillPath(blue,flame);
-        }
-        var handle=bitmap.GetHicon();
-        try{return (System.Drawing.Icon)System.Drawing.Icon.FromHandle(handle).Clone();}
-        finally{DestroyIcon(handle);}
-    });
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern bool DestroyIcon(nint icon);
-
     internal void InstallWindowActions(F.Form? window){
         if(window==null)return;
-        window.Icon=HomeIcon.Value;
+        window.Icon=FlameMark.AppIcon;
         EventHandler hidePassword=(_,_)=>maskPassword?.Invoke();
         window.Deactivate+=hidePassword;
         release.Add(()=>window.Deactivate-=hidePassword);

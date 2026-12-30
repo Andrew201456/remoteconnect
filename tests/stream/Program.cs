@@ -2146,6 +2146,20 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(overlay.Parent==form&&fullscreenRoot.RowStyles[0].Height==0&&overlay.Visible&&overlay.Width<form.ClientSize.Width,
             "leaving fullscreen keeps the floating island without reserving desktop space");
         CaptureSurface(overlay,"session-toolbar");
+        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
+            using var handlePreview=new IslandFlame(true){Size=new Size(58,22)};
+            handlePreview.Prepare();
+            CaptureSurface(handlePreview,"hidden-handle");
+            using var toolsPreview=new ContextMenuStrip();
+            toolsPreview.Items.Add("Συνομιλία");
+            toolsPreview.Items.Add(new ToolStripSeparator());
+            toolsPreview.Items.Add("Διαχείριση εργασιών   Ctrl+Shift+Esc");
+            Theme.StyleIslandMenu(toolsPreview);
+            toolsPreview.Show(new Point(20,20));
+            toolsPreview.PerformLayout();
+            CaptureSurface(toolsPreview,"tools-menu");
+            toolsPreview.Close();
+        }
         var updateButton=Children(form).OfType<Button>().Single(b=>b.Name=="RemoteAppUpdate");
         formType.GetMethod("UpdateButtons",ports)!.Invoke(form,null);
         Check(!updateButton.Enabled,"older peers cannot receive update requests");
