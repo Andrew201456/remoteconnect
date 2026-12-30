@@ -69,15 +69,24 @@ internal static class WpfUiChecks
                 var remote=view.Find<C.Border>("RemoteCard");
                 bool compact=WpfHomePresentation.StackCards(view.View.ActualWidth);
                 Check(C.Grid.GetRow(remote)==0&&C.Grid.GetRow(view.Find<C.Border>("LocalCard"))==(compact?1:0),"compact layout puts the connection form first and wide cards share a row");
+                Check(view.Find<C.Grid>("HomeBoard").VerticalAlignment==(size.Height<560||compact?W.VerticalAlignment.Top:W.VerticalAlignment.Center),
+                    "home content centers vertically when the two-column layout has room");
+                var frame=view.Find<C.Border>("WindowFrame");
+                Check(frame.Visibility==W.Visibility.Visible&&frame.BorderThickness==new W.Thickness(1)&&frame.CornerRadius==new W.CornerRadius(14),
+                    "home keeps the rounded, theme-aware window outline");
+                var columnRule=view.Find<C.Border>("ColumnRule");
+                Check(columnRule.Visibility==(compact?W.Visibility.Collapsed:W.Visibility.Visible)&&columnRule.Margin==new W.Thickness(0,14,0,14),
+                    "two-column home divider has balanced insets and hides when stacked");
                 var connect=view.Find<C.Button>("Connect");
                 var shell=view.Find<C.Border>("PasswordShell");
                 var scroll=view.Find<C.ScrollViewer>("WorkspaceScroll");
-                Check(Math.Abs(connect.ActualWidth-300)<1.5&&Math.Abs(connect.ActualHeight-46)<1.5,"connect button stays 300 by 46");
-                Check(Math.Abs(shell.ActualWidth-300)<1.5&&Math.Abs(shell.ActualHeight-46)<1.5,"password field stays 300 by 46");
+                double expectedFormWidth=Math.Clamp((view.View.ActualWidth-88)/2,300,420);
+                Check(Math.Abs(connect.ActualWidth-expectedFormWidth)<1.5&&Math.Abs(connect.ActualHeight-46)<1.5,"connect button scales to the available home column");
+                Check(Math.Abs(shell.ActualWidth-expectedFormWidth)<1.5&&Math.Abs(shell.ActualHeight-46)<1.5,"password field matches the responsive connect width");
                 var localBadge=(C.Border)view.Find<C.ContentControl>("LocalIcon").Parent;
                 var remoteBadge=(C.Border)view.Find<C.ContentControl>("RemoteIcon").Parent;
-                Check(Math.Abs(localBadge.ActualWidth-240)<2&&Math.Abs(localBadge.ActualHeight-150)<2,"laptop illustration stays 240 by 150");
-                Check(Math.Abs(remoteBadge.ActualWidth-220)<2&&Math.Abs(remoteBadge.ActualHeight-160)<2,"display illustration stays 220 by 160");
+                Check(Math.Abs(localBadge.ActualWidth-(compact?240:280))<2&&Math.Abs(localBadge.ActualHeight-(compact?150:180))<2,"laptop illustration scales with the home layout");
+                Check(Math.Abs(remoteBadge.ActualWidth-(compact?220:270))<2&&Math.Abs(remoteBadge.ActualHeight-(compact?160:200))<2,"display illustration scales with the home layout");
                 if(!compact){
                     var point=connect.TranslatePoint(new W.Point(0,connect.ActualHeight),scroll);
                     Check(point.Y<=scroll.ActualHeight+1,"connection action is visible without scrolling");
@@ -112,6 +121,16 @@ internal static class WpfUiChecks
         Check(!NativeChildren(form).OfType<HomeBackgroundLayout>().Any(),"default workspace does not construct the legacy screen");
         var view=form.HomePresentation!;
         Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Visible,"home title row keeps minimize, maximize and close");
+        var frame=view.Find<C.Border>("WindowFrame");
+        bool light=Appearance.Light;
+        try{
+            foreach(bool themeIsLight in new[]{true,false}){
+                Appearance.Set(themeIsLight);F.Application.DoEvents();
+                var edge=(M.SolidColorBrush)frame.BorderBrush;
+                Check(edge.Color==(M.Color)M.ColorConverter.ConvertFromString(themeIsLight?"#D7DCE3":"#2A3E56"),
+                    "home outline follows the light and dark appearance");
+            }
+        }finally{Appearance.Set(light);F.Application.DoEvents();}
         view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
         F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Maximized,"maximize grows the window");
         view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
