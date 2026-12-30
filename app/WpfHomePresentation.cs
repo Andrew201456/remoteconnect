@@ -13,8 +13,9 @@ internal sealed class WpfHomePresentation : IDisposable
     readonly C.Grid root;
     readonly C.Grid cards;
     readonly C.Border local,remote,peerPresenceBadge;
-    bool disposed,pulseActive,updateSession,updateResult;
+    bool disposed,pulseActive,updateSession,updateResult,linkJoining,connectHooked,barHooked,sizingConnect;
     int overlayRevision,lastOverlayStage=-1;
+    double connectTravel=-1,linkSpan=-1;
     static bool MotionAllowed=>W.SystemParameters.ClientAreaAnimation&&!F.SystemInformation.HighContrast;
     Version? availableVersion;
     bool deferred;
@@ -37,7 +38,8 @@ internal sealed class WpfHomePresentation : IDisposable
                 EasingFunction=new M.Animation.SineEase{EasingMode=M.Animation.EasingMode.EaseInOut}}:null);
     }
     W.IInputElement? focusBeforeUpdate;
-    Action? updateState,copyState,maskPassword;
+    F.Button? connectSource;
+    F.Control? connectingState;
     internal void RefreshUpdateIndicator()=>updateState?.Invoke();
     internal void RefreshCopyIndicator()=>copyState?.Invoke();
     internal void SetPeerPresence(bool? online){
@@ -56,6 +58,7 @@ internal sealed class WpfHomePresentation : IDisposable
         F.Button stop,F.Button resume,F.Button retry,F.Label status,F.Label updateProgress,F.Control connecting,Action<C.Button> showHistory)
     {
         root=(C.Grid)W.Markup.XamlReader.Parse(Layout);WpfDesign.Install(root);
+        connectSource=connect;connectingState=connecting;
         root.UseLayoutRounding=true;
         root.SnapsToDevicePixels=true;
         M.TextOptions.SetTextFormattingMode(root,M.TextFormattingMode.Display);
@@ -140,14 +143,23 @@ internal sealed class WpfHomePresentation : IDisposable
             bool active=status.Text.StartsWith("Ενεργή",StringComparison.Ordinal);
             var color=WpfDesign.Brush(online||active?"#30D158":"#98989D");
             Find<C.TextBlock>("ConnectionStatus").Text=connecting.Visible?"Σύνδεση":status.Text;
-            Find<C.TextBlock>("ConnectionStatus").Foreground=WpfDesign.Brush(connecting.Visible?"#0A84FF":online||active?"#30D158":"#98989D");
-            Find<System.Windows.Shapes.Ellipse>("StatusDot").Fill=color;
+            var presence=Find<C.Grid>("PresenceRow");
+            var label=Find<C.TextBlock>("ConnectingLabel");
+            var bar=Find<C.ProgressBar>("Connecting");
+            presence.Visibility=connecting.Visible?W.Visibility.Collapsed:W.Visibility.Visible;
+            label.Visibility=bar.Visibility=connecting.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
+            if(!connecting.Visible){
+                var tone=WpfDesign.Brush(online||active?"#30D158":"#98989D");
+                Find<C.TextBlock>("ConnectionStatus").Foreground=tone;
+                Find<System.Windows.Shapes.Ellipse>("StatusDot").Fill=tone;
+            }
             Find<System.Windows.Shapes.Ellipse>("HeaderStatusDot").Fill=color;
             var headerStatus=Find<C.TextBlock>("HeaderStatus");
             headerStatus.Text=connecting.Visible?"Σύνδεση":active?"Σε σύνδεση":online?"Online":"Σε αναμονή";
             headerStatus.Foreground=WpfDesign.Brush(online||active?"#30D158":"#98989D");
             SetOnlinePulse(online&&!connecting.Visible);
-            Find<C.ProgressBar>("Connecting").Visibility=connecting.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
+            PaintConnectCaption();
+            SyncConnectMotion(false);
         }
         Observe(status,SyncStatus);Observe(connecting,SyncStatus);
         updateState=()=>{
@@ -184,35 +196,115 @@ internal sealed class WpfHomePresentation : IDisposable
         Appearance.Changed+=OnAppearance;
         release.Add(()=>Appearance.Changed-=OnAppearance);
     }
-    double linkSpan=-1;
     void OnAppearance(){if(!disposed)root.Dispatcher.Invoke(PaintMac);}
-    void StartLinkPulse(){SyncLinkTravel(force:true);}
-    void SyncLinkTravel(bool force=false){
+    void StartLinkPulse()=>SyncConnectMotion(true);
+    void PaintConnectCaption(){
+        if(disposed||connectSource==null)return;
+        var button=Find<C.Button>("Connect");
+        bool joining=connectingState?.Visible==true;
+        button.Content=joining?"Σύνδεση…":connectSource.Text;
+        button.IsEnabled=connectSource.Enabled&&!joining;
+        button.Foreground=WpfDesign.Brush("#FFFFFF");
+    }
+    static M.Animation.DoubleAnimationUsingKeyFrames Slide(double from,double to){
+        var ease=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseInOut};
+        var frames=new M.Animation.DoubleAnimationUsingKeyFrames{Duration=TimeSpan.FromSeconds(2.8),RepeatBehavior=M.Animation.RepeatBehavior.Forever};
+        frames.KeyFrames.Add(new M.Animation.EasingDoubleKeyFrame(from,M.Animation.KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        frames.KeyFrames.Add(new M.Animation.EasingDoubleKeyFrame(to,M.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.4)),ease));
+        frames.KeyFrames.Add(new M.Animation.EasingDoubleKeyFrame(from,M.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.8)),ease));
+        return frames;
+    }
+    static M.Animation.DoubleAnimationUsingKeyFrames Lead(bool rightEdge){
+        var frames=new M.Animation.DoubleAnimationUsingKeyFrames{Duration=TimeSpan.FromSeconds(2.8),RepeatBehavior=M.Animation.RepeatBehavior.Forever};
+        frames.KeyFrames.Add(new M.Animation.DiscreteDoubleKeyFrame(rightEdge?1:0,M.Animation.KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        frames.KeyFrames.Add(new M.Animation.DiscreteDoubleKeyFrame(rightEdge?0:1,M.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.4))));
+        return frames;
+    }
+    void SyncConnectMotion(bool force=false){
+        if(disposed||sizingConnect)return;
+        sizingConnect=true;
+        try{
+            var bar=Find<C.ProgressBar>("Connecting");
+            if(!barHooked){
+                barHooked=true;
+                bar.IsVisibleChanged+=(_,_)=>{
+                    if(disposed)return;
+                    bar.Dispatcher.BeginInvoke(W.Threading.DispatcherPriority.Loaded,(Action)(()=>{if(!disposed)SyncConnectMotion();}));
+                };
+                bar.SizeChanged+=(_,_)=>{if(!disposed)SyncConnectMotion();};
+            }
+            bar.ApplyTemplate();
+            var track=bar.Template.FindName("ConnectTrack",bar) as C.Border;
+            var pill=bar.Template.FindName("ConnectPill",bar) as C.Border;
+            if(track!=null&&!connectHooked){
+                connectHooked=true;
+                track.SizeChanged+=(_,_)=>{if(!disposed)SyncConnectMotion();};
+            }
+            if(track!=null)
+                track.Background=new M.SolidColorBrush(Appearance.Light?M.Color.FromArgb(31,0,0,0):M.Color.FromArgb(41,255,255,255));
+            bool joining=connectingState?.Visible==true&&bar.Visibility==W.Visibility.Visible;
+            if(!joining||track==null||pill==null||track.ActualWidth<8){
+                if(!joining&&pill!=null){pill.BeginAnimation(C.Canvas.LeftProperty,null);C.Canvas.SetLeft(pill,0);connectTravel=-1;}
+                if(!joining)SyncLinkTravel(false);
+                return;
+            }
+            double pillWidth=Math.Max(8,track.ActualWidth*.34);
+            if(Math.Abs(pill.Width-pillWidth)>.5)pill.Width=pillWidth;
+            double travel=Math.Max(0,track.ActualWidth-pill.Width);
+            bool restart=force||Math.Abs(travel-connectTravel)>1;
+            if(restart){
+                connectTravel=travel;
+                pill.BeginAnimation(C.Canvas.LeftProperty,null);
+                if(MotionAllowed){
+                    pill.BeginAnimation(C.Canvas.LeftProperty,Slide(0,travel));
+                    if(bar.Template.FindName("ConnectLeadRight",bar) is W.UIElement right)right.BeginAnimation(W.UIElement.OpacityProperty,Lead(true));
+                    if(bar.Template.FindName("ConnectLeadLeft",bar) is W.UIElement left)left.BeginAnimation(W.UIElement.OpacityProperty,Lead(false));
+                }else C.Canvas.SetLeft(pill,0);
+            }
+            SyncLinkTravel(restart);
+        }finally{sizingConnect=false;}
+    }
+    void SyncLinkTravel(bool force){
         var pulse=Find<System.Windows.Shapes.Ellipse>("LinkPulse");
         var group=(M.TransformGroup)pulse.RenderTransform;
         var scale=(M.ScaleTransform)group.Children[0];
         var shift=(M.TranslateTransform)group.Children[1];
-        var line=Find<System.Windows.Shapes.Rectangle>("LinkLine");
-        double half=Math.Max(28,(line.Width>1?line.Width:180)/2-10);
-        if(!force&&Math.Abs(half-linkSpan)<6)return;
-        linkSpan=half;
-        pulse.Effect=new M.Effects.DropShadowEffect{Color=M.Color.FromRgb(10,132,255),BlurRadius=16,ShadowDepth=0,Opacity=.85};
-        shift.BeginAnimation(M.TranslateTransform.XProperty,null);
         scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,null);
         scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,null);
-        pulse.BeginAnimation(W.UIElement.OpacityProperty,null);
-        if(disposed||!MotionAllowed){shift.X=0;scale.ScaleX=scale.ScaleY=1;pulse.Opacity=.9;return;}
-        var duration=TimeSpan.FromSeconds(3.6);
-        M.Animation.DoubleAnimationUsingKeyFrames Track(double left,double mid,double right){
-            var frames=new M.Animation.DoubleAnimationUsingKeyFrames{Duration=duration,RepeatBehavior=M.Animation.RepeatBehavior.Forever};
-            void At(double value,double percent)=>frames.KeyFrames.Add(new M.Animation.EasingDoubleKeyFrame(value,M.Animation.KeyTime.FromPercent(percent),new M.Animation.SineEase{EasingMode=M.Animation.EasingMode.EaseInOut}));
-            At(left,0);At(mid,.25);At(right,.5);At(mid,.75);At(left,1);
-            return frames;
+        scale.ScaleX=scale.ScaleY=1;
+        pulse.Effect=null;
+        pulse.Width=pulse.Height=6;
+        var line=Find<System.Windows.Shapes.Rectangle>("LinkLine");
+        var link=Find<C.Grid>("LinkArrow");
+        bool joining=connectingState?.Visible==true&&link.Visibility==W.Visibility.Visible;
+        if(!joining){
+            double held=shift.X;
+            shift.BeginAnimation(M.TranslateTransform.XProperty,null);
+            shift.X=held;
+            if(linkJoining&&MotionAllowed){
+                pulse.BeginAnimation(W.UIElement.OpacityProperty,new M.Animation.DoubleAnimation(pulse.Opacity,0,TimeSpan.FromMilliseconds(200)));
+            }else{
+                pulse.BeginAnimation(W.UIElement.OpacityProperty,null);
+                pulse.Opacity=0;
+            }
+            linkJoining=false;linkSpan=-1;
+            return;
         }
-        shift.BeginAnimation(M.TranslateTransform.XProperty,Track(-half,0,half));
-        scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,Track(.7,1.12,.7));
-        scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,Track(.7,1.12,.7));
-        pulse.BeginAnimation(W.UIElement.OpacityProperty,Track(.3,1,.3));
+        double half=Math.Max(3,(line.Width>1?line.Width:180)/2-3);
+        if(!force&&linkJoining&&Math.Abs(half-linkSpan)<1)return;
+        linkSpan=half;linkJoining=true;
+        pulse.BeginAnimation(W.UIElement.OpacityProperty,null);
+        pulse.Opacity=1;
+        shift.BeginAnimation(M.TranslateTransform.XProperty,null);
+        if(!MotionAllowed){shift.X=0;return;}
+        shift.BeginAnimation(M.TranslateTransform.XProperty,Slide(-half,half));
+    }
+    void PaintConnectTrack(){
+        if(disposed)return;
+        var bar=Find<C.ProgressBar>("Connecting");
+        bar.ApplyTemplate();
+        if(bar.Template.FindName("ConnectTrack",bar) is C.Border track)
+            track.Background=new M.SolidColorBrush(Appearance.Light?M.Color.FromArgb(31,0,0,0):M.Color.FromArgb(41,255,255,255));
     }
     void PaintMac(){
         bool light=Appearance.Light;
@@ -282,7 +374,7 @@ internal sealed class WpfHomePresentation : IDisposable
         foreach(var label in Walk(root).OfType<C.Label>())label.Foreground=WpfDesign.Brush(Appearance.MutedHex);
         foreach(var block in Walk(root).OfType<C.TextBlock>()){
             if(InsideButton(block))continue;
-            if(block.Name is "PeerPresence" or "PasswordError" or "OverlayPercent" or "HeaderStatus" or "ConnectionStatus")continue;
+            if(block.Name is "PeerPresence" or "PasswordError" or "OverlayPercent" or "HeaderStatus" or "ConnectionStatus" or "ConnectingLabel")continue;
             if(block.Name.StartsWith("UpdateStep",StringComparison.Ordinal))continue;
             if(block.Foreground is not M.SolidColorBrush paint)continue;
             if(paint.Color.R==10&&paint.Color.G==132)continue;
@@ -300,8 +392,10 @@ internal sealed class WpfHomePresentation : IDisposable
         }
         var state=Find<C.TextBlock>("ConnectionStatus");
         bool live=state.Text.StartsWith("Online",StringComparison.Ordinal)||state.Text.StartsWith("Ενεργή",StringComparison.Ordinal);
-        bool joining=Find<C.ProgressBar>("Connecting").Visibility==W.Visibility.Visible;
-        state.Foreground=WpfDesign.Brush(joining?"#0A84FF":live?"#30D158":Appearance.MutedHex);
+        bool joining=connectingState?.Visible==true;
+        if(!joining)state.Foreground=WpfDesign.Brush(live?"#30D158":Appearance.MutedHex);
+        Find<C.TextBlock>("ConnectingLabel").Foreground=WpfDesign.Brush("#8E8E93");
+        PaintConnectTrack();
         PaintCaptionButtons();
         if(Find<C.Button>("PasswordEye").Content is W.DependencyObject eye)WpfDesign.Ink(eye,Appearance.MutedHex);
         foreach(var name in new[]{"History","Settings","Update","Exit","Stop","Resume","Retry"}){
@@ -656,7 +750,7 @@ internal sealed class WpfHomePresentation : IDisposable
             var line=Find<System.Windows.Shapes.Rectangle>("LinkLine");
             line.Width=Math.Min(260,Math.Max(120,root.ActualWidth*0.2));
             link.Margin=new W.Thickness(0,Math.Max(0,badgeHeight/2-12),0,0);
-            SyncLinkTravel();
+            SyncConnectMotion();
         }
         bool compactDialog=root.ActualHeight<560;
         Find<C.Border>("UpdateDialog").Padding=new W.Thickness(compactDialog?20:28);
@@ -715,13 +809,14 @@ internal sealed class WpfHomePresentation : IDisposable
         button.Click+=(_,_)=>source.PerformClick();
         Observe(source,()=>{
             if(name is "Connect" or "Exit"){
-                button.Content=name=="Exit"?source.Text:source.Text;
+                if(name=="Connect")PaintConnectCaption();
+                else button.Content=source.Text;
                 button.Foreground=WpfDesign.Brush(name=="Connect"?"#FFFFFF":Appearance.InkHex);
             }else{
                 button.Content=WpfDesign.Label(name=="Update"?ReleaseCaption:caption??source.Text,icon);
                 if(button.Content is W.DependencyObject visual)WpfDesign.Ink(visual,Appearance.InkHex);
             }
-            button.IsEnabled=source.Enabled;
+            button.IsEnabled=name=="Connect"?connectSource?.Enabled==true&&connectingState?.Visible!=true:source.Enabled;
             button.Visibility=source.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
             W.Automation.AutomationProperties.SetName(button,source.AccessibleName??source.Text);
             if(name is "Settings")ArrangeHeaderActions();});
@@ -740,6 +835,9 @@ internal sealed class WpfHomePresentation : IDisposable
             group.Children[0].BeginAnimation(M.ScaleTransform.ScaleYProperty,null);
             group.Children[1].BeginAnimation(M.TranslateTransform.XProperty,null);
         }
+        var bar=Find<C.ProgressBar>("Connecting");
+        bar.ApplyTemplate();
+        if(bar.Template.FindName("ConnectPill",bar) is C.Border pill)pill.BeginAnimation(C.Canvas.LeftProperty,null);
         Find<W.FrameworkElement>("UpdateSpinner").RenderTransform.BeginAnimation(M.RotateTransform.AngleProperty,null);
         foreach(var action in release)action();release.Clear();updateState=copyState=null;if(!host.IsDisposed){host.Child=null;host.Dispose();}
     }
@@ -839,18 +937,34 @@ internal sealed class WpfHomePresentation : IDisposable
         </Grid>
        </Grid>
        <Border Name="LocalDivider" Height="1" Margin="0,2,0,0"/>
-       <Grid Height="52"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+       <Grid Name="PresenceRow" Height="52"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Grid Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,8,0"><Ellipse Name="StatusHalo" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="#30D158" StrokeThickness="1" Opacity="0" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="StatusDot" Width="7" Height="7" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
         <TextBlock Name="ConnectionStatus" Grid.Column="1" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
        </Grid>
-       <ProgressBar Name="Connecting" Height="3" Margin="0,0,0,8" IsIndeterminate="True" Foreground="#0A84FF"/>
+       <TextBlock Name="ConnectingLabel" Text="Σύνδεση…" FontSize="13" Foreground="#8E8E93" HorizontalAlignment="Left" Margin="0,8,0,0" Visibility="Collapsed"/>
+       <ProgressBar Name="Connecting" Height="4" MinHeight="4" MaxHeight="4" Margin="0,8,0,8" Minimum="0" Maximum="100" Value="0" IsIndeterminate="False" Visibility="Collapsed" BorderThickness="0" BorderBrush="Transparent" Background="Transparent" Foreground="#0A84FF" HorizontalAlignment="Stretch">
+        <ProgressBar.Template>
+         <ControlTemplate TargetType="ProgressBar">
+          <Border Name="ConnectTrack" Height="4" CornerRadius="2" BorderThickness="0" Background="#29FFFFFF" ClipToBounds="True" SnapsToDevicePixels="True">
+           <Canvas ClipToBounds="True">
+            <Border Name="ConnectPill" Height="4" Width="48" Canvas.Left="0" Canvas.Top="0" CornerRadius="2" Background="#0A84FF" SnapsToDevicePixels="True">
+             <Grid>
+              <Border Name="ConnectLeadLeft" Width="2" HorizontalAlignment="Left" Background="#64B5FF" CornerRadius="2,0,0,2" Opacity="0"/>
+              <Border Name="ConnectLeadRight" Width="2" HorizontalAlignment="Right" Background="#64B5FF" CornerRadius="0,2,2,0"/>
+             </Grid>
+            </Border>
+           </Canvas>
+          </Border>
+         </ControlTemplate>
+        </ProgressBar.Template>
+       </ProgressBar>
        <WrapPanel><Button Name="Stop" Margin="0,0,8,8"/><Button Name="Resume" Margin="0,0,8,8"/><Button Name="Retry" Margin="0,0,0,8"/></WrapPanel>
       </StackPanel>
      </Border>
     </StackPanel></Border>
     <Grid Name="LinkArrow" Grid.ColumnSpan="2" Height="24" VerticalAlignment="Top" Margin="0,46,0,0" IsHitTestVisible="False">
      <Rectangle Name="LinkLine" Height="1" Width="180" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-     <Ellipse Name="LinkPulse" Width="9" Height="9" Fill="#0A84FF" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity=".9" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><TransformGroup><ScaleTransform/><TranslateTransform/></TransformGroup></Ellipse.RenderTransform></Ellipse>
+     <Ellipse Name="LinkPulse" Width="6" Height="6" Fill="#0A84FF" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><TransformGroup><ScaleTransform/><TranslateTransform/></TransformGroup></Ellipse.RenderTransform></Ellipse>
     </Grid>
     <Border Name="RemoteCard" Grid.Column="1" Background="Transparent" BorderThickness="0"><StackPanel>
      <StackPanel Name="RemoteHeading" HorizontalAlignment="Center"><Border Style="{DynamicResource IconBadge}" HorizontalAlignment="Center"><ContentControl Name="RemoteIcon"/></Border><TextBlock Name="RemoteTitle" Text="Συνεργάτης" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,10,0,0"/><Border Name="PeerPresenceBadge" HorizontalAlignment="Center" Margin="0,4,0,0" Padding="0" BorderThickness="0" Visibility="Collapsed" Background="Transparent"><StackPanel Orientation="Horizontal"><Ellipse Name="PeerPresenceDot" Width="7" Height="7" Fill="#30D158" Margin="0,0,6,0" VerticalAlignment="Center"/><TextBlock Name="PeerPresence" FontSize="13" FontWeight="SemiBold" Foreground="#30D158" VerticalAlignment="Center"/></StackPanel></Border></StackPanel>

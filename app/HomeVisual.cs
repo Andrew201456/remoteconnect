@@ -101,30 +101,33 @@ internal sealed class ConnectionLoadingBar : Control
     {
         if(Width<3||Height<3)return;
         var g=e.Graphics;
-        using(var background=new SolidBrush(Parent?.BackColor??Theme.Night))g.FillRectangle(background,ClientRectangle);
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var shape=Theme.Round(new Rectangle(0,0,Width-1,Height-1),Height/2);
-        using var track=new SolidBrush(SystemInformation.HighContrast?SystemColors.ControlDark:Color.FromArgb(43,47,66));
-        g.FillPath(track,shape);
-        int segment=Math.Max(4,Width/3);
-        double phase=(clock.Elapsed.TotalMilliseconds%2200)/2200d;
-        double travel=(1-Math.Cos(phase*2*Math.PI))/2;
-        int x=SystemInformation.HighContrast?0:(int)Math.Round((Width-segment-1)*travel);
-        var state=g.Save();
-        g.SetClip(shape);
-        var highlight=new Rectangle(x,0,segment,Height-1);
-        using var capsule=Theme.Round(highlight,Height/2);
-        if(SystemInformation.HighContrast){
-            using var fill=new SolidBrush(SystemColors.Highlight);
-            g.FillPath(fill,capsule);
-        }else{
-            using var fill=new LinearGradientBrush(highlight,Color.FromArgb(112,72,215),Color.FromArgb(112,72,215),0f);
-            fill.InterpolationColors=new ColorBlend{
-                Colors=[Color.FromArgb(112,72,215),Color.FromArgb(200,158,255),Color.FromArgb(112,72,215)],
-                Positions=[0f,.5f,1f]};
-            g.FillPath(fill,capsule);
+        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+        int bar=Math.Max(2,LogicalToDeviceUnits(4));
+        int y=Math.Max(0,(Height-bar)/2);
+        var trackRect=new Rectangle(0,y,Math.Max(1,Width),bar);
+        using var trackShape=Theme.Round(trackRect,bar/2);
+        bool light=Appearance.Light&&!SystemInformation.HighContrast;
+        Color track=SystemInformation.HighContrast?SystemColors.ControlDark:light?Color.FromArgb(31,0,0,0):Color.FromArgb(41,255,255,255);
+        using(var trackBrush=new SolidBrush(track))g.FillPath(trackBrush,trackShape);
+        int segment=Math.Max(4,(int)Math.Round(Width*.34));
+        double cycle=clock.Elapsed.TotalMilliseconds%2800d/2800d;
+        double trip=cycle<.5?cycle*2:1-(cycle-.5)*2;
+        double eased=trip<.5?4*trip*trip*trip:1-Math.Pow(-2*trip+2,3)/2;
+        int x=SystemInformation.HighContrast?0:(int)Math.Round((Width-segment)*eased);
+        var saved=g.Save();
+        g.SetClip(trackShape);
+        var pill=new Rectangle(x,y,segment,bar);
+        using var pillShape=Theme.Round(pill,bar/2);
+        using var fill=new SolidBrush(SystemInformation.HighContrast?SystemColors.Highlight:Color.FromArgb(10,132,255));
+        g.FillPath(fill,pillShape);
+        if(!SystemInformation.HighContrast){
+            int lead=Math.Max(1,LogicalToDeviceUnits(2));
+            var cap=new Rectangle(cycle<.5?Math.Max(x,pill.Right-lead):x,y,lead,bar);
+            using var capBrush=new SolidBrush(Color.FromArgb(100,181,255));
+            g.FillRectangle(capBrush,cap);
         }
-        g.Restore(state);
+        g.Restore(saved);
     }
     protected override void Dispose(bool disposing){
         if(disposing)animation.Dispose();

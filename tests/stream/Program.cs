@@ -1861,7 +1861,7 @@ foreach(int width in new[]{wideWidth,compactWidth,780}){
     form.SetConnectionProgress(true);
     connectionStatus.Text="Έλεγχος WebRTC P2P…";
     statusStrip.PerformLayout();form.PerformLayout();Application.DoEvents();
-    Check(!connectionStatus.Visible&&connectingTitle.Visible&&connectingTitle.Text=="Σύνδεση"&&
+    Check(!connectionStatus.Visible&&connectingTitle.Visible&&connectingTitle.Text=="Σύνδεση…"&&
         connectionLoading.Visible&&statusStrip.ClientRectangle.Contains(connectionLoading.Bounds)&&
         connectionLoading.Width>100&&connectionLoading.Top-connectingTitle.Bottom>=8&&
         statusStrip.Margin.Bottom>=8,
