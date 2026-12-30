@@ -305,7 +305,7 @@ internal sealed class WpfHomePresentation : IDisposable
     void PaintMac(){
         bool light=Appearance.Light;
         root.Background=WpfDesign.Brush(Appearance.CanvasHex);
-        host.BackColor=Appearance.Canvas;
+        if(host is { } frame)frame.BackColor=Appearance.Canvas;
         root.SetValue(C.TextBlock.ForegroundProperty,WpfDesign.Brush(Appearance.InkHex));
         Find<C.TextBlock>("BrandTitle").Foreground=WpfDesign.Brush(Appearance.InkHex);
         Find<C.TextBox>("DeviceId").Foreground=WpfDesign.Brush(Appearance.InkHex);
