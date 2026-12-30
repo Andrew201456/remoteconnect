@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 internal static class WindowChrome
 {
-    const int ImmersiveDarkMode=20,CornerPreference=33,CaptionColor=35,TextColor=36;
+    const int ImmersiveDarkMode=20,CornerPreference=33,BorderColor=34,CaptionColor=35,TextColor=36;
     const int Round=2;
     static readonly Guid AppModelKey=new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
     static readonly Guid PropertyStoreId=typeof(IPropertyStore).GUID;
@@ -12,9 +12,12 @@ internal static class WindowChrome
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)||SystemInformation.HighContrast||
             !form.IsHandleCreated||form.FormBorderStyle==FormBorderStyle.None)return;
+        var chrome=Appearance.Light?Color.FromArgb(238,242,247):Color.FromArgb(27,43,59);
+        int color=ColorTranslator.ToWin32(chrome);
         Set(form.Handle,ImmersiveDarkMode,Appearance.Light?0:1);
-        Set(form.Handle,CaptionColor,ColorTranslator.ToWin32(Appearance.Canvas));
+        Set(form.Handle,CaptionColor,color);
         Set(form.Handle,TextColor,ColorTranslator.ToWin32(Appearance.Ink));
+        Set(form.Handle,BorderColor,color);
         Set(form.Handle,CornerPreference,Round);
     }
 
@@ -65,11 +68,6 @@ internal static class WindowChrome
         if(!form.IsHandleCreated)return;
         var margins=new MARGINS();
         _=enabled;
-        if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)){
-            const int colorDefault=unchecked((int)0xFFFFFFFF);
-            Set(form.Handle,CaptionColor,colorDefault);
-            Set(form.Handle,TextColor,colorDefault);
-        }
         _=DwmExtendFrameIntoClientArea(form.Handle,ref margins);
     }
     [StructLayout(LayoutKind.Sequential)]

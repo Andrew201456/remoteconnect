@@ -194,7 +194,7 @@ internal sealed class WpfHomePresentation : IDisposable
         Find<C.Grid>("UpdateOverlay").PreviewKeyDown+=(_,e)=>{
             if(e.Key==W.Input.Key.Escape&&updateResult){e.Handled=true;DismissUpdateOverlay();}
         };
-        host=new ElementHost{Name="WpfHomeHost",Dock=F.DockStyle.Fill,Child=root,TabIndex=0};
+        host=new ElementHost{Name="WpfHomeHost",Dock=F.DockStyle.Fill,Child=root,TabIndex=0,BackColor=Appearance.Canvas};
         // Native command state is covered by the WPF host. Tab traversal
         // belongs exclusively to WPF while that presentation is active.
         void DisableTabs(F.Control control){control.TabStop=false;foreach(F.Control child in control.Controls)DisableTabs(child);}
@@ -305,6 +305,7 @@ internal sealed class WpfHomePresentation : IDisposable
     void PaintMac(){
         bool light=Appearance.Light;
         root.Background=WpfDesign.Brush(Appearance.CanvasHex);
+        host.BackColor=Appearance.Canvas;
         root.SetValue(C.TextBlock.ForegroundProperty,WpfDesign.Brush(Appearance.InkHex));
         Find<C.TextBlock>("BrandTitle").Foreground=WpfDesign.Brush(Appearance.InkHex);
         Find<C.TextBox>("DeviceId").Foreground=WpfDesign.Brush(Appearance.InkHex);
@@ -547,31 +548,11 @@ internal sealed class WpfHomePresentation : IDisposable
         }catch{return false;}
     }
     internal void InstallWindowActions(F.Form? window){
-        var controls=Find<C.StackPanel>("WindowActions");
-        if(window is not RemoteForm){controls.Visibility=W.Visibility.Collapsed;return;}
-        controls.Visibility=W.Visibility.Visible;
+        Find<C.StackPanel>("WindowActions").Visibility=W.Visibility.Collapsed;
+        if(window is not RemoteForm)return;
         EventHandler hidePassword=(_,_)=>maskPassword?.Invoke();
         window.Deactivate+=hidePassword;release.Add(()=>window.Deactivate-=hidePassword);
-        var minimize=Find<C.Button>("WindowMinimize");
-        var maximize=Find<C.Button>("WindowMaximize");
-        var close=Find<C.Button>("WindowClose");
-        void SyncWindow(){
-            bool restored=window.WindowState!=F.FormWindowState.Maximized;
-            maximize.ToolTip=restored?"Μεγιστοποίηση":"Επαναφορά";
-            W.Automation.AutomationProperties.SetName(maximize,(string)maximize.ToolTip);
-            PaintCaptionButtons();
-        }
         void Toggle(){window.WindowState=window.WindowState==F.FormWindowState.Maximized?F.FormWindowState.Normal:F.FormWindowState.Maximized;}
-        void Post(Action command){
-            if(!window.IsDisposed&&window.IsHandleCreated)
-                window.BeginInvoke((Action)(()=>{if(!window.IsDisposed)command();}));
-        }
-        minimize.Click+=(_,_)=>Post(()=>window.WindowState=F.FormWindowState.Minimized);
-        maximize.Click+=(_,_)=>Toggle();
-        close.Click+=(_,_)=>Post(window.Close);
-        EventHandler resize=(_,_)=>SyncWindow();
-        window.Resize+=resize;release.Add(()=>window.Resize-=resize);
-        SyncWindow();
         var header=Find<C.Border>("HomeHeaderFrame");
         header.MouseLeftButtonDown+=(_,e)=>{
             if(e.OriginalSource is W.DependencyObject source&&InsideButton(source))return;

@@ -124,9 +124,9 @@ internal static class WpfUiChecks
         Check(form.HomePresentation!=null,"application mounts WPF by default");
         Check(!NativeChildren(form).OfType<HomeBackgroundLayout>().Any(),"default workspace does not construct the legacy screen");
         var view=form.HomePresentation!;
-        Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Visible&&
-            form.FormBorderStyle==F.FormBorderStyle.None,
-            "home uses one FlameDesk title bar with its own window buttons");
+        Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Collapsed&&
+            form.FormBorderStyle==F.FormBorderStyle.Sizable,
+            "home uses the native Windows title bar and buttons");
         var frame=view.Find<C.Border>("WindowFrame");
         bool light=Appearance.Light;
         try{

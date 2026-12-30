@@ -139,8 +139,7 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Appearance.Canvas;ForeColor=Appearance.Ink;DoubleBuffered=true;
-        integratedHomeChrome=!SystemInformation.HighContrast;integratedFrame=integratedHomeChrome;
-        if(integratedHomeChrome)FormBorderStyle=FormBorderStyle.None;
+        integratedHomeChrome=false;integratedFrame=false;
         ClientSize=nativeHome||SystemInformation.HighContrast?new Size(1000,510):new Size(1100,720);MinimumSize=SizeFromClientSize(new Size(650,478));
         homeRoot=BuildHomeView(nativeHome);
         wpfHome?.InstallWindowActions(this);
