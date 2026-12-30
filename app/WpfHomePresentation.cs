@@ -59,7 +59,7 @@ internal sealed class WpfHomePresentation : IDisposable
         F.Button stop,F.Button resume,F.Button retry,F.Label status,F.Label updateProgress,F.Control connecting,Action<C.Button> showHistory)
     {
         root=(C.Grid)W.Markup.XamlReader.Parse(Layout);WpfDesign.Install(root);
-        connectSource=connect;connectingState=connecting;
+        connectSource=connect;connectingState=connecting;copySource=copy;
         root.UseLayoutRounding=true;
         root.SnapsToDevicePixels=true;
         M.TextOptions.SetTextFormattingMode(root,M.TextFormattingMode.Display);
@@ -130,11 +130,7 @@ internal sealed class WpfHomePresentation : IDisposable
         }
         password.PreviewKeyDown+=Submit;plain.PreviewKeyDown+=Submit;
         BindButton(copy,"Copy","copy","");BindButton(connect,"Connect","arrow-right");
-        copyState=()=>{
-            var copyButton=Find<C.Button>("Copy");
-            copyButton.Content=WpfDesign.Label("",copy is ActionButton {Glyph:ButtonGlyph.Check}?"check":"copy");
-            if(copyButton.Content is W.DependencyObject copyVisual)WpfDesign.Ink(copyVisual,"#0A84FF");
-        };
+        copyState=()=>PaintCopyMark();
         BindButton(settings,"Settings","settings","");BindButton(update,"Update","refresh","Έλεγχος ενημερώσεων");BindButton(exit,"Exit","exit");
         BindButton(stop,"Stop","pause");BindButton(resume,"Resume","resume");BindButton(retry,"Retry","refresh");
         var historyAction=Find<C.Button>("History");historyAction.Content=WpfDesign.Label("","clock");
@@ -209,8 +205,8 @@ internal sealed class WpfHomePresentation : IDisposable
         var shieldIcon=WpfDesign.Icon("shield",16);shieldIcon.Margin=new W.Thickness(0);
         Find<C.ContentControl>("FooterShield").Content=shieldIcon;
         var editPeer=Find<C.Button>("EditPeer");
-        var pencilIcon=WpfDesign.Icon("pencil",16);pencilIcon.Margin=new W.Thickness(0);
-        editPeer.Content=pencilIcon;
+        editPeer.Content=Mark("pencil");
+        WpfDesign.Ink((W.DependencyObject)editPeer.Content,"#0A84FF");
         editPeer.Click+=(_,_)=>{id.Focus();id.SelectAll();};
         SyncHint();
         PaintMac();
@@ -376,7 +372,6 @@ internal sealed class WpfHomePresentation : IDisposable
         if(!joining&&state.Visibility==W.Visibility.Visible)state.Foreground=WpfDesign.Brush(live?"#30D158":"#FF453A");
         Find<C.TextBlock>("ConnectingLabel").Foreground=WpfDesign.Brush("#8E8E93");
         PaintConnectTrack();
-        PaintCaptionButtons();
         if(Find<C.Button>("PasswordEye").Content is W.DependencyObject eye)WpfDesign.Ink(eye,Appearance.MutedHex);
         foreach(var name in new[]{"Stop","Resume","Retry"}){
             var action=Find<C.Button>(name);
@@ -493,65 +488,64 @@ internal sealed class WpfHomePresentation : IDisposable
         var field=Find<C.PasswordBox>("PeerPassword");
         field.Focus();field.SelectAll();error.BringIntoView();
     }
-    void PaintCaptionButtons(){
-        string ink=Appearance.Light?"#6E6E73":"#C7C7CC";
-        foreach(var name in new[]{"WindowMinimize","WindowMaximize","WindowClose"}){
-            var button=Find<C.Button>(name);
-            button.Background=M.Brushes.Transparent;
-            button.BorderBrush=M.Brushes.Transparent;
-            button.BorderThickness=new W.Thickness(0);
-            string icon=name=="WindowClose"?"close":name=="WindowMinimize"?"minimize":button.ToolTip as string=="Επαναφορά"?"restore":"maximize";
-            var glyph=WpfDesign.Icon(icon,13);glyph.Margin=new W.Thickness(0);
-            button.Content=glyph;
-            WpfDesign.Ink(glyph,ink);
-        }
+    static C.Grid Mark(string icon){
+        var glyph=WpfDesign.Icon(icon,22);glyph.Margin=new W.Thickness(0);
+        var row=new C.Grid();row.Children.Add(glyph);return row;
+    }
+    void PaintCopyMark(){
+        if(disposed)return;
+        var copyButton=Find<C.Button>("Copy");
+        copyButton.Content=Mark(copySource is ActionButton {Glyph:ButtonGlyph.Check}?"check":"copy");
+        if(copyButton.Content is W.DependencyObject visual)WpfDesign.Ink(visual,"#0A84FF");
+    }
+    F.Button? copySource;
+    internal void ApplyCaptionInset(F.Form form){
+        if(disposed)return;
+        var metrics=WindowChrome.CaptionMetrics(form);
+        var reserve=Find<C.Border>("CaptionReserve");
+        reserve.Width=Math.Max(100,metrics.Width);
+        double height=Math.Max(32,metrics.Height);
+        Find<C.Border>("HomeHeaderFrame").Height=height;
+        reserve.Height=height;
+        ArrangeHeaderActions();
+    }
+    internal bool IsDragRegion(int screenX,int screenY){
+        if(disposed||!root.IsVisible)return false;
+        try{
+            if(W.PresentationSource.FromVisual(root)==null)return false;
+            var point=root.PointFromScreen(new W.Point(screenX,screenY));
+            var header=Find<C.Border>("HomeHeaderFrame");
+            var origin=header.TranslatePoint(new W.Point(0,0),root);
+            if(point.Y<origin.Y||point.Y>=origin.Y+header.ActualHeight||point.X<origin.X||point.X>=origin.X+header.ActualWidth)return false;
+            for(var node=M.VisualTreeHelper.HitTest(root,point)?.VisualHit as W.DependencyObject;node!=null;node=M.VisualTreeHelper.GetParent(node)){
+                if(node is C.Button)return false;
+                if(node is W.FrameworkElement element&&element.Name=="CaptionReserve")return false;
+            }
+            return true;
+        }catch{return false;}
     }
     internal void InstallWindowActions(F.Form? window){
-        var controls=Find<C.StackPanel>("WindowActions");
-        // Test harnesses and embedded previews do not own a native main frame.
-        if(window is not RemoteForm||F.SystemInformation.HighContrast){controls.Visibility=W.Visibility.Collapsed;return;}
-        controls.Visibility=W.Visibility.Visible;
+        // The operating system paints minimize, maximize, and close. This only
+        // keeps the clock and gear out of that zone and masks the password.
+        if(window is not RemoteForm)return;
         EventHandler hidePassword=(_,_)=>maskPassword?.Invoke();
         window.Deactivate+=hidePassword;release.Add(()=>window.Deactivate-=hidePassword);
-        var minimize=Find<C.Button>("WindowMinimize");var maximize=Find<C.Button>("WindowMaximize");var close=Find<C.Button>("WindowClose");
-        void SyncWindow(){
-            bool restored=window.WindowState!=F.FormWindowState.Maximized;
-            maximize.ToolTip=restored?"Μεγιστοποίηση":"Επαναφορά";
-            W.Automation.AutomationProperties.SetName(maximize,(string)maximize.ToolTip);
-            PaintCaptionButtons();
-        }
-        void Toggle(){window.WindowState=window.WindowState==F.FormWindowState.Maximized?F.FormWindowState.Normal:F.FormWindowState.Maximized;}
-        void PostWindowCommand(Action command){
-            if(!window.IsDisposed&&window.IsHandleCreated)
-                window.BeginInvoke((Action)(()=>{if(!window.IsDisposed)command();}));
-        }
-        minimize.Click+=(_,_)=>PostWindowCommand(()=>window.WindowState=F.FormWindowState.Minimized);
-        maximize.Click+=(_,_)=>Toggle();close.Click+=(_,_)=>PostWindowCommand(window.Close);
-        EventHandler resize=(_,_)=>SyncWindow();window.Resize+=resize;release.Add(()=>window.Resize-=resize);SyncWindow();
-        var header=Find<C.Border>("HomeHeaderFrame");
-        header.MouseLeftButtonDown+=(_,e)=>{
-            // A button consumes its click before the event reaches the header.
-            if(e.ClickCount==2)Toggle();else WindowChrome.BeginMoveOrResize(window,2);
-            e.Handled=true;
-        };
-        int EdgeHit(W.Input.MouseEventArgs e){
-            if(window.WindowState!=F.FormWindowState.Normal)return 0;
-            var point=e.GetPosition(root);return WindowChrome.ResizeHit(point.X,point.Y,root.ActualWidth,root.ActualHeight,6);
-        }
-        root.PreviewMouseMove+=(_,e)=>{
-            int hit=EdgeHit(e);
-            root.Cursor=hit switch{10 or 11=>W.Input.Cursors.SizeWE,12 or 15=>W.Input.Cursors.SizeNS,13 or 17=>W.Input.Cursors.SizeNWSE,14 or 16=>W.Input.Cursors.SizeNESW,_=>null};
-        };
-        root.PreviewMouseLeftButtonDown+=(_,e)=>{
-            int hit=EdgeHit(e);if(hit==0)return;e.Handled=true;WindowChrome.BeginMoveOrResize(window,hit);
-        };
+        EventHandler refresh=(_,_)=>{if(!disposed)ApplyCaptionInset(window);};
+        F.DpiChangedEventHandler dpi=(_,_)=>{if(!disposed)ApplyCaptionInset(window);};
+        window.Resize+=refresh;window.DpiChanged+=dpi;
+        release.Add(()=>{window.Resize-=refresh;window.DpiChanged-=dpi;});
+        if(window.IsHandleCreated)ApplyCaptionInset(window);
     }
     void ArrangeHeaderActions(){
+        double bar=Find<C.Border>("HomeHeaderFrame").Height;
+        if(double.IsNaN(bar)||bar<32)bar=32;
+        double size=Math.Max(22,Math.Min(28,bar-8));
         foreach(var name in new[]{"History","Settings"}){
             var action=Find<C.Button>(name);
             action.ToolTip=name=="History"?"Ιστορικό":"Ρυθμίσεις";
             action.Padding=new W.Thickness(0);
-            action.Width=action.Height=36;
+            action.MinWidth=action.MinHeight=0;
+            action.Width=action.Height=size;
         }
     }
     static W.FrameworkElement OverlayIcon(string name){
@@ -689,7 +683,6 @@ internal sealed class WpfHomePresentation : IDisposable
     void ArrangeCards(){
         if(disposed)return;
         bool stack=StackCards(root.ActualWidth);
-        bool roomy=!stack&&root.ActualHeight>=680;
         C.Grid.SetColumn(local,0);C.Grid.SetColumn(remote,stack?0:2);
         C.Grid.SetRow(remote,0);C.Grid.SetRow(local,stack?1:0);
         local.Margin=new W.Thickness(0,stack?8:0,0,0);
@@ -705,44 +698,71 @@ internal sealed class WpfHomePresentation : IDisposable
         local.Padding=remote.Padding=new W.Thickness(stack?8:12,stack?2:4,stack?8:12,stack?2:4);
         local.BorderThickness=remote.BorderThickness=new W.Thickness(0);
         local.Background=remote.Background=M.Brushes.Transparent;
-        Find<C.Border>("HomeHeaderFrame").Height=root.ActualHeight<640?52:64;
-        Find<C.Border>("HomeFooter").MinHeight=root.ActualHeight<640?48:56;
+        Find<C.Border>("HomeHeaderFrame").CornerRadius=new W.CornerRadius(0);
+        Find<C.Border>("HomeFooter").MinHeight=48;
+        Find<C.Border>("HomeFooter").CornerRadius=new W.CornerRadius(0);
         Find<C.Border>("HomeFooter").Padding=new W.Thickness(stack?16:28,0,stack?16:28,0);
-        var captionGap=new W.Thickness(0,stack?10:roomy?32:22,0,stack?2:6);
-        Find<C.TextBlock>("LocalIdCaption").Margin=captionGap;
-        Find<C.TextBlock>("RemoteIdCaption").Margin=captionGap;
-        Find<C.StackPanel>("AccessRow").Margin=new W.Thickness(0,stack?6:12,0,0);
-        Find<C.StackPanel>("PartnerStack").Margin=new W.Thickness(0,stack?8:14,0,0);
-        Find<C.Button>("Connect").Height=44;
-        Find<C.Button>("Connect").MinHeight=44;
-        Find<C.Button>("Connect").Margin=new W.Thickness(0,stack?8:12,0,0);
-        var copy=Find<C.Button>("Copy");
-        copy.MinWidth=copy.MinHeight=0;copy.Width=copy.Height=28;
-        var edit=Find<C.Button>("EditPeer");
-        edit.MinWidth=edit.MinHeight=0;edit.Width=edit.Height=28;
+        Find<C.Border>("WindowFrame").Visibility=W.Visibility.Collapsed;
+        Find<C.TextBlock>("LocalIdCaption").Margin=new W.Thickness(0,28,0,4);
+        Find<C.TextBlock>("RemoteIdCaption").Margin=new W.Thickness(0,20,0,4);
+        Find<C.TextBlock>("LocalIdCaption").FontSize=13;
+        Find<C.TextBlock>("RemoteIdCaption").FontSize=13;
+        Find<C.TextBlock>("DeviceName").FontSize=13;
+        Find<C.TextBlock>("DeviceName").Margin=new W.Thickness(0,4,0,0);
+        Find<C.StackPanel>("AccessRow").Margin=new W.Thickness(0,10,0,0);
+        var partner=Find<C.StackPanel>("PartnerStack");
+        partner.Width=partner.MinWidth=partner.MaxWidth=300;
+        partner.HorizontalAlignment=W.HorizontalAlignment.Center;
+        partner.Margin=new W.Thickness(0,16,0,0);
+        var shell=Find<C.Border>("PasswordShell");
+        shell.Width=shell.MinWidth=shell.MaxWidth=300;
+        shell.Height=shell.MinHeight=shell.MaxHeight=46;
+        shell.CornerRadius=new W.CornerRadius(10);
+        shell.HorizontalAlignment=W.HorizontalAlignment.Center;
+        Find<C.PasswordBox>("PeerPassword").Height=44;
+        Find<C.TextBox>("PeerPasswordVisible").Height=44;
+        var connect=Find<C.Button>("Connect");
+        connect.Width=connect.MinWidth=connect.MaxWidth=300;
+        connect.Height=connect.MinHeight=connect.MaxHeight=46;
+        connect.Margin=new W.Thickness(0,12,0,0);
+        connect.HorizontalAlignment=W.HorizontalAlignment.Center;
+        connect.HorizontalContentAlignment=W.HorizontalAlignment.Center;
+        foreach(var name in new[]{"Copy","EditPeer"}){
+            var button=Find<C.Button>(name);
+            button.MinWidth=button.MinHeight=0;button.Width=button.Height=22;
+            button.Padding=new W.Thickness(0);
+            button.Margin=new W.Thickness(10,0,0,0);
+            button.Background=M.Brushes.Transparent;
+            button.BorderThickness=new W.Thickness(0);
+        }
         Find<C.TextBlock>("BrandTitle").FontSize=16;
-        double title=stack?22:roomy?28:24;
         foreach(var name in new[]{"LocalTitle","RemoteTitle"}){
             var block=Find<C.TextBlock>(name);
-            block.FontSize=title;
-            block.Margin=new W.Thickness(0,stack?6:14,0,0);
+            block.FontSize=22;
+            block.FontWeight=W.FontWeights.SemiBold;
+            block.Margin=new W.Thickness(0,12,0,0);
         }
-        double idSize=stack?28:roomy?40:32;
         foreach(var name in new[]{"DeviceId","PeerId"}){
             var field=Find<C.TextBox>(name);
-            field.FontSize=idSize;
+            field.FontSize=34;
+            field.FontWeight=W.FontWeights.Bold;
             field.MinHeight=48;
-            field.Height=Math.Max(48,idSize+14);
+            field.Height=48;
             field.Padding=new W.Thickness(0);
             field.BorderThickness=new W.Thickness(0);
             field.Background=M.Brushes.Transparent;
             FitPlainId(field);
         }
-        double art=stack?92:roomy?188:root.ActualHeight<640?128:156;
-        foreach(var name in new[]{"LocalIcon","RemoteIcon"}){
-            var badge=(C.Border)Find<C.ContentControl>(name).Parent;
-            badge.Width=art*1.35;badge.Height=art;badge.Padding=new W.Thickness(0);badge.BorderThickness=new W.Thickness(0);
-            var glyph=(W.FrameworkElement)Find<C.ContentControl>(name).Content;
+        var localBadge=(C.Border)Find<C.ContentControl>("LocalIcon").Parent;
+        localBadge.Width=240;localBadge.Height=150;localBadge.Margin=new W.Thickness(0,5,0,5);
+        var remoteBadge=(C.Border)Find<C.ContentControl>("RemoteIcon").Parent;
+        remoteBadge.Width=220;remoteBadge.Height=160;remoteBadge.Margin=new W.Thickness(0);
+        foreach(var badge in new[]{localBadge,remoteBadge}){
+            badge.Padding=new W.Thickness(0);badge.BorderThickness=new W.Thickness(0);
+            var holder=(C.ContentControl)badge.Child;
+            holder.HorizontalContentAlignment=W.HorizontalAlignment.Center;
+            holder.VerticalContentAlignment=W.VerticalAlignment.Center;
+            var glyph=(W.FrameworkElement)holder.Content;
             glyph.Margin=new W.Thickness(0);glyph.Width=badge.Width;glyph.Height=badge.Height;
         }
         Find<C.StackPanel>("LocalHeading").MinHeight=0;
@@ -753,7 +773,7 @@ internal sealed class WpfHomePresentation : IDisposable
         Find<C.Grid>("UpdateEmblem").Width=Find<C.Grid>("UpdateEmblem").Height=compactDialog?56:72;
         Find<C.TextBlock>("OverlayTitle").FontSize=compactDialog?20:23;
         ArrangeHeaderActions();
-        root.Clip=new M.RectangleGeometry(new W.Rect(0,0,Math.Max(1,root.ActualWidth),Math.Max(1,root.ActualHeight)),16,16);
+        root.Clip=null;
         if(connectingState?.Visible==true)SyncConnectMotion();
     }
     void FitPlainId(C.TextBox field){
@@ -784,8 +804,8 @@ internal sealed class WpfHomePresentation : IDisposable
             "<Trigger Property=\"IsEnabled\" Value=\"False\"><Setter Property=\"Opacity\" Value=\"0.5\"/></Trigger>"+
             "</ControlTemplate.Triggers></ControlTemplate>");
         var quiet=Round(10);var bare=Round(8);
-        foreach(var name in new[]{"History","Settings","Stop","Resume","Retry","OverlayDone","Copy","PasswordEye","EditPeer","WindowMinimize","WindowMaximize","WindowClose","Update"})Find<C.Button>(name).Template=name is "Stop" or "Resume" or "Retry" or "OverlayDone"?quiet:bare;
-        Find<C.Button>("Connect").Template=Round(12);
+        foreach(var name in new[]{"History","Settings","Stop","Resume","Retry","OverlayDone","Copy","PasswordEye","EditPeer","Update"})Find<C.Button>(name).Template=name is "Stop" or "Resume" or "Retry" or "OverlayDone"?quiet:bare;
+        Find<C.Button>("Connect").Template=Round(10);
         foreach(var type in new[]{typeof(C.TextBox),typeof(C.PasswordBox)}){
             var field=new W.Style(type,(W.Style)root.FindResource(type));
             field.Setters.Add(new W.Setter(C.Control.BackgroundProperty,WpfDesign.Brush(Appearance.CardHex)));
@@ -811,10 +831,12 @@ internal sealed class WpfHomePresentation : IDisposable
             if(name=="Connect")PaintConnectCaption();
             else if(name=="Update"){button.Content=ReleaseCaption;button.Foreground=WpfDesign.Brush("#0A84FF");button.Background=M.Brushes.Transparent;button.BorderThickness=new W.Thickness(0);}
             else if(name=="Exit")button.Content=source.Text;
+            else if(name=="Copy")button.Content=Mark(source is ActionButton{Glyph:ButtonGlyph.Check}?"check":"copy");
             else{
                 button.Content=WpfDesign.Label(caption??(name is "History" or "Settings"?"":source.Text),icon);
-                if(button.Content is W.DependencyObject visual)WpfDesign.Ink(visual,name is "History" or "Settings"?Appearance.InkHex:Appearance.InkHex);
             }
+            if(name!="Connect"&&name!="Update"&&name!="Exit"&&button.Content is W.DependencyObject visual)
+                WpfDesign.Ink(visual,name=="Copy"?"#0A84FF":Appearance.InkHex);
             button.IsEnabled=name=="Connect"?connectSource?.Enabled==true&&connectingState?.Visible!=true:source.Enabled;
             button.Visibility=name=="Exit"?W.Visibility.Collapsed:source.Visible?W.Visibility.Visible:W.Visibility.Collapsed;
             W.Automation.AutomationProperties.SetName(button,source.AccessibleName??source.Text);
@@ -833,41 +855,45 @@ internal sealed class WpfHomePresentation : IDisposable
         Find<W.FrameworkElement>("UpdateSpinner").RenderTransform.BeginAnimation(M.RotateTransform.AngleProperty,null);
         foreach(var action in release)action();release.Clear();updateState=copyState=null;if(!host.IsDisposed){host.Child=null;host.Dispose();}
     }
-    static C.Viewbox DeviceArt(bool desktop){
-        var art=new C.Grid{Width=240,Height=desktop?196:156,SnapsToDevicePixels=true};
+    static C.Grid DeviceArt(bool desktop){
+        double width=desktop?220:240,height=desktop?160:150;
+        var art=new C.Grid{Width=width,Height=height,SnapsToDevicePixels=true,UseLayoutRounding=true};
+        var shadow=new M.RadialGradientBrush{Center=new W.Point(.5,.5),GradientOrigin=new W.Point(.5,.5),RadiusX=.5,RadiusY=.5};
+        shadow.GradientStops.Add(new M.GradientStop(M.Color.FromArgb(110,0,0,0),0));
+        shadow.GradientStops.Add(new M.GradientStop(M.Color.FromArgb(0,0,0,0),1));
         art.Children.Add(new System.Windows.Shapes.Ellipse{
-            Width=desktop?128:160,Height=12,Fill=WpfDesign.Brush("#1A000000"),
-            HorizontalAlignment=W.HorizontalAlignment.Center,VerticalAlignment=W.VerticalAlignment.Bottom});
+            Width=desktop?156:200,Height=desktop?18:20,Fill=shadow,IsHitTestVisible=false,
+            HorizontalAlignment=W.HorizontalAlignment.Center,VerticalAlignment=W.VerticalAlignment.Bottom,Margin=new W.Thickness(0,0,0,1)});
         var metal=new M.LinearGradientBrush{StartPoint=new W.Point(0,0),EndPoint=new W.Point(0,1)};
-        metal.GradientStops.Add(new M.GradientStop((M.Color)M.ColorConverter.ConvertFromString("#F8F9FB"),0));
-        metal.GradientStops.Add(new M.GradientStop((M.Color)M.ColorConverter.ConvertFromString("#D8DCE2"),.58));
-        metal.GradientStops.Add(new M.GradientStop((M.Color)M.ColorConverter.ConvertFromString("#B4BAC3"),1));
+        metal.GradientStops.Add(new M.GradientStop((M.Color)M.ColorConverter.ConvertFromString("#FBFCFD"),0));
+        metal.GradientStops.Add(new M.GradientStop((M.Color)M.ColorConverter.ConvertFromString("#D5DAE1"),.55));
+        metal.GradientStops.Add(new M.GradientStop((M.Color)M.ColorConverter.ConvertFromString("#A8B0BA"),1));
         if(!desktop){
             art.Children.Add(new C.Border{
-                Width=196,Height=118,CornerRadius=new W.CornerRadius(10),Background=WpfDesign.Brush("#1C1E22"),
-                Padding=new W.Thickness(7,7,7,11),HorizontalAlignment=W.HorizontalAlignment.Center,
-                VerticalAlignment=W.VerticalAlignment.Top,Margin=new W.Thickness(0,2,0,0),Child=Wallpaper(false)});
+                Width=206,Height=114,CornerRadius=new W.CornerRadius(10),Background=WpfDesign.Brush("#16181C"),
+                Padding=new W.Thickness(7,7,7,12),HorizontalAlignment=W.HorizontalAlignment.Center,
+                VerticalAlignment=W.VerticalAlignment.Top,Margin=new W.Thickness(0,4,0,0),Child=Wallpaper(false)});
             art.Children.Add(new System.Windows.Shapes.Ellipse{
-                Width=4,Height=4,Fill=WpfDesign.Brush("#3C4046"),
-                HorizontalAlignment=W.HorizontalAlignment.Center,VerticalAlignment=W.VerticalAlignment.Top,Margin=new W.Thickness(0,6,0,0)});
+                Width=5,Height=5,Fill=WpfDesign.Brush("#3A3F46"),
+                HorizontalAlignment=W.HorizontalAlignment.Center,VerticalAlignment=W.VerticalAlignment.Top,Margin=new W.Thickness(0,8,0,0)});
             art.Children.Add(new C.Border{
-                Width=210,Height=14,CornerRadius=new W.CornerRadius(2,2,8,8),Background=metal,
+                Width=230,Height=22,CornerRadius=new W.CornerRadius(3,3,9,9),Background=metal,
                 HorizontalAlignment=W.HorizontalAlignment.Center,VerticalAlignment=W.VerticalAlignment.Top,Margin=new W.Thickness(0,108,0,0),
-                Child=new C.Border{Width=48,Height=2,CornerRadius=new W.CornerRadius(1),Background=WpfDesign.Brush("#8D939C"),
-                    HorizontalAlignment=W.HorizontalAlignment.Center,VerticalAlignment=W.VerticalAlignment.Center,Opacity=.9}});
+                Child=new C.Border{Width=56,Height=3,CornerRadius=new W.CornerRadius(1.5),Background=WpfDesign.Brush("#8E949C"),
+                    HorizontalAlignment=W.HorizontalAlignment.Center,VerticalAlignment=W.VerticalAlignment.Center}});
         }else{
             art.Children.Add(new C.Border{
-                Width=178,Height=114,CornerRadius=new W.CornerRadius(8),Background=WpfDesign.Brush("#1C1E22"),
-                Padding=new W.Thickness(6),HorizontalAlignment=W.HorizontalAlignment.Center,
-                VerticalAlignment=W.VerticalAlignment.Top,Child=Wallpaper(true)});
+                Width=204,Height=112,CornerRadius=new W.CornerRadius(8),Background=WpfDesign.Brush("#16181C"),
+                Padding=new W.Thickness(7),HorizontalAlignment=W.HorizontalAlignment.Center,
+                VerticalAlignment=W.VerticalAlignment.Top,Margin=new W.Thickness(0,2,0,0),Child=Wallpaper(true)});
             art.Children.Add(new C.Border{
-                Width=28,Height=32,CornerRadius=new W.CornerRadius(1),Background=metal,
+                Width=26,Height=28,CornerRadius=new W.CornerRadius(1),Background=metal,
                 HorizontalAlignment=W.HorizontalAlignment.Center,VerticalAlignment=W.VerticalAlignment.Top,Margin=new W.Thickness(0,108,0,0)});
             art.Children.Add(new C.Border{
-                Width=84,Height=12,CornerRadius=new W.CornerRadius(6),Background=metal,
-                HorizontalAlignment=W.HorizontalAlignment.Center,VerticalAlignment=W.VerticalAlignment.Top,Margin=new W.Thickness(0,136,0,0)});
+                Width=96,Height=14,CornerRadius=new W.CornerRadius(7),Background=metal,
+                HorizontalAlignment=W.HorizontalAlignment.Center,VerticalAlignment=W.VerticalAlignment.Top,Margin=new W.Thickness(0,130,0,0)});
         }
-        return new C.Viewbox{Child=art,Stretch=M.Stretch.Uniform};
+        return art;
     }
     static C.Border Wallpaper(bool purple){
         var wash=new M.LinearGradientBrush{StartPoint=new W.Point(0,0),EndPoint=new W.Point(0,1)};
@@ -901,14 +927,14 @@ internal sealed class WpfHomePresentation : IDisposable
  <LinearGradientBrush x:Key="HomeButton" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFF"/><GradientStop Offset="1" Color="#F4F5F8"/></LinearGradientBrush>
  <LinearGradientBrush x:Key="HomeIcon" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00FFFFFF"/><GradientStop Offset="1" Color="#00FFFFFF"/></LinearGradientBrush>
  <Style x:Key="HomeCard" TargetType="Border"><Setter Property="CornerRadius" Value="0"/><Setter Property="Padding" Value="8"/><Setter Property="BorderThickness" Value="0"/><Setter Property="BorderBrush" Value="#E6E8EE"/><Setter Property="Background" Value="Transparent"/></Style>
- <Style x:Key="IconBadge" TargetType="Border"><Setter Property="Width" Value="108"/><Setter Property="Height" Value="76"/><Setter Property="CornerRadius" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/></Style>
+ <Style x:Key="IconBadge" TargetType="Border"><Setter Property="CornerRadius" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/></Style>
 </ResourceDictionary>
 """;
     const string Layout="""
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Name="HomeWorkspace" TextBlock.FontFamily="Segoe UI" KeyboardNavigation.TabNavigation="Cycle">
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
- <Border Name="HomeHeaderFrame" Height="64" CornerRadius="16,16,0,0" BorderThickness="0" Background="#1B2B3B">
-  <Grid Margin="22,0,8,0">
+ <Border Name="HomeHeaderFrame" Height="32" CornerRadius="0" BorderThickness="0" Background="#1B2B3B">
+  <Grid Margin="22,0,0,0">
    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
     <ContentControl Name="BrandIcon" Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center"/>
     <TextBlock Name="BrandTitle" Text="FlameDesk" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -916,14 +942,10 @@ internal sealed class WpfHomePresentation : IDisposable
    </StackPanel>
    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
     <Border Name="HeaderBadge" Visibility="Collapsed" Width="0" Height="0"><Grid><TextBlock Name="HeaderStatus"/><Ellipse Name="HeaderStatusHalo" Width="1" Height="1"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="HeaderStatusDot" Width="1" Height="1"/></Grid></Border>
-    <Button Name="History" Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0" Margin="0" BorderThickness="0" Background="Transparent" ToolTip="Ιστορικό" AutomationProperties.Name="Ιστορικό"/>
-    <Button Name="Settings" Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,2,0" BorderThickness="0" Background="Transparent" ToolTip="Ρυθμίσεις" AutomationProperties.Name="Ρυθμίσεις"/>
-    <StackPanel Name="WindowActions" Visibility="Collapsed" Orientation="Horizontal" VerticalAlignment="Center">
-     <Border Name="CaptionSplit" Width="1" Height="16" Margin="8,0,6,0" VerticalAlignment="Center"/>
-     <Button Name="WindowMinimize" Width="40" Height="32" MinWidth="0" MinHeight="0" Padding="0" Margin="0" BorderThickness="0" Background="Transparent" ToolTip="Ελαχιστοποίηση" AutomationProperties.Name="Ελαχιστοποίηση"/>
-     <Button Name="WindowMaximize" Width="40" Height="32" MinWidth="0" MinHeight="0" Padding="0" Margin="0" BorderThickness="0" Background="Transparent" ToolTip="Μεγιστοποίηση" AutomationProperties.Name="Μεγιστοποίηση"/>
-     <Button Name="WindowClose" Width="40" Height="32" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,4,0" BorderThickness="0" Background="Transparent" ToolTip="Κλείσιμο" AutomationProperties.Name="Κλείσιμο"/>
-    </StackPanel>
+    <Button Name="History" Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,2,0" BorderThickness="0" Background="Transparent" ToolTip="Ιστορικό" AutomationProperties.Name="Ιστορικό"/>
+    <Button Name="Settings" Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,10,0" BorderThickness="0" Background="Transparent" ToolTip="Ρυθμίσεις" AutomationProperties.Name="Ρυθμίσεις"/>
+    <Border Name="CaptionSplit" Width="1" Height="16" VerticalAlignment="Center"/>
+    <Border Name="CaptionReserve" Width="138" Height="32" Background="Transparent"/>
    </StackPanel>
   </Grid>
  </Border>
@@ -938,14 +960,14 @@ internal sealed class WpfHomePresentation : IDisposable
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Border Name="LocalCard" Grid.Column="0" Grid.Row="0" Background="Transparent" BorderThickness="0"><StackPanel>
       <StackPanel Name="LocalHeading" HorizontalAlignment="Center">
-       <Border Style="{DynamicResource IconBadge}" HorizontalAlignment="Center" Background="Transparent" BorderThickness="0"><ContentControl Name="LocalIcon"/></Border>
-       <TextBlock Name="LocalTitle" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,0"/>
-       <TextBlock Name="DeviceName" Text="Αυτός ο υπολογιστής" FontSize="14" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+       <Border Width="240" Height="150" Margin="0,5,0,5" Padding="0" Style="{DynamicResource IconBadge}" HorizontalAlignment="Center" Background="Transparent" BorderThickness="0"><ContentControl Name="LocalIcon" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/></Border>
+       <TextBlock Name="LocalTitle" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+       <TextBlock Name="DeviceName" Text="Αυτός ο υπολογιστής" FontSize="13" HorizontalAlignment="Center" Margin="0,4,0,0"/>
       </StackPanel>
-      <TextBlock Name="LocalIdCaption" Text="Το ID μου" FontSize="13" HorizontalAlignment="Center" Margin="0,28,0,6"/>
+      <TextBlock Name="LocalIdCaption" Text="Το ID μου" FontSize="13" HorizontalAlignment="Center" Margin="0,28,0,4"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-       <TextBox Name="DeviceId" FontSize="40" FontWeight="Bold" MinHeight="48" MinWidth="48" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" FocusVisualStyle="{x:Null}" CaretBrush="#0A84FF" AutomationProperties.Name="Το ID μου"/>
-       <Button Name="Copy" Width="28" Height="28" MinWidth="28" MinHeight="28" Margin="10,0,0,0" Padding="0" BorderThickness="0" Background="Transparent" VerticalAlignment="Center" HorizontalContentAlignment="Center" ToolTip="Αντιγραφή του ID"/>
+       <TextBox Name="DeviceId" FontSize="34" FontWeight="Bold" MinHeight="48" Height="48" MinWidth="48" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" FocusVisualStyle="{x:Null}" CaretBrush="#0A84FF" AutomationProperties.Name="Το ID μου"/>
+       <Button Name="Copy" Width="22" Height="22" MinWidth="0" MinHeight="0" Margin="10,0,0,0" Padding="0" BorderThickness="0" Background="Transparent" VerticalAlignment="Center" HorizontalContentAlignment="Center" ToolTip="Αντιγραφή του ID"/>
       </StackPanel>
       <StackPanel Name="AccessRow" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
        <ContentControl Name="AccessLock" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
@@ -959,22 +981,22 @@ internal sealed class WpfHomePresentation : IDisposable
      </StackPanel></Border>
      <Border Name="RemoteCard" Grid.Column="2" Grid.Row="0" Background="Transparent" BorderThickness="0"><StackPanel>
       <StackPanel Name="RemoteHeading" HorizontalAlignment="Center">
-       <Border Style="{DynamicResource IconBadge}" HorizontalAlignment="Center" Background="Transparent" BorderThickness="0"><ContentControl Name="RemoteIcon"/></Border>
-       <TextBlock Name="RemoteTitle" Text="Συνεργάτης" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,0"/>
-       <Border Name="PeerPresenceBadge" HorizontalAlignment="Center" Margin="0,6,0,0" Padding="0" BorderThickness="0" Visibility="Collapsed" Background="Transparent">
+       <Border Width="220" Height="160" Margin="0" Padding="0" Style="{DynamicResource IconBadge}" HorizontalAlignment="Center" Background="Transparent" BorderThickness="0"><ContentControl Name="RemoteIcon" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/></Border>
+       <TextBlock Name="RemoteTitle" Text="Συνεργάτης" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+       <Border Name="PeerPresenceBadge" HorizontalAlignment="Center" Margin="0,4,0,0" Padding="0" BorderThickness="0" Visibility="Collapsed" Background="Transparent">
         <StackPanel Orientation="Horizontal">
          <Ellipse Name="PeerPresenceDot" Width="8" Height="8" Fill="#30D158" Margin="0,0,6,0" VerticalAlignment="Center"/>
-         <TextBlock Name="PeerPresence" FontSize="13" FontWeight="SemiBold" Foreground="#30D158" VerticalAlignment="Center"/>
+         <TextBlock Name="PeerPresence" FontSize="13" Foreground="#30D158" VerticalAlignment="Center"/>
         </StackPanel>
        </Border>
       </StackPanel>
-      <TextBlock Name="RemoteIdCaption" Text="ID συνεργάτη" FontSize="13" HorizontalAlignment="Center" Margin="0,28,0,6"/>
+      <TextBlock Name="RemoteIdCaption" Text="ID συνεργάτη" FontSize="13" HorizontalAlignment="Center" Margin="0,20,0,4"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-       <TextBox Name="PeerId" FontSize="40" FontWeight="Bold" MinHeight="48" MinWidth="48" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" FocusVisualStyle="{x:Null}" CaretBrush="#0A84FF" AutomationProperties.Name="ID συνεργάτη"/>
-       <Button Name="EditPeer" Width="28" Height="28" MinWidth="28" MinHeight="28" Margin="10,0,0,0" Padding="0" BorderThickness="0" Background="Transparent" VerticalAlignment="Center" HorizontalContentAlignment="Center" ToolTip="Επεξεργασία ID" AutomationProperties.Name="Επεξεργασία ID"/>
+       <TextBox Name="PeerId" FontSize="34" FontWeight="Bold" MinHeight="48" Height="48" MinWidth="48" Padding="0" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" FocusVisualStyle="{x:Null}" CaretBrush="#0A84FF" AutomationProperties.Name="ID συνεργάτη"/>
+       <Button Name="EditPeer" Width="22" Height="22" MinWidth="0" MinHeight="0" Margin="10,0,0,0" Padding="0" BorderThickness="0" Background="Transparent" VerticalAlignment="Center" HorizontalContentAlignment="Center" ToolTip="Επεξεργασία ID" AutomationProperties.Name="Επεξεργασία ID"/>
       </StackPanel>
-      <StackPanel Name="PartnerStack" MaxWidth="440" HorizontalAlignment="Center" Margin="0,16,0,0">
-       <Border Name="PasswordShell" MinHeight="44" CornerRadius="12" BorderThickness="1" Background="#1C2B3C" BorderBrush="#3A4C63">
+      <StackPanel Name="PartnerStack" Width="300" MinWidth="300" MaxWidth="300" HorizontalAlignment="Center" Margin="0,16,0,0">
+       <Border Name="PasswordShell" Width="300" Height="46" MinWidth="300" MaxWidth="300" MinHeight="46" MaxHeight="46" CornerRadius="10" BorderThickness="1" Background="#1C2B3C" BorderBrush="#3A4C63" HorizontalAlignment="Center">
         <Grid>
          <TextBlock Name="PasswordHint" Text="Κωδικός" FontSize="15" VerticalAlignment="Center" Margin="16,0,44,0" IsHitTestVisible="False"/>
          <PasswordBox Name="PeerPassword" Height="44" MinHeight="44" MaxLength="256" Padding="16,0,44,0" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" FocusVisualStyle="{x:Null}" CaretBrush="#0A84FF" AutomationProperties.Name="Κωδικός πρόσβασης"/>
@@ -989,7 +1011,7 @@ internal sealed class WpfHomePresentation : IDisposable
         </Grid>
        </Border>
        <TextBlock Name="PasswordError" Foreground="#FF453A" Visibility="Collapsed" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0" AutomationProperties.LiveSetting="Assertive"/>
-       <Button Name="Connect" Height="44" MinHeight="44" FontSize="15" Foreground="#FFFFFF" Background="#007AFF" HorizontalContentAlignment="Center" BorderThickness="0" FontWeight="SemiBold" Margin="0,12,0,0"/>
+       <Button Name="Connect" Width="300" Height="46" MinWidth="300" MaxWidth="300" MinHeight="46" MaxHeight="46" FontSize="16" Foreground="#FFFFFF" Background="#007AFF" HorizontalAlignment="Center" HorizontalContentAlignment="Center" BorderThickness="0" FontWeight="SemiBold" Margin="0,12,0,0"/>
        <TextBlock Name="ConnectingLabel" Text="Σύνδεση…" FontSize="13" Foreground="#8E8E93" HorizontalAlignment="Center" Visibility="Collapsed" Height="0"/>
        <ProgressBar Name="Connecting" Height="4" MinHeight="4" MaxHeight="4" Margin="0,10,0,0" Minimum="0" Maximum="100" Value="0" IsIndeterminate="False" Visibility="Collapsed" BorderThickness="0" BorderBrush="Transparent" Background="Transparent" Foreground="#0A84FF">
         <ProgressBar.Template>
@@ -1014,7 +1036,7 @@ internal sealed class WpfHomePresentation : IDisposable
    </Grid>
   </ScrollViewer>
  </Grid>
- <Border Name="HomeFooter" Grid.Row="2" BorderThickness="0,1,0,0" Padding="28,0" MinHeight="56" CornerRadius="0,0,16,16" Background="#1B2B3B">
+ <Border Name="HomeFooter" Grid.Row="2" BorderThickness="0,1,0,0" Padding="28,0" MinHeight="48" CornerRadius="0" Background="#1B2B3B">
   <Grid VerticalAlignment="Center">
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -1039,7 +1061,7 @@ internal sealed class WpfHomePresentation : IDisposable
    <ProgressBar Name="Download" Grid.Row="1" Grid.ColumnSpan="3" Height="3" Foreground="#0A84FF" Margin="0,6,0,0"/>
   </Grid>
  </Border>
- <Border Name="WindowFrame" Grid.RowSpan="3" CornerRadius="16" BorderThickness="1" Background="Transparent" BorderBrush="#2A3E56" IsHitTestVisible="False" Panel.ZIndex="40"/>
+ <Border Name="WindowFrame" Grid.RowSpan="3" Visibility="Collapsed" BorderThickness="0" Background="Transparent" IsHitTestVisible="False"/>
  <Grid Name="UpdateOverlay" Grid.RowSpan="3" Panel.ZIndex="100" Background="#CC121214" Visibility="Collapsed" Focusable="True" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="Ενημέρωση FlameDesk">
   <Border Name="UpdateShadow" Background="#00000000" CornerRadius="18" MaxWidth="460" VerticalAlignment="Center" Height="{Binding ActualHeight,ElementName=UpdateDialog}" Margin="24" IsHitTestVisible="False"><Border.Effect><DropShadowEffect Color="#1D1D1F" BlurRadius="28" ShadowDepth="8" Opacity=".12"/></Border.Effect></Border>
   <Border Name="UpdateDialog" MaxWidth="460" Margin="24" Padding="28" HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="18" BorderThickness="1" BorderBrush="#2C4158" Background="#1B2C3D"><Border.RenderTransform><TranslateTransform/></Border.RenderTransform>

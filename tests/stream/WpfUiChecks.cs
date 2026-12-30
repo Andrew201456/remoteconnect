@@ -69,10 +69,18 @@ internal static class WpfUiChecks
                 var remote=view.Find<C.Border>("RemoteCard");
                 bool compact=WpfHomePresentation.StackCards(view.View.ActualWidth);
                 Check(C.Grid.GetRow(remote)==0&&C.Grid.GetRow(view.Find<C.Border>("LocalCard"))==(compact?1:0),"compact layout puts the connection form first and wide cards share a row");
-                if(compact){
-                    var connect=view.Find<C.Button>("Connect");var scroll=view.Find<C.ScrollViewer>("WorkspaceScroll");
+                var connect=view.Find<C.Button>("Connect");
+                var shell=view.Find<C.Border>("PasswordShell");
+                var scroll=view.Find<C.ScrollViewer>("WorkspaceScroll");
+                Check(Math.Abs(connect.ActualWidth-300)<1.5&&Math.Abs(connect.ActualHeight-46)<1.5,"connect button stays 300 by 46");
+                Check(Math.Abs(shell.ActualWidth-300)<1.5&&Math.Abs(shell.ActualHeight-46)<1.5,"password field stays 300 by 46");
+                var localBadge=(C.Border)view.Find<C.ContentControl>("LocalIcon").Parent;
+                var remoteBadge=(C.Border)view.Find<C.ContentControl>("RemoteIcon").Parent;
+                Check(Math.Abs(localBadge.ActualWidth-240)<2&&Math.Abs(localBadge.ActualHeight-150)<2,"laptop illustration stays 240 by 150");
+                Check(Math.Abs(remoteBadge.ActualWidth-220)<2&&Math.Abs(remoteBadge.ActualHeight-160)<2,"display illustration stays 220 by 160");
+                if(!compact){
                     var point=connect.TranslatePoint(new W.Point(0,connect.ActualHeight),scroll);
-                    Check(point.Y<=scroll.ActualHeight+1,"compact connection action is visible without scrolling past the device card");
+                    Check(point.Y<=scroll.ActualHeight+1,"connection action is visible without scrolling");
                 }
                 var copyButton=view.Find<C.Button>("Copy");
                 Check(Math.Abs(copyButton.ActualWidth-copyButton.ActualHeight)<1,"copy target stays square at every window size");
@@ -103,11 +111,13 @@ internal static class WpfUiChecks
         Check(form.HomePresentation!=null,"application mounts WPF by default");
         Check(!NativeChildren(form).OfType<HomeBackgroundLayout>().Any(),"default workspace does not construct the legacy screen");
         var view=form.HomePresentation!;
-        Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Visible,"home title row keeps the Windows caption buttons");
-        view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
-        F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Maximized,"custom maximize command maximizes the form");
-        view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
-        F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Normal,"custom restore command restores the form");
+        Check(form.FormBorderStyle==F.FormBorderStyle.Sizable,"home keeps the system window frame");
+        form.WindowState=F.FormWindowState.Maximized;F.Application.DoEvents();
+        Check(form.WindowState==F.FormWindowState.Maximized,"the system frame maximizes");
+        form.WindowState=F.FormWindowState.Normal;F.Application.DoEvents();
+        Check(form.WindowState==F.FormWindowState.Normal,"the system frame restores");
+        Check(view.Find<C.Button>("History").ActualWidth>0&&view.Find<C.Button>("Settings").ActualWidth>0,"header actions stay beside the system caption buttons");
+        Check(view.Find<C.Border>("CaptionReserve").ActualWidth>=100,"title bar reserves the native caption buttons");
         Check(WindowChrome.ResizeHit(1,1,650,478,6)==13&&WindowChrome.ResizeHit(649,477,650,478,6)==17&&WindowChrome.ResizeHit(325,239,650,478,6)==0,"resize corners and interior are classified independently of window position");
 
         view.ShowRelease(new Version(1,0,999),false);

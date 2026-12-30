@@ -690,7 +690,12 @@ internal sealed partial class RemoteForm
         if(homeRoot==null||sessionRoot==null||WindowState==FormWindowState.Minimized)return;
         bool remote=CanControl||IsReconnectingAfterUpdate;
         bool customFrame=integratedHomeChrome&&!remote&&!fullscreen;
-        if(integratedFrame!=customFrame){integratedFrame=customFrame;WindowChrome.RefreshFrame(this);}
+        if(integratedFrame!=customFrame){
+            integratedFrame=customFrame;
+            WindowChrome.UseSystemCaption(this,integratedFrame);
+            WindowChrome.RefreshFrame(this);
+            if(integratedFrame)wpfHome?.ApplyCaptionInset(this);
+        }
         homeRoot.Visible=!remote;
         sessionRoot.Visible=remote;
         PositionUpdatePanel();

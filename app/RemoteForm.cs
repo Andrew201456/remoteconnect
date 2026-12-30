@@ -344,7 +344,7 @@ internal sealed partial class RemoteForm : Form
     // Deliver exactly one presentation per native message instead of allowing the
     // WinForms BeginInvoke queue to continuously drain callbacks ahead of WM_PAINT.
     protected override void WndProc(ref Message m){
-        if(integratedFrame&&WindowChrome.RemoveCaption(this,ref m))return;
+        if(integratedFrame&&WindowChrome.HandleHomeFrame(this,ref m,wpfHome?.IsDragRegion))return;
         const int WmSizing=0x0214, WmExitSizeMove=0x0232;
         if(m.Msg==WmSizing)BeginHomeResize();
         if(m.Msg==PresentFrameMessage){
@@ -378,6 +378,8 @@ internal sealed partial class RemoteForm : Form
     {
         base.OnHandleCreated(e);
         WindowChrome.Apply(this);
+        WindowChrome.UseSystemCaption(this,integratedFrame);
+        wpfHome?.ApplyCaptionInset(this);
         Appearance.Changed+=ApplyAppearance;
         Volatile.Write(ref presentationWindow,Handle);
     }
@@ -386,6 +388,8 @@ internal sealed partial class RemoteForm : Form
         BeginInvoke((Action)(()=>{
             if(IsDisposed)return;
             BackColor=Appearance.Canvas;ForeColor=Appearance.Ink;WindowChrome.Apply(this);
+            WindowChrome.UseSystemCaption(this,integratedFrame);
+            wpfHome?.ApplyCaptionInset(this);
         }));
     }
 

@@ -18,16 +18,84 @@ internal static class WindowChrome
         Set(form.Handle,CornerPreference,Round);
     }
 
-    // Keep WS_THICKFRAME / system commands, but let the WPF home draw the
-    // complete client area. Session and high-contrast windows keep native chrome.
-    internal static bool RemoveCaption(Form form,ref Message message){
-        if(message.Msg!=0x0083)return false; // WM_NCCALCSIZE
+    // The home window keeps the system caption buttons. The client covers the
+    // caption so FlameDesk can draw that bar; DWM still paints minimize,
+    // maximize, and close, including their hover and pressed states.
+    internal static bool HandleHomeFrame(Form form, ref Message message, Func<int,int,bool>? drag){
+        const int WM_NCCALCSIZE=0x0083,WM_NCHITTEST=0x0084,WM_NCMOUSEMOVE=0x00A0,WM_NCMOUSELEAVE=0x02A2;
+        const int WM_NCLBUTTONDOWN=0x00A1,WM_NCLBUTTONUP=0x00A2,WM_NCLBUTTONDBLCLK=0x00A3;
+        if(message.Msg==WM_NCCALCSIZE)return AdjustClient(form,ref message);
+        if(message.Msg is WM_NCHITTEST or WM_NCMOUSEMOVE or WM_NCMOUSELEAVE or WM_NCLBUTTONDOWN or WM_NCLBUTTONUP or WM_NCLBUTTONDBLCLK){
+            if(DwmDefWindowProc(form.Handle,message.Msg,message.WParam,message.LParam,out var result)){
+                long code=result.ToInt64();
+                // Only the real caption buttons belong to DWM. Anywhere else,
+                // a HTCLIENT/HTCAPTION result would steal the drag region.
+                bool button=code is 8 or 9 or 20 or 21;
+                if(message.Msg!=WM_NCHITTEST||button){message.Result=result;return true;}
+            }
+            if(message.Msg!=WM_NCHITTEST||drag==null)return false;
+            int packed=message.LParam.ToInt32();
+            int x=(short)(packed&0xFFFF),y=(short)((packed>>16)&0xFFFF);
+            var client=form.PointToClient(new Point(x,y));
+            if(form.WindowState!=FormWindowState.Maximized){
+                int edge=ResizeHit(client.X,client.Y,form.ClientSize.Width,form.ClientSize.Height,6);
+                if(edge is 12 or 13 or 14){message.Result=edge;return true;}
+            }
+            if(drag(x,y)){message.Result=2;return true;}
+        }
+        return false;
+    }
+    static bool AdjustClient(Form form,ref Message message){
+        if(message.WParam==0)return false;
+        var rect=Marshal.PtrToStructure<RECT>(message.LParam);
         if(IsZoomed(form.Handle)){
             var area=Screen.FromHandle(form.Handle).WorkingArea;
-            Marshal.StructureToPtr(new ClientRect{Left=area.Left,Top=area.Top,Right=area.Right,Bottom=area.Bottom},message.LParam,false);
+            rect=new RECT{Left=area.Left,Top=area.Top,Right=area.Right,Bottom=area.Bottom};
+        }else{
+            int frameX=Frame(form,32),frameY=Frame(form,33);
+            rect.Left+=frameX;rect.Right-=frameX;rect.Bottom-=frameY;
         }
+        Marshal.StructureToPtr(rect,message.LParam,false);
         message.Result=0;return true;
     }
+    static int Frame(Form form,int metric){
+        uint dpi=form.IsHandleCreated?GetDpiForWindow(form.Handle):96;if(dpi==0)dpi=96;
+        int value=GetSystemMetricsForDpi(metric,dpi)+GetSystemMetricsForDpi(92,dpi);
+        return value>0?value:8;
+    }
+    internal static (int Width,int Height) CaptionMetrics(Form form){
+        uint dpi=96;
+        if(form.IsHandleCreated){
+            dpi=GetDpiForWindow(form.Handle);if(dpi==0)dpi=96;
+            if(DwmGetWindowAttribute(form.Handle,5,out RECT bounds,Marshal.SizeOf<RECT>())==0){
+                int width=bounds.Right-bounds.Left,height=bounds.Bottom-bounds.Top;
+                if(width>=80)return (width,height>=24?height:(int)Math.Round(32d*dpi/96));
+            }
+        }
+        return ((int)Math.Round(138d*dpi/96),(int)Math.Round(32d*dpi/96));
+    }
+    internal static void UseSystemCaption(Form form,bool enabled){
+        if(!form.IsHandleCreated)return;
+        var margins=new MARGINS();
+        if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)){
+            const int colorDefault=unchecked((int)0xFFFFFFFF);
+            int caption=enabled?ColorTranslator.ToWin32(ColorTranslator.FromHtml(Appearance.ChromeHex)):colorDefault;
+            int text=enabled?ColorTranslator.ToWin32(Appearance.Light?Color.Black:Color.White):colorDefault;
+            Set(form.Handle,CaptionColor,caption);
+            Set(form.Handle,TextColor,text);
+        }
+        if(enabled)margins.cyTopHeight=Math.Max(1,CaptionMetrics(form).Height);
+        _=DwmExtendFrameIntoClientArea(form.Handle,ref margins);
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct RECT{public int Left,Top,Right,Bottom;}
+    [StructLayout(LayoutKind.Sequential)]
+    struct MARGINS{public int cxLeftWidth,cxRightWidth,cyTopHeight,cyBottomHeight;}
+    [DllImport("user32.dll")]static extern uint GetDpiForWindow(nint window);
+    [DllImport("user32.dll")]static extern int GetSystemMetricsForDpi(int index,uint dpi);
+    [DllImport("dwmapi.dll")]static extern int DwmGetWindowAttribute(nint window,int attribute,out RECT bounds,int size);
+    [DllImport("dwmapi.dll")]static extern int DwmExtendFrameIntoClientArea(nint window,ref MARGINS margins);
+    [DllImport("dwmapi.dll")]static extern bool DwmDefWindowProc(nint window,int message,nint wParam,nint lParam,out nint result);
     internal static void RefreshFrame(Form form){
         if(form.IsHandleCreated)_=SetWindowPos(form.Handle,0,0,0,0,0,0x0037);
     }
@@ -39,8 +107,6 @@ internal static class WindowChrome
         bool left=x<edge,right=x>=width-edge,top=y<edge,bottom=y>=height-edge;
         return top?(left?13:right?14:12):bottom?(left?16:right?17:15):left?10:right?11:0;
     }
-    [StructLayout(LayoutKind.Sequential)]
-    struct ClientRect{public int Left,Top,Right,Bottom;}
     [DllImport("user32.dll")]static extern bool IsZoomed(nint window);
     [DllImport("user32.dll")]static extern bool ReleaseCapture();
     [DllImport("user32.dll",EntryPoint="SendMessageW")]static extern nint SendMessage(nint window,int message,nint wParam,nint lParam);
