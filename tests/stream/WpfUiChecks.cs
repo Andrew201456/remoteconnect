@@ -84,7 +84,8 @@ internal static class WpfUiChecks
                     Check(glyph.ActualWidth<=badge.ActualWidth-badge.Padding.Left-badge.Padding.Right-badge.BorderThickness.Left-badge.BorderThickness.Right+1,"glyph fits inside its compact badge");
                 }
                 Check(view.Find<C.TextBox>("PeerId").ActualHeight>=44&&view.Find<C.PasswordBox>("PeerPassword").ActualHeight>=44,"fields preserve usable target sizes");
-                Check(view.Find<C.Button>("Exit").ActualWidth>0&&view.Find<C.Button>("Settings").ActualWidth>0,"header and footer remain available");
+                Check(view.Find<C.Button>("History").ActualWidth>0&&view.Find<C.Button>("Settings").ActualWidth>0,"header actions remain available");
+                Check(view.Find<C.Button>("Exit").Visibility==W.Visibility.Collapsed,"full exit stays on the tray, not in the home window");
                 Capture(view.View,"home-"+size.Width+"x"+size.Height);
             }
         }

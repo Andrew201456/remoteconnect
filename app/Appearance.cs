@@ -1,53 +1,39 @@
 using System.Drawing;
 using Microsoft.Win32;
 
-// The home window can override the Windows app theme. The choice is stored
-// beside the existing FlameDesk profile and wins over the system setting.
+// Home colors follow the Windows app theme. There is no in-app theme switch.
 internal static class Appearance
 {
-    const string Profile=@"Software\RemoteConnect";
-    internal static bool Light{get;private set;}=true;
+    internal static bool Light{get;private set;} =true;
     internal static event Action? Changed;
     static Appearance(){
         Refresh();
-        try{SystemEvents.UserPreferenceChanged+=(_,_)=>{if(!Saved().HasValue){bool previous=Light;Refresh();if(previous!=Light)Changed?.Invoke();}};}catch{}
-    }
-    static int? Saved(){
-        try{
-            using var key=Registry.CurrentUser.OpenSubKey(Profile);
-            return key?.GetValue("Appearance") as int?;
-        }catch{return null;}
+        try{SystemEvents.UserPreferenceChanged+=(_,_)=>{bool previous=Light;Refresh();if(previous!=Light)Changed?.Invoke();};}catch{}
     }
     internal static void Refresh(){
-        int? saved=Saved();
-        if(saved.HasValue){Light=saved.Value!=0;return;}
         try{
             using var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
             Light=key?.GetValue("AppsUseLightTheme") is not int value||value!=0;
         }catch{Light=true;}
     }
     internal static void Set(bool light){
-        if(Light==light&&Saved().HasValue)return;
-        Light=light;
-        try{
-            using var key=Registry.CurrentUser.CreateSubKey(Profile);
-            key?.SetValue("Appearance",light?1:0,RegistryValueKind.DWord);
-        }catch{}
-        Changed?.Invoke();
+        if(Light==light)return;
+        Light=light;Changed?.Invoke();
     }
-    internal static Color Canvas=>Light?Color.FromArgb(245,245,247):Color.FromArgb(28,28,30);
-    internal static Color Card=>Light?Color.White:Color.FromArgb(44,44,46);
-    internal static Color Field=>Light?Color.FromArgb(245,245,247):Color.FromArgb(44,44,46);
-    internal static Color Ink=>Light?Color.FromArgb(29,29,31):Color.FromArgb(245,245,247);
-    internal static Color Muted=>Light?Color.FromArgb(110,110,115):Color.FromArgb(152,152,157);
-    internal static Color Line=>Light?Color.FromArgb(229,229,234):Color.FromArgb(58,58,60);
-    internal static Color Track=>Light?Color.FromArgb(229,229,234):Color.FromArgb(72,72,74);
-    internal static string InkHex=>Light?"#1D1D1F":"#F5F5F7";
-    internal static string MutedHex=>Light?"#6E6E73":"#98989D";
-    internal static string CardHex=>Light?"#FFFFFF":"#2C2C2E";
-    internal static string FieldHex=>Light?"#FFFFFF":"#2C2C2E";
-    internal static string LineHex=>Light?"#E5E5EA":"#3A3A3C";
-    internal static string CanvasHex=>Light?"#F5F5F7":"#1C1C1E";
-    internal static string FooterHex=>CanvasHex;
-    internal static string SidebarHex=>Light?"#F4F8FC":"#2A2A2C";
+    internal static Color Canvas=>Light?Color.White:Color.FromArgb(17,29,43);
+    internal static Color Card=>Light?Color.White:Color.FromArgb(27,44,61);
+    internal static Color Field=>Light?Color.White:Color.FromArgb(22,38,54);
+    internal static Color Ink=>Light?Color.FromArgb(28,28,30):Color.White;
+    internal static Color Muted=>Light?Color.FromArgb(138,144,153):Color.FromArgb(154,163,178);
+    internal static Color Line=>Light?Color.FromArgb(227,230,235):Color.FromArgb(44,65,88);
+    internal static Color Track=>Light?Color.FromArgb(227,230,235):Color.FromArgb(49,68,90);
+    internal static string InkHex=>Light?"#1C1C1E":"#FFFFFF";
+    internal static string MutedHex=>Light?"#8A9099":"#9AA3B2";
+    internal static string CardHex=>Light?"#FFFFFF":"#1B2C3D";
+    internal static string FieldHex=>Light?"#FFFFFF":"#162636";
+    internal static string LineHex=>Light?"#E3E6EB":"#2C4158";
+    internal static string CanvasHex=>Light?"#FFFFFF":"#111D2B";
+    internal static string ChromeHex=>Light?"#EEF2F7":"#1B2B3B";
+    internal static string FooterHex=>Light?"#EEF2F7":"#1B2B3B";
+    internal static string SidebarHex=>Light?"#F7F8FA":"#162433";
 }
