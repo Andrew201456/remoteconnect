@@ -585,7 +585,7 @@ internal sealed partial class RemoteForm
                     button.Visible=visible;
                     int buttonWidth=button==remoteStop?disconnectW:icon;
                     if(button==remoteUpdateButton&&button.ShowsUpdateProgress)
-                        buttonWidth=wideSessionToolbar?D(84):D(70);
+                        buttonWidth=wideSessionToolbar?D(104):D(100);
                     button.Size=new Size(buttonWidth,icon);
                     int right=button==islandPin?D(16):button==remoteStop?0:gap;
                     int left=button==toolbarAudio&&shown==0?D(8):0;
@@ -698,7 +698,6 @@ internal sealed partial class RemoteForm
         }
         homeRoot.Visible=!remote;
         sessionRoot.Visible=remote;
-        PositionUpdatePanel();
         if(!remote)FitHomeScale();
         if(sessionRoot is TableLayoutPanel layout){
             layout.SuspendLayout();

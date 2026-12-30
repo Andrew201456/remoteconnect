@@ -368,15 +368,14 @@ internal sealed partial class RemoteForm
                 if(reconnect.SystemRestart){
                     bool support=reconnect.Installation;
                     updateReconnect=null;
-                    updatePanel.Clear();
                     desktopPaused.Hide();
                     status.Text="Η σύνδεση επανήλθε.";
                     if(support)ShowSessionNotice(s.HostInstallationMode==true?
                         "Σύνδεση για εγκαταστάσεις":"Κανονική σύνδεση · Δεν δόθηκε έγκριση");
                     StreamTrace.Write($"viewer reconnected installation_request={support}");
                 }else if(installed!=null&&installed>=reconnect.Version)
-                    FinishRemoteUpdate($"Εγκατάσταση 100% · v{installed} · Η σύνδεση επανήλθε.",UpdatePanelStage.Installed,installed);
-                else FinishRemoteUpdate("Η σύνδεση επανήλθε. Η εγκατάσταση της νέας έκδοσης δεν επιβεβαιώθηκε.",UpdatePanelStage.Unconfirmed);
+                    FinishRemoteUpdate($"Εγκατάσταση 100% · v{installed} · Η σύνδεση επανήλθε.");
+                else FinishRemoteUpdate("Η σύνδεση επανήλθε. Η εγκατάσταση της νέας έκδοσης δεν επιβεβαιώθηκε.");
             }
             StartClipboard(s);
             var slot=new LatestDesktopFrame(); latestDesktop=slot;
@@ -580,7 +579,7 @@ internal sealed partial class RemoteForm
         if(keepViewer){
             if(!IsReconnectingAfterUpdate)updateReconnect!.Begin();
         }else updateReconnect=null;
-        remoteUpdatePending=0;remoteUpdatePercent=null;remoteInstalling=false;remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
+        remoteUpdatePending=0;remoteUpdatePercent=null;remoteInstalling=false;remoteUpdateRestarting=false;remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
         sessionNotice=null;sessionNoticeUntil=0;sessionConnectedAt=0;
         if(clipboardNoticeItem!=null)clipboardNoticeItem.Available=false;
         if(accepted&&session is {Host:true,Authenticated:true} ended)
@@ -624,16 +623,12 @@ internal sealed partial class RemoteForm
         HideAccessNotice();
         desktopPaused.UpdateBackdrop=keepViewer;
         if(keepViewer){
-            if(updateReconnect!.Installation)updatePanel.Clear();
-            else updatePanel.Present(UpdatePanelStage.Reconnecting,peerLabel.Text,
-                updateReconnect.SystemRestart?null:updateReconnect.Version);
             desktopPaused.SetState(DesktopWaitState.Reconnecting,
                 (updateReconnect?.InstallPercent is int installPercent?$"Εγκατάσταση · {installPercent}%\r\n":"")+
                 (updateReconnect!.SystemRestart
                     ?updateReconnect.Installation?"Αναμονή τοπικής έγκρισης στο άλλο PC…":"Ο υπολογιστής επανεκκινείται. Περιμένουμε να επανέλθει η σύνδεση…"
                     :UpdateReconnectMessage)+"\r\nEsc για ακύρωση");desktopPaused.Show();
         }else{
-            updatePanel.Clear();
             if(fullscreen)ToggleFullscreen();
             if(hadViewer&&WindowState==FormWindowState.Maximized)WindowState=FormWindowState.Normal;
             if(hadViewer&&!homeSize.IsEmpty){Size=homeSize;homeSize=Size.Empty;}

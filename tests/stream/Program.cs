@@ -2236,12 +2236,16 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
                 pointerPacket.X==5000&&pointerPacket.Y==5000&&pointerPacket.Button==(mouseButton==MouseButtons.Left?1:0),
                 "restored viewer sends ordered "+expectedType+" on the active monitor and desktop");
         }
-        var updateCard=Children(form).OfType<RemoteUpdatePanel>().Single();
-        var collapse=Children(updateCard).OfType<Button>().Single(b=>b.Name=="RemoteUpdateFold");
         Children(form).Single(c=>c.Name=="SessionPeer").Text="PC 123 456 789";
+        var updateStatus=Children(form).OfType<Label>().Single(l=>l.Name=="SessionStatus");
+        string PeerStatus(string text){
+            int separator=text.LastIndexOf(" · ",StringComparison.Ordinal);
+            return separator<0?text:text[(separator+3)..];
+        }
+        string peerStatusBefore=PeerStatus(updateStatus.Text);
         updateButton.PerformClick();
-        Check(!updateCard.Visible&&!updateCard.IsOpen&&!updateButton.Enabled,
-            "checking a remote release uses the toolbar without flashing a card");
+        Check(!updateButton.Enabled&&Children(form).All(c=>c.Name!="RemoteUpdatePanel"),
+            "remote release checks stay inline without opening a progress card");
         Packet request;
         do{request=ReadMonitor();}while(request.Type=="release");
         Check(request is {Type:"appUpdateRequest",DesktopEpoch:2,UpdateRequestId:>0}&&!updateButton.Enabled,
@@ -2254,51 +2258,23 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         host.SendAsync(new Packet("appUpdateProgress",UpdateProgress:new RemoteUpdateProgress(
             request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",42))).GetAwaiter().GetResult();
         long deadline=Environment.TickCount64+2000;
-        while(updateButton.Text!="42%"&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
-        var updateStatus=Children(form).OfType<Label>().Single(l=>l.Name=="SessionStatus");
-        Check(updateButton.Text=="42%"&&!updateButton.Enabled&&updateStatus.Text.Contains("42%")&&
+        while(updateButton.Text!="Λήψη 42%"&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
+        Check(updateButton.Text=="Λήψη 42%"&&!updateButton.Enabled&&PeerStatus(updateStatus.Text)==peerStatusBefore&&
             updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:42},
-            "authenticated download progress appears in the toolbar without enabling another request");
-        Check(updateCard.Visible&&form.ClientRectangle.Contains(updateCard.Bounds)&&updateCard.Top>overlay.Bottom&&
-            updateCard.Stage==UpdatePanelStage.Downloading&&updateCard.Percent==42&&
-            updateCard.AccessibleDescription!.Contains("v1.0.125")&&updateCard.AccessibleDescription.Contains("42%"),
-            "remote card shows authenticated download version and percentage");
-        if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
-            long settleUntil=Environment.TickCount64+250;
-            while(Environment.TickCount64<settleUntil){Application.DoEvents();Thread.Sleep(10);}
-            using var cardImage=new Bitmap(updateCard.Width,updateCard.Height);
-            updateCard.DrawToBitmap(cardImage,new Rectangle(Point.Empty,cardImage.Size));
-            using var data=new MemoryStream();
-            cardImage.Save(data,ImageFormat.Png);
-            Directory.CreateDirectory("ui-previews");
-            File.WriteAllBytes("ui-previews/remote-update.png",data.ToArray());
-            string imageText=Convert.ToBase64String(data.ToArray());
-            for(int i=0;i<imageText.Length;i+=1000)
-                Console.WriteLine("UI_REMOTE_PROGRESS_PNG "+imageText.Substring(i,Math.Min(1000,imageText.Length-i)));
-        }
-        int fullCardHeight=updateCard.Height;
-        collapse.PerformClick();
-        CaptureSurface(updateCard,"session-progress-compact");
-        Check(updateCard.Compact&&updateCard.Height<fullCardHeight/2&&updateCard.Percent==42&&!updateButton.Enabled,
-            "collapsing the remote update keeps the existing operation and percentage");
-        collapse.PerformClick();
-        Check(!updateCard.Compact&&updateCard.Height==fullCardHeight,"remote update expands without another request");
+            "authenticated download progress and its bar appear in the toolbar without replacing peer status");
         var delayedProgress=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",21);
-        Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,delayedProgress])!)&&updateButton.Text=="42%",
+        Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,delayedProgress])!)&&updateButton.Text=="Λήψη 42%",
             "out-of-order updates cannot move the percentage backwards");
         var completedDownload=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Downloading,"1.0.125",100);
-        Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,completedDownload])!)&&updateButton.Text=="100%"&&
+        Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,completedDownload])!)&&updateButton.Text=="Λήψη 100%"&&
             TextRenderer.MeasureText(updateButton.Text,updateButton.Font,Size.Empty,TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix)
                 .Width<=updateButton.ClientSize.Width,"the full 100 percent fits on the update icon");
         var installing=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Installing,"1.0.125",35);
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,installing])!)&&updateButton.Text=="Εγκατάσταση 35%"&&
-            updateStatus.Text.Contains("Εγκατάσταση")&&updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:35},
+            PeerStatus(updateStatus.Text)==peerStatusBefore&&updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:35},
             "installation starts a separate determinate bar after download");
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,completedDownload])!)&&updateButton.Text=="Εγκατάσταση 35%",
             "late download progress does not overwrite installation");
-        Check(updateCard.Stage==UpdatePanelStage.Installing&&updateCard.Percent==35,
-            "remote card follows installation rather than the previous download");
-        collapse.PerformClick();
         var prepared=new RemoteUpdateProgress(request.UpdateRequestId,RemoteUpdateStage.Installing,"1.0.125",90);
         Check(!Pump((Task<bool>)receiveProgress.Invoke(form,[viewer,prepared])!)&&updateButton.Text=="Εγκατάσταση 90%",
             "verified preparation waits for restart rather than claiming completion");
@@ -2312,19 +2288,17 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
         Check(ready is {Type:"appUpdateReady"}&&ready.UpdateRequestId==request.UpdateRequestId,
             "viewer acknowledges restart only after recording the pending reconnect");
         Check(updateButton is ActionButton {ShowsUpdateProgress:true,UpdatePercent:90}&&
-            updateStatus.Text.Contains("Επανεκκίνηση"),
-            "restart preserves installation progress until the new version is confirmed");
+            PeerStatus(updateStatus.Text)==peerStatusBefore,
+            "restart preserves inline installation progress and peer status until the new version is confirmed");
         Check(Press(Keys.F11)&&form.FormBorderStyle==FormBorderStyle.None,"enter fullscreen before the planned interruption");
         var oldBounds=form.Bounds;
         formType.GetMethod("End",ports)!.Invoke(form,["Offline",true]);
         Check(form.Bounds==oldBounds&&form.FormBorderStyle==FormBorderStyle.None&&
             formType.GetProperty("IsReconnectingAfterUpdate",ports)!.GetValue(form) is true,
             "a planned interruption keeps the same viewer and fullscreen bounds");
-        Check(updateCard.Visible&&!updateCard.Compact&&updateCard.Stage==UpdatePanelStage.Reconnecting&&
-            !updateCard.Percent.HasValue&&Math.Abs(updateCard.Left*2+updateCard.Width-form.ClientSize.Width)<=1&&
-            Math.Abs(updateCard.Top*2+updateCard.Height-form.ClientSize.Height)<=1,
-            "automatic reconnect restores and centers the update card without reporting premature completion");
-        CaptureSurface(updateCard,"session-reconnect");
+        Check(waitSurface.Visible&&waitSurface.State==DesktopWaitState.Reconnecting&&
+            waitSurface.Detail.Contains("Εγκατάσταση · 90%")&&Children(form).All(c=>c.Name!="RemoteUpdatePanel"),
+            "automatic reconnect remains in the viewer without opening an update card or reporting premature completion");
         if(Environment.GetEnvironmentVariable("FLAMESUPPORT_UI_PREVIEW")=="1"){
             using var palette=new Panel{Size=new Size(13*56,3*44),BackColor=Theme.Night};
             int symbolSlot=0;
@@ -2338,20 +2312,12 @@ using(var host=new Session("fullscreen-shortcut-test",true)){
                 palette.Controls.Add(new ActionButton{LeadingSymbol=symbol,Bounds=new Rectangle(symbolSlot++*56,88,54,42)});
             }
             CaptureSurface(palette,"session-icons");
-            using var sample=new RemoteUpdatePanel();
-            sample.Present(UpdatePanelStage.Reconnecting,"ANDREAS");
-            foreach(int zoom in new[]{125,150,200}){
-                sample.Size=new Size(472*zoom/100,206*zoom/100);
-                CaptureSurface(sample,"session-reconnect-"+zoom);
-            }
         }
-        updateCard.Present(UpdatePanelStage.Installed,"PC",new Version(1,1,12));
-        Check(!updateCard.Visible&&!updateCard.IsOpen&&updateCard.Percent==null,
-            "confirmed installation immediately removes the reconnect card without a timer or click");
-        updateCard.Present(UpdatePanelStage.Reconnecting,"PC");
+        Check(!updateButton.Enabled&&Children(form).All(c=>c.Name!="RemoteUpdatePanel"),
+            "confirmed installation completes without opening an update card");
         Check(Press(Keys.Escape)&&formType.GetProperty("IsReconnectingAfterUpdate",ports)!.GetValue(form) is false,
             "Escape cancels an automatic reconnect without forwarding input to the host");
-        Check(!updateCard.Visible&&!updateCard.IsOpen,"returning home removes the remote progress panel");
+        Check(Children(form).All(c=>c.Name!="RemoteUpdatePanel"),"returning home does not create a remote progress panel");
         try{pump.WaitAsync(timeout.Token).GetAwaiter().GetResult();}
         catch(OperationCanceledException)when(viewer.Token.IsCancellationRequested){}
     }finally{

@@ -139,7 +139,8 @@ internal sealed partial class RemoteForm : Form
         Font=new Font("Segoe UI",10);
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Appearance.Canvas;ForeColor=Appearance.Ink;DoubleBuffered=true;
-        integratedHomeChrome=!SystemInformation.HighContrast;integratedFrame=integratedHomeChrome;
+        integratedHomeChrome=false;integratedFrame=false;
+        FormBorderStyle=FormBorderStyle.Sizable;ControlBox=true;MinimizeBox=true;MaximizeBox=true;
         ClientSize=nativeHome||SystemInformation.HighContrast?new Size(1000,510):new Size(1100,720);MinimumSize=SizeFromClientSize(new Size(650,478));
         homeRoot=BuildHomeView(nativeHome);
         wpfHome?.InstallWindowActions(this);
@@ -157,11 +158,6 @@ internal sealed partial class RemoteForm : Form
         monitorTips.SetToolTip(streamOptionsButton,"Ρυθμίσεις εικόνας, ήχου και μετρήσεις (F9)");
         Controls.Add(homeRoot);
         Controls.Add(sessionRoot);
-        Controls.Add(updatePanel);
-        updatePanel.LayoutRequested=PositionUpdatePanel;
-        updatePanel.ReturnFocus=RestoreViewerFocus;
-        DpiChanged+=(_,_)=>PositionUpdatePanel();
-        ClientSizeChanged+=(_,_)=>PositionUpdatePanel();
         ResumeLayout(true);
         CaptureHomeScale();
         // Resize is not guaranteed to run after ClientSize and the docked
@@ -179,7 +175,7 @@ internal sealed partial class RemoteForm : Form
             presentationSuspended=minimized||!Visible;
             if(minimized!=minimizing){minimizing=minimized;StreamTrace.Write("window "+(minimized?"minimized":"restored"));}
             if(minimized){
-                updatePanel.Hide();presentationYield.Stop();fullscreenBarTimer.Stop();
+                presentationYield.Stop();fullscreenBarTimer.Stop();
                 Interlocked.Exchange(ref presentationPosted,0);
             }
             if(!minimized&&!homeResizing) { ApplyViewerLayout(); CompletePresentation(); screen.Invalidate(); }

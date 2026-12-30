@@ -42,26 +42,12 @@ internal sealed partial class RemoteForm
         }
     }
 
-    readonly RemoteUpdatePanel updatePanel=new();
-
-    void PositionUpdatePanel()
-    {
-        if(!updatePanel.IsOpen||updatePanel.IsDisposed)return;
-        if((!CanControl&&!IsReconnectingAfterUpdate)||WindowState==FormWindowState.Minimized){
-            updatePanel.Hide();
-            return;
-        }
-        int width=ToolbarWidth(ClientSize.Width);
-        int right=(ClientSize.Width+width)/2-LogicalToDeviceUnits(6);
-        updatePanel.Place(ClientSize,ResponsiveRailHeight(width)+LogicalToDeviceUnits(6),right);
-    }
-
     HostUpdateRequest? hostUpdate;
     ViewerUpdateReconnect? updateReconnect;
     object? viewerJoin;
     int updateRequestId,remoteUpdatePending;
     int? remoteUpdatePercent;
-    bool remoteInstalling;
+    bool remoteInstalling,remoteUpdateRestarting;
     Action? refitToolbarActions;
     string? remoteUpdateNotice;
     long remoteUpdateNoticeUntil;
@@ -97,6 +83,8 @@ internal sealed partial class RemoteForm
         remoteUpdateButton.Enabled=local?!updateQueued:RemoteUpdateEnabled;
         string label=local?"Ενημέρωση αυτού του PC":RemoteUpdateLabel;
         string description=CanControl&&session?.RemoteUpdates!=true?$"Χρειάζεται νεότερο {Program.AppName} στο άλλο PC.":RemoteUpdateDescription;
+        if(remoteUpdatePending!=0&&remoteUpdatePercent==null)
+            description=remoteInstalling?"Εγκατάσταση ενημέρωσης στο άλλο PC…":"Έλεγχος για ενημέρωση στο άλλο PC…";
         if(CanControl&&session?.HostVersion is Version host&&host!=ViewerVersion&&remoteUpdatePending==0){
             string versions=$"Αυτό το PC v{ViewerVersion} · Άλλο PC v{host}";
             description=versions+"\r\n"+(local
@@ -105,8 +93,11 @@ internal sealed partial class RemoteForm
         }
         if(remoteUpdatePercent is int percent&&remoteUpdatePending!=0){
             remoteUpdateButton.Glyph=ButtonGlyph.None;
-            remoteUpdateButton.Text=remoteInstalling?$"Εγκατάσταση {percent}%":$"{percent}%";
-            description=remoteInstalling?$"Εγκατάσταση στο άλλο PC · {percent}%":$"Λήψη ενημέρωσης στο άλλο PC · {percent}%";
+            remoteUpdateButton.Text=remoteInstalling?$"Εγκατάσταση {percent}%":remoteUpdateRestarting?$"Επανεκκίνηση {percent}%":$"Λήψη {percent}%";
+            description=remoteInstalling?$"Εγκατάσταση στο άλλο PC · {percent}%":remoteUpdateRestarting?"Επανεκκίνηση της ενημέρωσης στο άλλο PC…":$"Λήψη ενημέρωσης στο άλλο PC · {percent}%";
+        }else if(remoteUpdatePending!=0){
+            remoteUpdateButton.Glyph=ButtonGlyph.None;
+            remoteUpdateButton.Text=remoteUpdateRestarting?"Επανεκκίνηση…":remoteInstalling?"Εγκατάσταση…":"Έλεγχος…";
         }else{
             remoteUpdateButton.Glyph=ButtonGlyph.Download;
             remoteUpdateButton.Text="↻";
@@ -127,11 +118,11 @@ internal sealed partial class RemoteForm
             ShowRemoteUpdateNotice("Η επιφάνεια εργασίας του άλλου PC δεν είναι διαθέσιμη.");
             return;
         }
-        remoteInstalling=false;remoteUpdatePercent=null;
+        remoteInstalling=false;remoteUpdateRestarting=false;remoteUpdatePercent=null;
         remoteUpdatePending=checked(++updateRequestId);
-        updatePanel.Clear();
-        ShowRemoteUpdateNotice("Έλεγχος έκδοσης στο άλλο PC…");
+        remoteUpdateNotice=null;remoteUpdateNoticeUntil=0;
         RefreshRemoteUpdateButton();
+        RefreshSessionStatus();
         await SafeSend(new Packet("appUpdateRequest",DesktopEpoch:epoch,UpdateRequestId:remoteUpdatePending));
         if(CanControl)RestoreViewerFocus();
     }
@@ -227,52 +218,46 @@ internal sealed partial class RemoteForm
         var version=RemoteUpdateProgress.ParseVersion(progress.Version);
         switch(progress.Stage){
             case RemoteUpdateStage.Checking when remoteUpdatePercent==null&&!remoteInstalling&&updateReconnect==null:
-                ShowRemoteUpdateNotice("Έλεγχος έκδοσης στο άλλο PC…");
+                RefreshRemoteUpdateButton();
                 break;
             case RemoteUpdateStage.Downloading when version!=null&&!remoteInstalling&&updateReconnect==null:
                 if(progress.Percent is >=0 and <=100 && progress.Percent>= (remoteUpdatePercent??0))
                     remoteUpdatePercent=progress.Percent;
-                updatePanel.Present(UpdatePanelStage.Downloading,peerLabel.Text,version,remoteUpdatePercent);
-                ShowRemoteUpdateNotice(remoteUpdatePercent is int percent?$"Λήψη v{version} · {percent}%":$"Λήψη v{version} στο άλλο PC…");
                 RefreshRemoteUpdateButton();
                 break;
             case RemoteUpdateStage.Installing when version!=null&&progress.Percent is >=0 and <=90&&updateReconnect==null:
                 if(!remoteInstalling){remoteInstalling=true;remoteUpdatePercent=0;}
                 remoteUpdatePercent=Math.Max(remoteUpdatePercent??0,progress.Percent.Value);
-                updatePanel.Present(UpdatePanelStage.Installing,peerLabel.Text,version,remoteUpdatePercent);
-                ShowRemoteUpdateNotice($"Εγκατάσταση v{version} · {remoteUpdatePercent}%");
                 RefreshRemoteUpdateButton();
                 refitToolbarActions?.Invoke();
                 break;
             case RemoteUpdateStage.Restarting when version!=null&&active.PeerKey is {Length:>0} key&&updateReconnect==null:
                 updateReconnect=new ViewerUpdateReconnect(active,key,version,requestedMonitor){InstallPercent=remoteInstalling?remoteUpdatePercent:null};
-                if(!remoteInstalling)remoteUpdatePercent=null;
-                updatePanel.Present(UpdatePanelStage.Restarting,peerLabel.Text,version,remoteUpdatePercent);
-                ShowRemoteUpdateNotice(remoteInstalling?$"Εγκατάσταση · {remoteUpdatePercent}% · Επανεκκίνηση…":
-                    $"Επανεκκίνηση του {Program.AppName} στο άλλο PC για v{version}…");
+                remoteUpdateRestarting=true;
+                if(!remoteInstalling)remoteUpdatePercent=100;
                 RefreshRemoteUpdateButton();
                 return true;
             case RemoteUpdateStage.Current:
                 bool behind=active.HostVersion is Version actual&&(actual<ViewerVersion||
                     (pendingRelease is {Version:var wanted}&&actual<new Version(wanted.Major,wanted.Minor,wanted.Build)));
                 FinishRemoteUpdate(behind?"Το άλλο PC δεν βλέπει ακόμη τη νέα έκδοση. Δοκίμασε ξανά σε λίγο.":
-                    "Το άλλο PC έχει την τελευταία έκδοση.",UpdatePanelStage.Current);
+                    "Το άλλο PC έχει την τελευταία έκδοση.");
                 break;
             case RemoteUpdateStage.Unavailable:
-                FinishRemoteUpdate("Η ενημέρωση δεν μπορεί να ξεκινήσει ή να συνεχιστεί τώρα στο άλλο PC.",UpdatePanelStage.Unavailable);
+                FinishRemoteUpdate("Η ενημέρωση δεν μπορεί να ξεκινήσει ή να συνεχιστεί τώρα στο άλλο PC.");
                 break;
             case RemoteUpdateStage.Failed:
-                FinishRemoteUpdate("Η ενημέρωση στο άλλο PC απέτυχε.",UpdatePanelStage.Failed);
+                FinishRemoteUpdate("Η ενημέρωση στο άλλο PC απέτυχε.");
                 break;
         }
         return false;
     },active.Token);
 
-    void FinishRemoteUpdate(string message,UpdatePanelStage result,Version? installed=null)
+    void FinishRemoteUpdate(string message)
     {
-        updatePanel.Present(result,peerLabel.Text,installed);
         remoteUpdatePending=0;
         remoteInstalling=false;
+        remoteUpdateRestarting=false;
         remoteUpdatePercent=null;
         updateReconnect=null;
         ShowRemoteUpdateNotice(message,finished:true);

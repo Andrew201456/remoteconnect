@@ -134,6 +134,12 @@ internal sealed class WpfHomePresentation : IDisposable
         copyState=()=>PaintCopyMark();
         BindButton(settings,"Settings","settings","");BindButton(update,"Update","refresh","Έλεγχος ενημερώσεων");BindButton(exit,"Exit","exit");
         BindButton(stop,"Stop","pause");BindButton(resume,"Resume","resume");BindButton(retry,"Retry","refresh");
+        var themeToggle=Find<C.Button>("ThemeToggle");
+        themeToggle.Click+=(_,_)=>{
+            if(!Appearance.SetUserPreference(!Appearance.Light))
+                themeToggle.ToolTip="Η προτίμηση θέματος δεν αποθηκεύτηκε";
+        };
+        PaintThemeToggle();
         var historyAction=Find<C.Button>("History");historyAction.Content=WpfDesign.Label("","clock");
         historyAction.Click+=(_,_)=>showHistory(historyAction);
         Observe(history,()=>historyAction.IsEnabled=history.Enabled);
@@ -330,13 +336,13 @@ internal sealed class WpfHomePresentation : IDisposable
         connect.Background=WpfDesign.Brush("#007AFF");
         connect.BorderThickness=new W.Thickness(0);
         connect.Foreground=WpfDesign.Brush("#FFFFFF");
-        Find<C.TextBlock>("Version").FontSize=18;
+        Find<C.TextBlock>("Version").FontSize=15;
         Find<C.TextBlock>("Version").FontWeight=W.FontWeights.SemiBold;
         Find<C.TextBlock>("Version").Foreground=WpfDesign.Brush(light?"#2C3542":"#E8EEF6");
         var update=Find<C.Button>("Update");
         update.Background=M.Brushes.Transparent;
         update.BorderThickness=new W.Thickness(0);
-        update.FontSize=18;
+        update.FontSize=15;
         update.FontWeight=W.FontWeights.SemiBold;
         update.Foreground=WpfDesign.Brush(light?"#0057D6":"#6EBEFF");
         foreach(var name in new[]{"History","Settings"}){
@@ -388,11 +394,21 @@ internal sealed class WpfHomePresentation : IDisposable
         }
         if(Find<C.Button>("Copy").Content is W.DependencyObject copyMark)WpfDesign.Ink(copyMark,"#0A84FF");
         if(Find<C.Button>("EditPeer").Content is W.DependencyObject editMark)WpfDesign.Ink(editMark,"#0A84FF");
-        Find<C.Button>("Update").FontSize=18;
+        Find<C.Button>("Update").FontSize=15;
         Find<C.Button>("Update").FontWeight=W.FontWeights.SemiBold;
         Find<C.Button>("Update").Foreground=WpfDesign.Brush(Appearance.Light?"#0057D6":"#6EBEFF");
         Find<C.TextBlock>("PasswordHint").Foreground=WpfDesign.Brush(Appearance.MutedHex);
-        PaintCaptionButtons();
+        PaintThemeToggle();
+    }
+    void PaintThemeToggle(){
+        if(disposed)return;
+        bool light=Appearance.Light;
+        var button=Find<C.Button>("ThemeToggle");
+        string description=light?"Μετάβαση σε σκούρο θέμα":"Μετάβαση σε φωτεινό θέμα";
+        button.ToolTip=description;
+        W.Automation.AutomationProperties.SetName(button,description);
+        button.Content=Mark(light?"moon":"sun");
+        if(button.Content is W.DependencyObject visual)WpfDesign.Ink(visual,Appearance.InkHex);
     }
     static bool InsideButton(W.DependencyObject node){
         for(var parent=W.LogicalTreeHelper.GetParent(node);parent!=null;parent=W.LogicalTreeHelper.GetParent(parent))
@@ -531,104 +547,17 @@ internal sealed class WpfHomePresentation : IDisposable
     }
     internal void InstallWindowActions(F.Form? window){
         var controls=Find<C.StackPanel>("WindowActions");
-        if(window is not RemoteForm){controls.Visibility=W.Visibility.Collapsed;return;}
-        controls.Visibility=W.Visibility.Visible;
-        EventHandler hidePassword=(_,_)=>maskPassword?.Invoke();
-        window.Deactivate+=hidePassword;release.Add(()=>window.Deactivate-=hidePassword);
-        var minimize=Find<C.Button>("WindowMinimize");
-        var maximize=Find<C.Button>("WindowMaximize");
-        var close=Find<C.Button>("WindowClose");
-        void SyncWindow(){
-            bool restored=window.WindowState!=F.FormWindowState.Maximized;
-            maximize.ToolTip=restored?"Μεγιστοποίηση":"Επαναφορά";
-            W.Automation.AutomationProperties.SetName(maximize,(string)maximize.ToolTip);
-            PaintCaptionButtons();
+        controls.Visibility=W.Visibility.Collapsed;
+        if(window is RemoteForm){
+            EventHandler hidePassword=(_,_)=>maskPassword?.Invoke();
+            window.Deactivate+=hidePassword;release.Add(()=>window.Deactivate-=hidePassword);
         }
-        void Toggle(){window.WindowState=window.WindowState==F.FormWindowState.Maximized?F.FormWindowState.Normal:F.FormWindowState.Maximized;}
-        void Post(Action command){
-            if(!window.IsDisposed&&window.IsHandleCreated)
-                window.BeginInvoke((Action)(()=>{if(!window.IsDisposed)command();}));
-        }
-        minimize.Click+=(_,_)=>Post(()=>window.WindowState=F.FormWindowState.Minimized);
-        maximize.Click+=(_,_)=>Toggle();
-        close.Click+=(_,_)=>Post(window.Close);
-        EventHandler resize=(_,_)=>SyncWindow();
-        window.Resize+=resize;release.Add(()=>window.Resize-=resize);
-        SyncWindow();
-        var header=Find<C.Border>("HomeHeaderFrame");
-        header.MouseLeftButtonDown+=(_,e)=>{
-            if(e.OriginalSource is W.DependencyObject source&&InsideButton(source))return;
-            if(e.ClickCount==2)Toggle();
-            else WindowChrome.BeginMoveOrResize(window,2);
-            e.Handled=true;
-        };
-    }
-    void PaintCaptionButtons(){
-        string ink=Appearance.InkHex;
-        string soft=Appearance.Light?"#1A1C1C1E":"#38FFFFFF";
-        foreach(var name in new[]{"WindowMinimize","WindowMaximize","WindowClose"}){
-            var button=Find<C.Button>(name);
-            bool close=name=="WindowClose";
-            string icon=close?"close":name=="WindowMinimize"?"minimize":button.ToolTip as string=="Επαναφορά"?"restore":"maximize";
-            if(button.Content is not C.Grid grid||grid.Children.Count!=2){
-                grid=new C.Grid();
-                grid.Children.Add(new C.Border{CornerRadius=new W.CornerRadius(7),Opacity=0,IsHitTestVisible=false});
-                grid.Children.Add(CaptionGlyph(icon));
-                button.Content=grid;
-                button.MouseEnter+=CaptionEnter;
-                button.MouseLeave+=CaptionLeave;
-                button.PreviewMouseLeftButtonDown+=CaptionDown;
-                button.PreviewMouseLeftButtonUp+=CaptionUp;
-            }else if(grid.Tag as string!=icon){
-                grid.Children.RemoveAt(1);
-                grid.Children.Add(CaptionGlyph(icon));
-            }
-            grid.Tag=icon;
-            ((C.Border)grid.Children[0]).Background=WpfDesign.Brush(close?"#E81123":soft);
-            if(!(close&&button.IsMouseOver))WpfDesign.Ink((W.DependencyObject)grid.Children[1],ink);
-            button.Background=M.Brushes.Transparent;
-            button.BorderThickness=new W.Thickness(0);
-        }
-    }
-    static W.FrameworkElement CaptionGlyph(string icon){
-        var glyph=WpfDesign.Icon(icon,20);glyph.Margin=new W.Thickness(0);
-        glyph.RenderTransformOrigin=new W.Point(.5,.5);
-        glyph.RenderTransform=new M.ScaleTransform(1,1);
-        return glyph;
-    }
-    void CaptionEnter(object sender,W.Input.MouseEventArgs e){
-        var button=(C.Button)sender;var grid=(C.Grid)button.Content;
-        var glyph=(W.FrameworkElement)grid.Children[1];
-        if(button.Name=="WindowClose")WpfDesign.Ink(glyph,"#FFFFFF");
-        Fade((C.Border)grid.Children[0],1);Zoom(glyph,1.16);
-    }
-    void CaptionLeave(object sender,W.Input.MouseEventArgs e){
-        var button=(C.Button)sender;var grid=(C.Grid)button.Content;
-        var glyph=(W.FrameworkElement)grid.Children[1];
-        WpfDesign.Ink(glyph,Appearance.InkHex);
-        Fade((C.Border)grid.Children[0],0);Zoom(glyph,1);
-    }
-    void CaptionDown(object sender,W.Input.MouseButtonEventArgs e){
-        var grid=(C.Grid)((C.Button)sender).Content;
-        Zoom((W.FrameworkElement)grid.Children[1],.88);
-    }
-    void CaptionUp(object sender,W.Input.MouseButtonEventArgs e){
-        var button=(C.Button)sender;var grid=(C.Grid)button.Content;
-        Zoom((W.FrameworkElement)grid.Children[1],button.IsMouseOver?1.16:1);
-    }
-    static void Fade(W.UIElement element,double to)=>element.BeginAnimation(W.UIElement.OpacityProperty,new M.Animation.DoubleAnimation(to,TimeSpan.FromMilliseconds(150)){
-        EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut}});
-    static void Zoom(W.FrameworkElement glyph,double to){
-        if(glyph.RenderTransform is not M.ScaleTransform scale)return;
-        var anim=new M.Animation.DoubleAnimation(to,TimeSpan.FromMilliseconds(150)){EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut}};
-        scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,anim);
-        scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,anim);
     }
     void ArrangeHeaderActions(){
         double size=36;
-        foreach(var name in new[]{"History","Settings"}){
+        foreach(var name in new[]{"History","ThemeToggle","Settings"}){
             var action=Find<C.Button>(name);
-            action.ToolTip=name=="History"?"Ιστορικό":"Ρυθμίσεις";
+            action.ToolTip=name=="History"?"Ιστορικό":name=="Settings"?"Ρυθμίσεις":Appearance.Light?"Μετάβαση σε σκούρο θέμα":"Μετάβαση σε φωτεινό θέμα";
             action.Padding=new W.Thickness(0);
             action.MinWidth=action.MinHeight=0;
             action.Width=action.Height=size;
@@ -800,17 +729,17 @@ internal sealed class WpfHomePresentation : IDisposable
         Find<C.TextBlock>("LocalIdCaption").Margin=new W.Thickness(0,dense?28:44,0,4);
         Find<C.TextBlock>("RemoteIdCaption").Margin=new W.Thickness(0,dense?20:26,0,4);
         foreach(var name in new[]{"LocalIdCaption","RemoteIdCaption"}){
-            Find<C.TextBlock>(name).FontSize=dense?13:18;
+            Find<C.TextBlock>(name).FontSize=dense?12:14;
             Find<C.TextBlock>(name).FontWeight=W.FontWeights.SemiBold;
         }
-        Find<C.TextBlock>("DeviceName").FontSize=dense?13:19;
+        Find<C.TextBlock>("DeviceName").FontSize=dense?12:15;
         Find<C.TextBlock>("DeviceName").Margin=new W.Thickness(0,4,0,0);
-        Find<C.TextBlock>("PeerPresence").FontSize=dense?13:18;
-        Find<C.TextBlock>("AccessNote").FontSize=dense?13:18;
-        Find<C.TextBlock>("ConnectionStatus").FontSize=dense?13:16;
-        Find<C.TextBlock>("PasswordHint").FontSize=dense?15:18;
-        Find<C.TextBlock>("Version").FontSize=18;
-        Find<C.TextBlock>("FooterSecurityLabel").FontSize=18;
+        Find<C.TextBlock>("PeerPresence").FontSize=dense?12:14;
+        Find<C.TextBlock>("AccessNote").FontSize=dense?12:14;
+        Find<C.TextBlock>("ConnectionStatus").FontSize=dense?12:13;
+        Find<C.TextBlock>("PasswordHint").FontSize=dense?14:15;
+        Find<C.TextBlock>("Version").FontSize=14;
+        Find<C.TextBlock>("FooterSecurityLabel").FontSize=14;
         Find<C.StackPanel>("AccessRow").Margin=new W.Thickness(0,dense?10:18,0,0);
         var footerSplit=Find<C.Border>("FooterSplit");
         footerSplit.Height=22;
@@ -835,9 +764,9 @@ internal sealed class WpfHomePresentation : IDisposable
         connect.Margin=new W.Thickness(0,12,0,0);
         connect.HorizontalAlignment=W.HorizontalAlignment.Center;
         connect.HorizontalContentAlignment=W.HorizontalAlignment.Center;
-        connect.FontSize=dense?16:23;
-        Find<C.PasswordBox>("PeerPassword").FontSize=dense?16:20;
-        Find<C.TextBox>("PeerPasswordVisible").FontSize=dense?16:20;
+        connect.FontSize=dense?15:18;
+        Find<C.PasswordBox>("PeerPassword").FontSize=dense?14:16;
+        Find<C.TextBox>("PeerPasswordVisible").FontSize=dense?14:16;
         foreach(var name in new[]{"Copy","EditPeer"}){
             var button=Find<C.Button>(name);
             button.MinWidth=button.MinHeight=0;button.Width=button.Height=dense?22:26;
@@ -846,19 +775,19 @@ internal sealed class WpfHomePresentation : IDisposable
             button.Background=M.Brushes.Transparent;
             button.BorderThickness=new W.Thickness(0);
         }
-        Find<C.TextBlock>("BrandTitle").FontSize=dense?18:22;
+        Find<C.TextBlock>("BrandTitle").FontSize=dense?16:18;
         foreach(var name in new[]{"LocalTitle","RemoteTitle"}){
             var block=Find<C.TextBlock>(name);
-            block.FontSize=dense?22:28;
+            block.FontSize=dense?20:22;
             block.FontWeight=W.FontWeights.SemiBold;
             block.Margin=new W.Thickness(0,12,0,0);
         }
         foreach(var name in new[]{"DeviceId","PeerId"}){
             var field=Find<C.TextBox>(name);
-            field.FontSize=dense?34:48;
+            field.FontSize=dense?28:32;
             field.FontWeight=W.FontWeights.Bold;
-            field.MinHeight=dense?48:64;
-            field.Height=dense?48:64;
+            field.MinHeight=dense?44:50;
+            field.Height=dense?44:50;
             field.Padding=new W.Thickness(0);
             field.BorderThickness=new W.Thickness(0);
             field.Background=M.Brushes.Transparent;
@@ -915,27 +844,22 @@ internal sealed class WpfHomePresentation : IDisposable
             "<Trigger Property=\"IsEnabled\" Value=\"False\"><Setter Property=\"Opacity\" Value=\"0.5\"/></Trigger>"+
             "</ControlTemplate.Triggers></ControlTemplate>");
         var quiet=Round(10);var bare=Round(8);
-        foreach(var name in new[]{"History","Settings","Stop","Resume","Retry","OverlayDone","Copy","PasswordEye","EditPeer"})Find<C.Button>(name).Template=name is "Stop" or "Resume" or "Retry" or "OverlayDone"?quiet:bare;
+        foreach(var name in new[]{"History","ThemeToggle","Settings","Stop","Resume","Retry","OverlayDone","Copy","PasswordEye","EditPeer"})Find<C.Button>(name).Template=name is "Stop" or "Resume" or "Retry" or "OverlayDone"?quiet:bare;
         var plain=(C.ControlTemplate)W.Markup.XamlReader.Parse(
             "<ControlTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" TargetType=\"Button\">"+
             "<Border Background=\"Transparent\"><ContentPresenter HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\"/></Border></ControlTemplate>");
         foreach(var name in new[]{"WindowMinimize","WindowMaximize","WindowClose"})Find<C.Button>(name).Template=plain;
         Find<C.Button>("Update").Template=(C.ControlTemplate)W.Markup.XamlReader.Parse(
             "<ControlTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" TargetType=\"Button\">"+
-            "<Border x:Name=\"Frame\" Background=\"Transparent\" CornerRadius=\"8\" Padding=\"10,3\" RenderTransformOrigin=\"0.5,0.5\">"+
-            "<Border.RenderTransform><ScaleTransform x:Name=\"Grow\" ScaleX=\"1\" ScaleY=\"1\"/></Border.RenderTransform>"+
-            "<Grid><Border x:Name=\"Wash\" CornerRadius=\"8\" Background=\"#334DA3FF\" Opacity=\"0\"/>"+
+            "<Border x:Name=\"Frame\" Background=\"Transparent\" CornerRadius=\"8\" Padding=\"10,3\">"+
+            "<Grid><Border x:Name=\"Wash\" CornerRadius=\"8\" Background=\"#144DA3FF\" Opacity=\"0\"/>"+
             "<ContentPresenter HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\"/></Grid></Border>"+
             "<ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\">"+
             "<Trigger.EnterActions><BeginStoryboard><Storyboard>"+
             "<DoubleAnimation Storyboard.TargetName=\"Wash\" Storyboard.TargetProperty=\"Opacity\" To=\"1\" Duration=\"0:0:0.16\"/>"+
-            "<DoubleAnimation Storyboard.TargetName=\"Grow\" Storyboard.TargetProperty=\"ScaleX\" To=\"1.06\" Duration=\"0:0:0.16\"/>"+
-            "<DoubleAnimation Storyboard.TargetName=\"Grow\" Storyboard.TargetProperty=\"ScaleY\" To=\"1.06\" Duration=\"0:0:0.16\"/>"+
             "</Storyboard></BeginStoryboard></Trigger.EnterActions>"+
             "<Trigger.ExitActions><BeginStoryboard><Storyboard>"+
             "<DoubleAnimation Storyboard.TargetName=\"Wash\" Storyboard.TargetProperty=\"Opacity\" To=\"0\" Duration=\"0:0:0.18\"/>"+
-            "<DoubleAnimation Storyboard.TargetName=\"Grow\" Storyboard.TargetProperty=\"ScaleX\" To=\"1\" Duration=\"0:0:0.18\"/>"+
-            "<DoubleAnimation Storyboard.TargetName=\"Grow\" Storyboard.TargetProperty=\"ScaleY\" To=\"1\" Duration=\"0:0:0.18\"/>"+
             "</Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger></ControlTemplate.Triggers></ControlTemplate>");
         Find<C.Button>("Connect").Template=Round(10);
         foreach(var type in new[]{typeof(C.TextBox),typeof(C.PasswordBox)}){
@@ -1075,6 +999,7 @@ internal sealed class WpfHomePresentation : IDisposable
    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
     <Border Name="HeaderBadge" Visibility="Collapsed" Width="0" Height="0"><Grid><TextBlock Name="HeaderStatus"/><Ellipse Name="HeaderStatusHalo" Width="1" Height="1"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="HeaderStatusDot" Width="1" Height="1"/></Grid></Border>
     <Button Name="History" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,2,0" BorderThickness="0" Background="Transparent" ToolTip="Ιστορικό" AutomationProperties.Name="Ιστορικό"/>
+    <Button Name="ThemeToggle" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,2,0" BorderThickness="0" Background="Transparent" ToolTip="Εναλλαγή θέματος" AutomationProperties.Name="Εναλλαγή θέματος"/>
     <Button Name="Settings" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,8,0" BorderThickness="0" Background="Transparent" ToolTip="Ρυθμίσεις" AutomationProperties.Name="Ρυθμίσεις"/>
     <StackPanel Name="WindowActions" Visibility="Collapsed" Orientation="Horizontal" VerticalAlignment="Center">
      <Border Name="CaptionSplit" Width="1" Height="16" Margin="2,0,8,0" VerticalAlignment="Center"/>

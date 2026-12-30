@@ -2,6 +2,7 @@ using W=System.Windows;
 using C=System.Windows.Controls;
 using M=System.Windows.Media;
 using F=System.Windows.Forms;
+using Microsoft.Win32;
 
 internal static class WpfUiChecks
 {
@@ -102,6 +103,8 @@ internal static class WpfUiChecks
                     Check(glyph.ActualWidth<=badge.ActualWidth-badge.Padding.Left-badge.Padding.Right-badge.BorderThickness.Left-badge.BorderThickness.Right+1,"glyph fits inside its compact badge");
                 }
                 Check(view.Find<C.TextBox>("PeerId").ActualHeight>=44&&view.Find<C.PasswordBox>("PeerPassword").ActualHeight>=44,"fields preserve usable target sizes");
+                Check(view.Find<C.TextBlock>("LocalTitle").FontSize<28&&view.Find<C.TextBox>("DeviceId").FontSize<48&&
+                    view.Find<C.Button>("Connect").FontSize<23,"home typography stays compact at every window size");
                 Check(view.Find<C.Button>("History").ActualWidth>0&&view.Find<C.Button>("Settings").ActualWidth>0,"header actions remain available");
                 Check(view.Find<C.Button>("Exit").Visibility==W.Visibility.Collapsed,"full exit stays on the tray, not in the home window");
                 Capture(view.View,"home-"+size.Width+"x"+size.Height);
@@ -121,7 +124,9 @@ internal static class WpfUiChecks
         Check(form.HomePresentation!=null,"application mounts WPF by default");
         Check(!NativeChildren(form).OfType<HomeBackgroundLayout>().Any(),"default workspace does not construct the legacy screen");
         var view=form.HomePresentation!;
-        Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Visible,"home title row keeps minimize, maximize and close");
+        Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Collapsed&&
+            form.FormBorderStyle==F.FormBorderStyle.Sizable&&form.ControlBox&&form.MinimizeBox&&form.MaximizeBox,
+            "home uses native Windows minimize, maximize and close controls");
         var frame=view.Find<C.Border>("WindowFrame");
         bool light=Appearance.Light;
         try{
@@ -132,11 +137,26 @@ internal static class WpfUiChecks
                     "home outline follows the light and dark appearance");
             }
         }finally{Appearance.Set(light);F.Application.DoEvents();}
-        view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
-        F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Maximized,"maximize grows the window");
-        view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
-        F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Normal,"maximize again restores the window");
-        Check(view.Find<C.Button>("WindowMinimize").ActualWidth>0&&view.Find<C.Button>("WindowClose").ActualWidth>0,"caption buttons stay clickable");
+        var themeToggle=view.Find<C.Button>("ThemeToggle");
+        Check(themeToggle.ActualWidth>0&&themeToggle.ToolTip?.ToString()?.Contains("θέμα")==true,
+            "home exposes an accessible theme toggle");
+        object? savedPreference=Registry.GetValue(@"HKEY_CURRENT_USER\Software\RemoteConnect","LightTheme",null);
+        try{
+            themeToggle.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+            Check(Appearance.Light!=light&&Registry.GetValue(@"HKEY_CURRENT_USER\Software\RemoteConnect","LightTheme",null) is int saved&&saved==(Appearance.Light?1:0),
+                "theme toggle applies and persists the selected appearance");
+        }finally{
+            if(savedPreference==null){
+                using var key=Registry.CurrentUser.OpenSubKey(@"Software\RemoteConnect",writable:true);
+                key?.DeleteValue("LightTheme",throwOnMissingValue:false);
+            }else Registry.SetValue(@"HKEY_CURRENT_USER\Software\RemoteConnect","LightTheme",savedPreference);
+            Appearance.Set(light);F.Application.DoEvents();
+        }
+        form.WindowState=F.FormWindowState.Maximized;
+        F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Maximized,"native maximize grows the window");
+        form.WindowState=F.FormWindowState.Normal;
+        F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Normal,"native maximize restores the window");
+        Check(form.MinimizeBox&&form.ControlBox,"native minimize and close remain enabled");
         Check(WindowChrome.ResizeHit(1,1,650,478,6)==13&&WindowChrome.ResizeHit(649,477,650,478,6)==17&&WindowChrome.ResizeHit(325,239,650,478,6)==0,"resize corners and interior are classified independently of window position");
 
         view.ShowRelease(new Version(1,0,999),false);

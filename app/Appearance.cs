@@ -1,17 +1,21 @@
 using System.Drawing;
 using Microsoft.Win32;
 
-// Home colors follow the Windows app theme. There is no in-app theme switch.
 internal static class Appearance
 {
     internal static bool Light{get;private set;} =true;
     internal static event Action? Changed;
+    const string RegistryPath=@"HKEY_CURRENT_USER\Software\RemoteConnect";
     static Appearance(){
         Refresh();
         try{SystemEvents.UserPreferenceChanged+=(_,_)=>{bool previous=Light;Refresh();if(previous!=Light)Changed?.Invoke();};}catch{}
     }
     internal static void Refresh(){
         try{
+            if(Registry.GetValue(RegistryPath,"LightTheme",null) is int saved){
+                Light=saved!=0;
+                return;
+            }
             using var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
             Light=key?.GetValue("AppsUseLightTheme") is not int value||value!=0;
         }catch{Light=true;}
@@ -19,6 +23,15 @@ internal static class Appearance
     internal static void Set(bool light){
         if(Light==light)return;
         Light=light;Changed?.Invoke();
+    }
+    internal static bool SetUserPreference(bool light){
+        try{Registry.SetValue(RegistryPath,"LightTheme",light?1:0,RegistryValueKind.DWord);}
+        catch(Exception ex){
+            StreamTrace.Write($"appearance preference save failed: {ex.GetType().Name}");
+            return false;
+        }
+        Set(light);
+        return true;
     }
     internal static Color Canvas=>Light?Color.White:Color.FromArgb(17,29,43);
     internal static Color Card=>Light?Color.White:Color.FromArgb(27,44,61);
