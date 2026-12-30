@@ -329,10 +329,15 @@ internal sealed class WpfHomePresentation : IDisposable
         connect.Background=WpfDesign.Brush("#007AFF");
         connect.BorderThickness=new W.Thickness(0);
         connect.Foreground=WpfDesign.Brush("#FFFFFF");
+        Find<C.TextBlock>("Version").FontSize=14;
+        Find<C.TextBlock>("Version").FontWeight=W.FontWeights.SemiBold;
+        Find<C.TextBlock>("Version").Foreground=WpfDesign.Brush(light?"#2C3542":"#E8EEF6");
         var update=Find<C.Button>("Update");
         update.Background=M.Brushes.Transparent;
         update.BorderThickness=new W.Thickness(0);
-        update.Foreground=WpfDesign.Brush("#0A84FF");
+        update.FontSize=15;
+        update.FontWeight=W.FontWeights.SemiBold;
+        update.Foreground=WpfDesign.Brush(light?"#0057D6":"#6EBEFF");
         foreach(var name in new[]{"History","Settings"}){
             var action=Find<C.Button>(name);
             action.Background=M.Brushes.Transparent;
@@ -344,7 +349,6 @@ internal sealed class WpfHomePresentation : IDisposable
         if(Find<C.Button>("EditPeer").Content is W.DependencyObject pencil)WpfDesign.Ink(pencil,"#0A84FF");
         if(Find<C.ContentControl>("AccessLock").Content is W.DependencyObject access)WpfDesign.Ink(access,Appearance.MutedHex);
         if(Find<C.ContentControl>("FooterShield").Content is W.DependencyObject shield)WpfDesign.Ink(shield,Appearance.MutedHex);
-        Find<C.TextBlock>("Version").Foreground=WpfDesign.Brush(Appearance.MutedHex);
         Find<C.Border>("UpdateDialog").Background=WpfDesign.Brush(Appearance.CardHex);
         Find<C.Border>("UpdateDialog").BorderBrush=WpfDesign.Brush(Appearance.LineHex);
         Find<C.Border>("UpdateShadow").Background=WpfDesign.Brush(light?"#FFFFFF":"#00000000");
@@ -359,7 +363,7 @@ internal sealed class WpfHomePresentation : IDisposable
         foreach(var label in Walk(root).OfType<C.Label>())label.Foreground=WpfDesign.Brush(Appearance.MutedHex);
         foreach(var block in Walk(root).OfType<C.TextBlock>()){
             if(InsideButton(block))continue;
-            if(block.Name is "PeerPresence" or "PasswordError" or "OverlayPercent" or "HeaderStatus" or "ConnectionStatus" or "ConnectingLabel")continue;
+            if(block.Name is "PeerPresence" or "PasswordError" or "OverlayPercent" or "HeaderStatus" or "ConnectionStatus" or "ConnectingLabel" or "Version")continue;
             if(block.Name.StartsWith("UpdateStep",StringComparison.Ordinal))continue;
             if(block.Foreground is not M.SolidColorBrush paint)continue;
             if(paint.Color.R==10&&paint.Color.G==132)continue;
@@ -382,7 +386,10 @@ internal sealed class WpfHomePresentation : IDisposable
         }
         if(Find<C.Button>("Copy").Content is W.DependencyObject copyMark)WpfDesign.Ink(copyMark,"#0A84FF");
         if(Find<C.Button>("EditPeer").Content is W.DependencyObject editMark)WpfDesign.Ink(editMark,"#0A84FF");
-        Find<C.Button>("Update").Foreground=WpfDesign.Brush("#0A84FF");
+        Find<C.Button>("Update").FontSize=15;
+        Find<C.Button>("Update").FontWeight=W.FontWeights.SemiBold;
+        Find<C.Button>("Update").Foreground=WpfDesign.Brush(Appearance.Light?"#0057D6":"#6EBEFF");
+        PaintCaptionButtons();
     }
     static bool InsideButton(W.DependencyObject node){
         for(var parent=W.LogicalTreeHelper.GetParent(node);parent!=null;parent=W.LogicalTreeHelper.GetParent(parent))
@@ -501,12 +508,8 @@ internal sealed class WpfHomePresentation : IDisposable
     F.Button? copySource;
     internal void ApplyCaptionInset(F.Form form){
         if(disposed)return;
-        var metrics=WindowChrome.CaptionMetrics(form);
-        var reserve=Find<C.Border>("CaptionReserve");
-        reserve.Width=Math.Max(100,metrics.Width);
-        double height=Math.Max(32,metrics.Height);
-        Find<C.Border>("HomeHeaderFrame").Height=height;
-        reserve.Height=height;
+        _=form;
+        Find<C.Border>("HomeHeaderFrame").Height=56;
         ArrangeHeaderActions();
     }
     internal bool IsDragRegion(int screenX,int screenY){
@@ -519,27 +522,107 @@ internal sealed class WpfHomePresentation : IDisposable
             if(point.Y<origin.Y||point.Y>=origin.Y+header.ActualHeight||point.X<origin.X||point.X>=origin.X+header.ActualWidth)return false;
             for(var node=M.VisualTreeHelper.HitTest(root,point)?.VisualHit as W.DependencyObject;node!=null;node=M.VisualTreeHelper.GetParent(node)){
                 if(node is C.Button)return false;
-                if(node is W.FrameworkElement element&&element.Name=="CaptionReserve")return false;
             }
             return true;
         }catch{return false;}
     }
     internal void InstallWindowActions(F.Form? window){
-        // The operating system paints minimize, maximize, and close. This only
-        // keeps the clock and gear out of that zone and masks the password.
-        if(window is not RemoteForm)return;
+        var controls=Find<C.StackPanel>("WindowActions");
+        if(window is not RemoteForm){controls.Visibility=W.Visibility.Collapsed;return;}
+        controls.Visibility=W.Visibility.Visible;
         EventHandler hidePassword=(_,_)=>maskPassword?.Invoke();
         window.Deactivate+=hidePassword;release.Add(()=>window.Deactivate-=hidePassword);
-        EventHandler refresh=(_,_)=>{if(!disposed)ApplyCaptionInset(window);};
-        F.DpiChangedEventHandler dpi=(_,_)=>{if(!disposed)ApplyCaptionInset(window);};
-        window.Resize+=refresh;window.DpiChanged+=dpi;
-        release.Add(()=>{window.Resize-=refresh;window.DpiChanged-=dpi;});
-        if(window.IsHandleCreated)ApplyCaptionInset(window);
+        var minimize=Find<C.Button>("WindowMinimize");
+        var maximize=Find<C.Button>("WindowMaximize");
+        var close=Find<C.Button>("WindowClose");
+        void SyncWindow(){
+            bool restored=window.WindowState!=F.FormWindowState.Maximized;
+            maximize.ToolTip=restored?"Μεγιστοποίηση":"Επαναφορά";
+            W.Automation.AutomationProperties.SetName(maximize,(string)maximize.ToolTip);
+            PaintCaptionButtons();
+        }
+        void Toggle(){window.WindowState=window.WindowState==F.FormWindowState.Maximized?F.FormWindowState.Normal:F.FormWindowState.Maximized;}
+        void Post(Action command){
+            if(!window.IsDisposed&&window.IsHandleCreated)
+                window.BeginInvoke((Action)(()=>{if(!window.IsDisposed)command();}));
+        }
+        minimize.Click+=(_,_)=>Post(()=>window.WindowState=F.FormWindowState.Minimized);
+        maximize.Click+=(_,_)=>Toggle();
+        close.Click+=(_,_)=>Post(window.Close);
+        EventHandler resize=(_,_)=>SyncWindow();
+        window.Resize+=resize;release.Add(()=>window.Resize-=resize);
+        SyncWindow();
+        var header=Find<C.Border>("HomeHeaderFrame");
+        header.MouseLeftButtonDown+=(_,e)=>{
+            if(e.OriginalSource is W.DependencyObject source&&InsideButton(source))return;
+            if(e.ClickCount==2)Toggle();
+            else WindowChrome.BeginMoveOrResize(window,2);
+            e.Handled=true;
+        };
+    }
+    void PaintCaptionButtons(){
+        string ink=Appearance.InkHex;
+        string soft=Appearance.Light?"#1A1C1C1E":"#38FFFFFF";
+        foreach(var name in new[]{"WindowMinimize","WindowMaximize","WindowClose"}){
+            var button=Find<C.Button>(name);
+            bool close=name=="WindowClose";
+            string icon=close?"close":name=="WindowMinimize"?"minimize":button.ToolTip as string=="Επαναφορά"?"restore":"maximize";
+            if(button.Content is not C.Grid grid||grid.Children.Count!=2){
+                grid=new C.Grid();
+                grid.Children.Add(new C.Border{CornerRadius=new W.CornerRadius(7),Opacity=0,IsHitTestVisible=false});
+                grid.Children.Add(CaptionGlyph(icon));
+                button.Content=grid;
+                button.MouseEnter+=CaptionEnter;
+                button.MouseLeave+=CaptionLeave;
+                button.PreviewMouseLeftButtonDown+=CaptionDown;
+                button.PreviewMouseLeftButtonUp+=CaptionUp;
+            }else if(grid.Tag as string!=icon){
+                grid.Children.RemoveAt(1);
+                grid.Children.Add(CaptionGlyph(icon));
+            }
+            grid.Tag=icon;
+            ((C.Border)grid.Children[0]).Background=WpfDesign.Brush(close?"#E81123":soft);
+            if(!(close&&button.IsMouseOver))WpfDesign.Ink((W.DependencyObject)grid.Children[1],ink);
+            button.Background=M.Brushes.Transparent;
+            button.BorderThickness=new W.Thickness(0);
+        }
+    }
+    static W.FrameworkElement CaptionGlyph(string icon){
+        var glyph=WpfDesign.Icon(icon,15);glyph.Margin=new W.Thickness(0);
+        glyph.RenderTransformOrigin=new W.Point(.5,.5);
+        glyph.RenderTransform=new M.ScaleTransform(1,1);
+        return glyph;
+    }
+    void CaptionEnter(object sender,W.Input.MouseEventArgs e){
+        var button=(C.Button)sender;var grid=(C.Grid)button.Content;
+        var glyph=(W.FrameworkElement)grid.Children[1];
+        if(button.Name=="WindowClose")WpfDesign.Ink(glyph,"#FFFFFF");
+        Fade((C.Border)grid.Children[0],1);Zoom(glyph,1.16);
+    }
+    void CaptionLeave(object sender,W.Input.MouseEventArgs e){
+        var button=(C.Button)sender;var grid=(C.Grid)button.Content;
+        var glyph=(W.FrameworkElement)grid.Children[1];
+        WpfDesign.Ink(glyph,Appearance.InkHex);
+        Fade((C.Border)grid.Children[0],0);Zoom(glyph,1);
+    }
+    void CaptionDown(object sender,W.Input.MouseButtonEventArgs e){
+        var grid=(C.Grid)((C.Button)sender).Content;
+        Zoom((W.FrameworkElement)grid.Children[1],.88);
+    }
+    void CaptionUp(object sender,W.Input.MouseButtonEventArgs e){
+        var button=(C.Button)sender;var grid=(C.Grid)button.Content;
+        Zoom((W.FrameworkElement)grid.Children[1],button.IsMouseOver?1.16:1);
+    }
+    static void Fade(W.UIElement element,double to)=>element.BeginAnimation(W.UIElement.OpacityProperty,new M.Animation.DoubleAnimation(to,TimeSpan.FromMilliseconds(150)){
+        EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut}});
+    static void Zoom(W.FrameworkElement glyph,double to){
+        if(glyph.RenderTransform is not M.ScaleTransform scale)return;
+        var anim=new M.Animation.DoubleAnimation(to,TimeSpan.FromMilliseconds(150)){EasingFunction=new M.Animation.CubicEase{EasingMode=M.Animation.EasingMode.EaseOut}};
+        scale.BeginAnimation(M.ScaleTransform.ScaleXProperty,anim);
+        scale.BeginAnimation(M.ScaleTransform.ScaleYProperty,anim);
     }
     void ArrangeHeaderActions(){
-        double bar=Find<C.Border>("HomeHeaderFrame").Height;
-        if(double.IsNaN(bar)||bar<32)bar=32;
-        double size=Math.Max(22,Math.Min(28,bar-8));
+        double size=32;
         foreach(var name in new[]{"History","Settings"}){
             var action=Find<C.Button>(name);
             action.ToolTip=name=="History"?"Ιστορικό":"Ρυθμίσεις";
@@ -804,7 +887,28 @@ internal sealed class WpfHomePresentation : IDisposable
             "<Trigger Property=\"IsEnabled\" Value=\"False\"><Setter Property=\"Opacity\" Value=\"0.5\"/></Trigger>"+
             "</ControlTemplate.Triggers></ControlTemplate>");
         var quiet=Round(10);var bare=Round(8);
-        foreach(var name in new[]{"History","Settings","Stop","Resume","Retry","OverlayDone","Copy","PasswordEye","EditPeer","Update"})Find<C.Button>(name).Template=name is "Stop" or "Resume" or "Retry" or "OverlayDone"?quiet:bare;
+        foreach(var name in new[]{"History","Settings","Stop","Resume","Retry","OverlayDone","Copy","PasswordEye","EditPeer"})Find<C.Button>(name).Template=name is "Stop" or "Resume" or "Retry" or "OverlayDone"?quiet:bare;
+        var plain=(C.ControlTemplate)W.Markup.XamlReader.Parse(
+            "<ControlTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" TargetType=\"Button\">"+
+            "<Border Background=\"Transparent\"><ContentPresenter HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\"/></Border></ControlTemplate>");
+        foreach(var name in new[]{"WindowMinimize","WindowMaximize","WindowClose"})Find<C.Button>(name).Template=plain;
+        Find<C.Button>("Update").Template=(C.ControlTemplate)W.Markup.XamlReader.Parse(
+            "<ControlTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" TargetType=\"Button\">"+
+            "<Border x:Name=\"Frame\" Background=\"Transparent\" CornerRadius=\"8\" Padding=\"10,3\" RenderTransformOrigin=\"0.5,0.5\">"+
+            "<Border.RenderTransform><ScaleTransform x:Name=\"Grow\" ScaleX=\"1\" ScaleY=\"1\"/></Border.RenderTransform>"+
+            "<Grid><Border x:Name=\"Wash\" CornerRadius=\"8\" Background=\"#334DA3FF\" Opacity=\"0\"/>"+
+            "<ContentPresenter HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\"/></Grid></Border>"+
+            "<ControlTemplate.Triggers><Trigger Property=\"IsMouseOver\" Value=\"True\">"+
+            "<Trigger.EnterActions><BeginStoryboard><Storyboard>"+
+            "<DoubleAnimation Storyboard.TargetName=\"Wash\" Storyboard.TargetProperty=\"Opacity\" To=\"1\" Duration=\"0:0:0.16\"/>"+
+            "<DoubleAnimation Storyboard.TargetName=\"Grow\" Storyboard.TargetProperty=\"ScaleX\" To=\"1.06\" Duration=\"0:0:0.16\"/>"+
+            "<DoubleAnimation Storyboard.TargetName=\"Grow\" Storyboard.TargetProperty=\"ScaleY\" To=\"1.06\" Duration=\"0:0:0.16\"/>"+
+            "</Storyboard></BeginStoryboard></Trigger.EnterActions>"+
+            "<Trigger.ExitActions><BeginStoryboard><Storyboard>"+
+            "<DoubleAnimation Storyboard.TargetName=\"Wash\" Storyboard.TargetProperty=\"Opacity\" To=\"0\" Duration=\"0:0:0.18\"/>"+
+            "<DoubleAnimation Storyboard.TargetName=\"Grow\" Storyboard.TargetProperty=\"ScaleX\" To=\"1\" Duration=\"0:0:0.18\"/>"+
+            "<DoubleAnimation Storyboard.TargetName=\"Grow\" Storyboard.TargetProperty=\"ScaleY\" To=\"1\" Duration=\"0:0:0.18\"/>"+
+            "</Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger></ControlTemplate.Triggers></ControlTemplate>");
         Find<C.Button>("Connect").Template=Round(10);
         foreach(var type in new[]{typeof(C.TextBox),typeof(C.PasswordBox)}){
             var field=new W.Style(type,(W.Style)root.FindResource(type));
@@ -829,7 +933,7 @@ internal sealed class WpfHomePresentation : IDisposable
         button.Click+=(_,_)=>source.PerformClick();
         Observe(source,()=>{
             if(name=="Connect")PaintConnectCaption();
-            else if(name=="Update"){button.Content=ReleaseCaption;button.Foreground=WpfDesign.Brush("#0A84FF");button.Background=M.Brushes.Transparent;button.BorderThickness=new W.Thickness(0);}
+            else if(name=="Update"){button.Content=ReleaseCaption;button.FontSize=15;button.FontWeight=W.FontWeights.SemiBold;button.Foreground=WpfDesign.Brush(Appearance.Light?"#0057D6":"#6EBEFF");button.Background=M.Brushes.Transparent;button.BorderThickness=new W.Thickness(0);}
             else if(name=="Exit")button.Content=source.Text;
             else if(name=="Copy")button.Content=Mark(source is ActionButton{Glyph:ButtonGlyph.Check}?"check":"copy");
             else{
@@ -933,8 +1037,8 @@ internal sealed class WpfHomePresentation : IDisposable
     const string Layout="""
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Name="HomeWorkspace" TextBlock.FontFamily="Segoe UI" KeyboardNavigation.TabNavigation="Cycle">
  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
- <Border Name="HomeHeaderFrame" Height="32" CornerRadius="0" BorderThickness="0" Background="#1B2B3B">
-  <Grid Margin="22,0,0,0">
+ <Border Name="HomeHeaderFrame" Height="56" CornerRadius="0" BorderThickness="0" Background="#1B2B3B">
+  <Grid Margin="18,0,10,0">
    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
     <ContentControl Name="BrandIcon" Width="22" Height="22" Margin="0,0,8,0" VerticalAlignment="Center"/>
     <TextBlock Name="BrandTitle" Text="FlameDesk" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -942,10 +1046,14 @@ internal sealed class WpfHomePresentation : IDisposable
    </StackPanel>
    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
     <Border Name="HeaderBadge" Visibility="Collapsed" Width="0" Height="0"><Grid><TextBlock Name="HeaderStatus"/><Ellipse Name="HeaderStatusHalo" Width="1" Height="1"><Ellipse.RenderTransform><ScaleTransform/></Ellipse.RenderTransform></Ellipse><Ellipse Name="HeaderStatusDot" Width="1" Height="1"/></Grid></Border>
-    <Button Name="History" Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,2,0" BorderThickness="0" Background="Transparent" ToolTip="Ιστορικό" AutomationProperties.Name="Ιστορικό"/>
-    <Button Name="Settings" Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,10,0" BorderThickness="0" Background="Transparent" ToolTip="Ρυθμίσεις" AutomationProperties.Name="Ρυθμίσεις"/>
-    <Border Name="CaptionSplit" Width="1" Height="16" VerticalAlignment="Center"/>
-    <Border Name="CaptionReserve" Width="138" Height="32" Background="Transparent"/>
+    <Button Name="History" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,2,0" BorderThickness="0" Background="Transparent" ToolTip="Ιστορικό" AutomationProperties.Name="Ιστορικό"/>
+    <Button Name="Settings" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,8,0" BorderThickness="0" Background="Transparent" ToolTip="Ρυθμίσεις" AutomationProperties.Name="Ρυθμίσεις"/>
+    <StackPanel Name="WindowActions" Visibility="Collapsed" Orientation="Horizontal" VerticalAlignment="Center">
+     <Border Name="CaptionSplit" Width="1" Height="16" Margin="2,0,8,0" VerticalAlignment="Center"/>
+     <Button Name="WindowMinimize" Width="42" Height="34" MinWidth="0" MinHeight="0" Padding="0" Margin="0" BorderThickness="0" Background="Transparent" ToolTip="Ελαχιστοποίηση" AutomationProperties.Name="Ελαχιστοποίηση"/>
+     <Button Name="WindowMaximize" Width="42" Height="34" MinWidth="0" MinHeight="0" Padding="0" Margin="0" BorderThickness="0" Background="Transparent" ToolTip="Μεγιστοποίηση" AutomationProperties.Name="Μεγιστοποίηση"/>
+     <Button Name="WindowClose" Width="42" Height="34" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,2,0" BorderThickness="0" Background="Transparent" ToolTip="Κλείσιμο" AutomationProperties.Name="Κλείσιμο"/>
+    </StackPanel>
    </StackPanel>
   </Grid>
  </Border>
@@ -1049,11 +1157,11 @@ internal sealed class WpfHomePresentation : IDisposable
    </Border>
    <TextBlock Name="UpdateStatus" Grid.Column="1" TextWrapping="Wrap" FontSize="12" Margin="18,0,12,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-    <TextBlock Name="Version" VerticalAlignment="Center" FontSize="13" Margin="0,0,0,0"/>
-    <Border Name="FooterSplit" Width="1" Height="14" Margin="12,0" VerticalAlignment="Center"/>
-    <Grid VerticalAlignment="Center" Margin="0,0,4,0">
+    <TextBlock Name="Version" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,0"/>
+    <Border Name="FooterSplit" Width="1" Height="16" Margin="14,0" VerticalAlignment="Center"/>
+    <Grid VerticalAlignment="Center" Margin="0,0,6,0">
      <Border Name="ReleaseGlow" Visibility="Collapsed" CornerRadius="8" BorderThickness="1" BorderBrush="#0A84FF" Margin="-4" IsHitTestVisible="False"/>
-     <Button Name="Update" MinWidth="0" MinHeight="0" Height="32" FontSize="13" Padding="2,0" BorderThickness="0" Background="Transparent" Foreground="#0A84FF" HorizontalContentAlignment="Center"/>
+     <Button Name="Update" MinWidth="0" MinHeight="0" Height="36" FontSize="15" FontWeight="SemiBold" Padding="10,3" BorderThickness="0" Background="Transparent" Foreground="#6EBEFF" HorizontalContentAlignment="Center"/>
      <Border Name="ReleaseBadge" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-2,0" IsHitTestVisible="False" Background="#0A84FF" BorderBrush="#1C1C1E" BorderThickness="2" Height="10" Width="10" CornerRadius="5"/>
     </Grid>
     <Button Name="Exit" Visibility="Collapsed" Width="0" Height="0" MinWidth="0" MinHeight="0" Padding="0"/>

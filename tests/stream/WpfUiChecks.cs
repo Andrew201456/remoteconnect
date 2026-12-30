@@ -111,13 +111,12 @@ internal static class WpfUiChecks
         Check(form.HomePresentation!=null,"application mounts WPF by default");
         Check(!NativeChildren(form).OfType<HomeBackgroundLayout>().Any(),"default workspace does not construct the legacy screen");
         var view=form.HomePresentation!;
-        Check(form.FormBorderStyle==F.FormBorderStyle.Sizable,"home keeps the system window frame");
-        form.WindowState=F.FormWindowState.Maximized;F.Application.DoEvents();
-        Check(form.WindowState==F.FormWindowState.Maximized,"the system frame maximizes");
-        form.WindowState=F.FormWindowState.Normal;F.Application.DoEvents();
-        Check(form.WindowState==F.FormWindowState.Normal,"the system frame restores");
-        Check(view.Find<C.Button>("History").ActualWidth>0&&view.Find<C.Button>("Settings").ActualWidth>0,"header actions stay beside the system caption buttons");
-        Check(view.Find<C.Border>("CaptionReserve").ActualWidth>=100,"title bar reserves the native caption buttons");
+        Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Visible,"home title row keeps minimize, maximize and close");
+        view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Maximized,"maximize grows the window");
+        view.Find<C.Button>("WindowMaximize").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        F.Application.DoEvents();Check(form.WindowState==F.FormWindowState.Normal,"maximize again restores the window");
+        Check(view.Find<C.Button>("WindowMinimize").ActualWidth>0&&view.Find<C.Button>("WindowClose").ActualWidth>0,"caption buttons stay clickable");
         Check(WindowChrome.ResizeHit(1,1,650,478,6)==13&&WindowChrome.ResizeHit(649,477,650,478,6)==17&&WindowChrome.ResizeHit(325,239,650,478,6)==0,"resize corners and interior are classified independently of window position");
 
         view.ShowRelease(new Version(1,0,999),false);

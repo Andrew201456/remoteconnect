@@ -18,31 +18,18 @@ internal static class WindowChrome
         Set(form.Handle,CornerPreference,Round);
     }
 
-    // The home window keeps the system caption buttons. The client covers the
-    // caption so FlameDesk can draw that bar; DWM still paints minimize,
-    // maximize, and close, including their hover and pressed states.
+    // The home window paints its own minimize, maximize and close. Swallowing
+    // the caption mouse messages was hiding those buttons and blocking dragging.
     internal static bool HandleHomeFrame(Form form, ref Message message, Func<int,int,bool>? drag){
-        const int WM_NCCALCSIZE=0x0083,WM_NCHITTEST=0x0084,WM_NCMOUSEMOVE=0x00A0,WM_NCMOUSELEAVE=0x02A2;
-        const int WM_NCLBUTTONDOWN=0x00A1,WM_NCLBUTTONUP=0x00A2,WM_NCLBUTTONDBLCLK=0x00A3;
+        const int WM_NCCALCSIZE=0x0083,WM_NCHITTEST=0x0084;
+        _=drag;
         if(message.Msg==WM_NCCALCSIZE)return AdjustClient(form,ref message);
-        if(message.Msg is WM_NCHITTEST or WM_NCMOUSEMOVE or WM_NCMOUSELEAVE or WM_NCLBUTTONDOWN or WM_NCLBUTTONUP or WM_NCLBUTTONDBLCLK){
-            if(DwmDefWindowProc(form.Handle,message.Msg,message.WParam,message.LParam,out var result)){
-                long code=result.ToInt64();
-                // Only the real caption buttons belong to DWM. Anywhere else,
-                // a HTCLIENT/HTCAPTION result would steal the drag region.
-                bool button=code is 8 or 9 or 20 or 21;
-                if(message.Msg!=WM_NCHITTEST||button){message.Result=result;return true;}
-            }
-            if(message.Msg!=WM_NCHITTEST||drag==null)return false;
-            int packed=message.LParam.ToInt32();
-            int x=(short)(packed&0xFFFF),y=(short)((packed>>16)&0xFFFF);
-            var client=form.PointToClient(new Point(x,y));
-            if(form.WindowState!=FormWindowState.Maximized){
-                int edge=ResizeHit(client.X,client.Y,form.ClientSize.Width,form.ClientSize.Height,6);
-                if(edge is 12 or 13 or 14){message.Result=edge;return true;}
-            }
-            if(drag(x,y)){message.Result=2;return true;}
-        }
+        if(message.Msg!=WM_NCHITTEST||form.WindowState==FormWindowState.Maximized)return false;
+        int packed=message.LParam.ToInt32();
+        int x=(short)(packed&0xFFFF),y=(short)((packed>>16)&0xFFFF);
+        var client=form.PointToClient(new Point(x,y));
+        int edge=ResizeHit(client.X,client.Y,form.ClientSize.Width,form.ClientSize.Height,6);
+        if(edge is 12 or 13 or 14){message.Result=edge;return true;}
         return false;
     }
     static bool AdjustClient(Form form,ref Message message){
@@ -77,14 +64,12 @@ internal static class WindowChrome
     internal static void UseSystemCaption(Form form,bool enabled){
         if(!form.IsHandleCreated)return;
         var margins=new MARGINS();
+        _=enabled;
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)){
             const int colorDefault=unchecked((int)0xFFFFFFFF);
-            int caption=enabled?ColorTranslator.ToWin32(ColorTranslator.FromHtml(Appearance.ChromeHex)):colorDefault;
-            int text=enabled?ColorTranslator.ToWin32(Appearance.Light?Color.Black:Color.White):colorDefault;
-            Set(form.Handle,CaptionColor,caption);
-            Set(form.Handle,TextColor,text);
+            Set(form.Handle,CaptionColor,colorDefault);
+            Set(form.Handle,TextColor,colorDefault);
         }
-        if(enabled)margins.cyTopHeight=Math.Max(1,CaptionMetrics(form).Height);
         _=DwmExtendFrameIntoClientArea(form.Handle,ref margins);
     }
     [StructLayout(LayoutKind.Sequential)]
@@ -95,7 +80,6 @@ internal static class WindowChrome
     [DllImport("user32.dll")]static extern int GetSystemMetricsForDpi(int index,uint dpi);
     [DllImport("dwmapi.dll")]static extern int DwmGetWindowAttribute(nint window,int attribute,out RECT bounds,int size);
     [DllImport("dwmapi.dll")]static extern int DwmExtendFrameIntoClientArea(nint window,ref MARGINS margins);
-    [DllImport("dwmapi.dll")]static extern bool DwmDefWindowProc(nint window,int message,nint wParam,nint lParam,out nint result);
     internal static void RefreshFrame(Form form){
         if(form.IsHandleCreated)_=SetWindowPos(form.Handle,0,0,0,0,0,0x0037);
     }
