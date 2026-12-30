@@ -235,7 +235,7 @@ internal sealed partial class RemoteForm
     {
         if(!targetId.Enabled)return;
         CloseWpfHistory();
-        var menu=new System.Windows.Controls.ContextMenu{PlacementTarget=anchor,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+        var menu=new System.Windows.Controls.ContextMenu{PlacementTarget=anchor,Placement=System.Windows.Controls.Primitives.PlacementMode.Top};
         WpfDesign.Install(menu);
         foreach(string id in recentPeers){
             var item=new System.Windows.Controls.MenuItem{Header=DeviceDirectory.Format(id),Icon=WpfDesign.Icon("display",17)};

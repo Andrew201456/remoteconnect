@@ -28,12 +28,20 @@ internal static class WpfUiChecks
         int clicks=0;join.Click+=(_,_)=>clicks++;
         using(var view=new WpfHomePresentation(owner,native,own,peer,password,copy,join,settings,history,update,exit,stop,resume,retry,status,progress,connecting,_=>{})){
             owner.Show();F.Application.DoEvents();
-            Check(view.Find<C.ContentControl>("BrandIcon").Content is C.Border logo&&logo.Child is System.Windows.Shapes.Path brandFlame&&brandFlame.Data!=null&&brandFlame.Fill is M.LinearGradientBrush,"home gradient logo renders the transparent violet flame vector");
-            Check(view.Find<C.ContentControl>("FooterLogo").Content is C.Border footerLogo&&footerLogo.Child is System.Windows.Shapes.Path footerFlame&&footerFlame.Data!=null&&footerFlame.Fill is M.LinearGradientBrush,"footer gradient logo renders the transparent violet flame vector");
+            Check(view.View.FindName("HomeHeaderFrame")==null,"the OS caption is the only title bar");
+            Check(view.Find<C.TextBlock>("PeerHint").Visibility==W.Visibility.Visible,"empty ID has a prompt");
             Check(view.Find<C.TextBox>("DeviceId").IsReadOnly,"local ID is selectable and read-only");
             view.Find<C.TextBox>("PeerId").Text="987 654 321";
             Check(peer.Text=="987 654 321","peer edit reaches existing connection state");
             peer.Text="111 222 333";Check(view.Find<C.TextBox>("PeerId").Text==peer.Text,"state reaches the visible input");
+            view.SetPeerPresence(true);
+            Check(view.Find<C.TextBlock>("PeerPresence").Text=="Διαθέσιμος","live peer status appears next to the ID");
+            view.Find<C.Button>("EditPeer").RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+            Check(view.Find<C.TextBox>("PeerId").SelectedText==peer.Text,"pencil selects the current ID");
+            peer.Text="222 333 444";
+            Check(view.Find<C.StackPanel>("PeerPresenceBadge").Visibility==W.Visibility.Collapsed,"editing the ID clears stale availability");
+            view.SetPeerPresence(false);
+            Check(view.Find<C.TextBlock>("PeerPresence").Text=="Μη διαθέσιμος","unavailable state is explicit");
             view.Find<C.PasswordBox>("PeerPassword").Password="secure-test-password";
             Check(password.Text=="secure-test-password","masked password reaches existing authentication handler");
             var eye=view.Find<C.Button>("PasswordEye");
@@ -65,50 +73,43 @@ internal static class WpfUiChecks
             update.SetUpdateIndicator(true,52);progress.Text="Λήψη νέας έκδοσης · 52%";progress.Visible=true;
             Check(view.Find<C.TextBlock>("UpdateStatus").Text==progress.Text&&view.Find<C.ProgressBar>("Download").Visibility==W.Visibility.Visible,"update progress remains visible outside scrolling content");
             progress.Visible=false;
-            foreach(var size in new[]{new System.Drawing.Size(650,478),new System.Drawing.Size(1000,600),new System.Drawing.Size(1500,840)}){
-                owner.ClientSize=size;F.Application.DoEvents();view.View.UpdateLayout();
-                var remote=view.Find<C.Border>("RemoteCard");
-                bool compact=WpfHomePresentation.StackCards(view.View.ActualWidth);
-                bool dense=compact||size.Height<680;
-                Check(C.Grid.GetRow(remote)==0&&C.Grid.GetRow(view.Find<C.Border>("LocalCard"))==(compact?1:0),"compact layout puts the connection form first and wide cards share a row");
-                Check(view.Find<C.Grid>("HomeBoard").VerticalAlignment==(size.Height<560||compact?W.VerticalAlignment.Top:W.VerticalAlignment.Center),
-                    "home content centers vertically when the two-column layout has room");
-                var frame=view.Find<C.Border>("WindowFrame");
-                Check(frame.Visibility==W.Visibility.Visible&&frame.BorderThickness==new W.Thickness(1)&&frame.CornerRadius==new W.CornerRadius(14),
-                    "home keeps the rounded, theme-aware window outline");
-                var columnRule=view.Find<C.Border>("ColumnRule");
-                Check(columnRule.Visibility==(compact?W.Visibility.Collapsed:W.Visibility.Visible)&&columnRule.Margin==new W.Thickness(0,14,0,14),
-                    "two-column home divider has balanced insets and hides when stacked");
-                var connect=view.Find<C.Button>("Connect");
-                var shell=view.Find<C.Border>("PasswordShell");
-                var scroll=view.Find<C.ScrollViewer>("WorkspaceScroll");
-                double expectedFormWidth=dense?300:Math.Clamp((view.View.ActualWidth-88)/2,300,420);
-                Check(Math.Abs(connect.ActualWidth-expectedFormWidth)<1.5&&Math.Abs(connect.ActualHeight-46)<1.5,"connect button scales to the available home column");
-                Check(Math.Abs(shell.ActualWidth-expectedFormWidth)<1.5&&Math.Abs(shell.ActualHeight-46)<1.5,"password field matches the responsive connect width");
-                var localBadge=(C.Border)view.Find<C.ContentControl>("LocalIcon").Parent;
-                var remoteBadge=(C.Border)view.Find<C.ContentControl>("RemoteIcon").Parent;
-                Check(Math.Abs(localBadge.ActualWidth-(dense?240:280))<2&&Math.Abs(localBadge.ActualHeight-(dense?150:180))<2,"laptop illustration scales with the home layout");
-                Check(Math.Abs(remoteBadge.ActualWidth-(dense?220:270))<2&&Math.Abs(remoteBadge.ActualHeight-(dense?160:200))<2,"display illustration scales with the home layout");
-                if(!compact){
-                    var point=connect.TranslatePoint(new W.Point(0,connect.ActualHeight),scroll);
-                    Check(point.Y<=scroll.ActualHeight+1,"connection action is visible without scrolling");
+            view.DismissUpdateOverlay(false);
+            stop.Visible=resume.Visible=retry.Visible=false;
+            status.Text="Online";
+            view.SetPeerPresence(true);
+            var priorTheme=Appearance.Light;
+            try{
+                Appearance.Set(false);
+                foreach(var size in new[]{new System.Drawing.Size(650,478),new System.Drawing.Size(902,600),new System.Drawing.Size(1312,872),new System.Drawing.Size(1500,840)}){
+                    owner.ClientSize=size;F.Application.DoEvents();view.View.UpdateLayout();
+                    var connect=view.Find<C.Button>("Connect");
+                    var shell=view.Find<C.Border>("PasswordShell");
+                    var scroll=view.Find<C.ScrollViewer>("WorkspaceScroll");
+                    var footer=view.Find<C.Border>("HomeFooter");
+                    W.Rect Bounds(W.FrameworkElement node)=>node.TransformToAncestor(view.View)
+                        .TransformBounds(new W.Rect(new W.Point(),node.RenderSize));
+                    var button=Bounds(connect);
+                    var field=Bounds(shell);
+                    var display=Bounds(view.Find<C.Viewbox>("RemoteIcon"));
+                    Check(Math.Abs(button.Width-field.Width)<2&&Math.Abs(button.Left-field.Left)<2&&
+                        Math.Abs(button.Height-field.Height)<2,"password and connect share their edges and height");
+                    Check(Math.Abs(button.Left+button.Width/2-view.View.ActualWidth/2)<3&&
+                        Math.Abs(display.Left+display.Width/2-view.View.ActualWidth/2)<3,"monitor and controls share the window center");
+                    Check(display.Top>=0&&display.Bottom<Bounds(view.Find<C.TextBlock>("RemoteTitle")).Top&&
+                        Bounds(view.Find<C.StackPanel>("PartnerRow")).Bottom<field.Top&&field.Bottom<button.Top&&
+                        button.Bottom<Bounds(footer).Top&&scroll.ScrollableHeight<2,"idle connection fits above pinned footer");
+                    Check(Bounds(view.Find<C.StackPanel>("LocalIdentity")).Right<Bounds(view.Find<C.StackPanel>("FooterActions")).Left,
+                        "local ID and utility actions never overlap");
+                    foreach(var name in new[]{"Copy","Update","ThemeToggle","History","Settings"}){
+                        var action=view.Find<C.Button>(name);
+                        Check(action.IsVisible&&action.Content is C.Grid&&Bounds(action).Top>=Bounds(footer).Top&&
+                            Bounds(action).Right<=view.View.ActualWidth+1,"footer icon is visible: "+name);
+                    }
+                    Check(view.Find<C.TextBox>("PeerId").ActualHeight>=44&&view.Find<C.PasswordBox>("PeerPassword").ActualHeight>=44,"fields preserve usable target sizes");
+                    Check(view.Find<C.Button>("Exit").Visibility==W.Visibility.Collapsed,"full exit stays on the tray");
+                    Capture(view.View,"home-"+size.Width+"x"+size.Height);
                 }
-                var copyButton=view.Find<C.Button>("Copy");
-                Check(Math.Abs(copyButton.ActualWidth-copyButton.ActualHeight)<1,"copy target stays square at every window size");
-                var copyContent=(C.Grid)copyButton.Content;
-                Check(copyContent.Children.Count==1&&((W.FrameworkElement)copyContent.Children[0]).Margin==new W.Thickness(0),"icon-only action has no empty label or trailing gap");
-                foreach(var name in new[]{"LocalIcon","RemoteIcon"}){
-                    var holder=view.Find<C.ContentControl>(name);var badge=(C.Border)holder.Parent;
-                    var glyph=(W.FrameworkElement)holder.Content;
-                    Check(glyph.ActualWidth<=badge.ActualWidth-badge.Padding.Left-badge.Padding.Right-badge.BorderThickness.Left-badge.BorderThickness.Right+1,"glyph fits inside its compact badge");
-                }
-                Check(view.Find<C.TextBox>("PeerId").ActualHeight>=44&&view.Find<C.PasswordBox>("PeerPassword").ActualHeight>=44,"fields preserve usable target sizes");
-                Check(view.Find<C.TextBlock>("LocalTitle").FontSize<28&&view.Find<C.TextBox>("DeviceId").FontSize<48&&
-                    view.Find<C.Button>("Connect").FontSize<23,"home typography stays compact at every window size");
-                Check(view.Find<C.Button>("History").ActualWidth>0&&view.Find<C.Button>("Settings").ActualWidth>0,"header actions remain available");
-                Check(view.Find<C.Button>("Exit").Visibility==W.Visibility.Collapsed,"full exit stays on the tray, not in the home window");
-                Capture(view.View,"home-"+size.Width+"x"+size.Height);
-            }
+            }finally{Appearance.Set(priorTheme);}
         }
         // Changing the command source after disposal must not call a dead view.
         peer.Text="222 333 444";join.Enabled=false;
@@ -124,17 +125,17 @@ internal static class WpfUiChecks
         Check(form.HomePresentation!=null,"application mounts WPF by default");
         Check(!NativeChildren(form).OfType<HomeBackgroundLayout>().Any(),"default workspace does not construct the legacy screen");
         var view=form.HomePresentation!;
-        Check(view.Find<C.StackPanel>("WindowActions").Visibility==W.Visibility.Collapsed&&
+        Check(view.View.FindName("WindowActions")==null&&
             form.FormBorderStyle==F.FormBorderStyle.Sizable,
             "home uses the native Windows title bar and buttons");
-        var frame=view.Find<C.Border>("WindowFrame");
+        var frame=view.Find<C.Border>("HomeFooter");
         bool light=Appearance.Light;
         try{
             foreach(bool themeIsLight in new[]{true,false}){
                 Appearance.Set(themeIsLight);F.Application.DoEvents();
                 var edge=(M.SolidColorBrush)frame.BorderBrush;
-                Check(edge.Color==(M.Color)M.ColorConverter.ConvertFromString(themeIsLight?"#D7DCE3":"#2A3E56"),
-                    "home outline follows the light and dark appearance");
+                Check(edge.Color==(M.Color)M.ColorConverter.ConvertFromString(themeIsLight?"#D6DEE5":"#495B69"),
+                    "footer separator follows the light and dark appearance");
             }
         }finally{Appearance.Set(light);F.Application.DoEvents();}
         var themeToggle=view.Find<C.Button>("ThemeToggle");

@@ -140,7 +140,7 @@ internal sealed partial class RemoteForm : Form
         StartPosition=FormStartPosition.CenterScreen;
         BackColor=Appearance.Canvas;ForeColor=Appearance.Ink;DoubleBuffered=true;
         integratedHomeChrome=false;integratedFrame=false;
-        ClientSize=nativeHome||SystemInformation.HighContrast?new Size(1000,510):new Size(1100,720);MinimumSize=SizeFromClientSize(new Size(650,478));
+        ClientSize=nativeHome||SystemInformation.HighContrast?new Size(1000,510):new Size(902,600);MinimumSize=SizeFromClientSize(new Size(650,478));
         homeRoot=BuildHomeView(nativeHome);
         wpfHome?.InstallWindowActions(this);
         streamMenu=new LiveSessionMenu(ApplyStreamOptions,SetStreamVolume){AudioHelp=ToggleSessionAudio};

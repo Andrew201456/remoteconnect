@@ -21,8 +21,15 @@ internal static class WindowChrome
         Set(form.Handle,CornerPreference,Round);
     }
 
-    // The home window paints its own minimize, maximize and close. Swallowing
-    // the caption mouse messages was hiding those buttons and blocking dragging.
+    internal static void ApplyHomeCaption(Form form)
+    {
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)||SystemInformation.HighContrast||
+            !form.IsHandleCreated)return;
+        Set(form.Handle,CaptionColor,ColorTranslator.ToWin32(Appearance.Light?Color.White:Color.FromArgb(20,32,45)));
+        Set(form.Handle,BorderColor,ColorTranslator.ToWin32(Appearance.Light?Color.FromArgb(212,222,230):Color.FromArgb(86,105,124)));
+    }
+
+    // Only the integrated frame requires custom non-client sizing.
     internal static bool HandleHomeFrame(Form form, ref Message message, Func<int,int,bool>? drag){
         const int WM_NCCALCSIZE=0x0083,WM_NCHITTEST=0x0084;
         _=drag;

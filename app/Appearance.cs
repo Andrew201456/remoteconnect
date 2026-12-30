@@ -16,9 +16,9 @@ internal static class Appearance
                 Light=saved!=0;
                 return;
             }
-            using var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            Light=key?.GetValue("AppsUseLightTheme") is not int value||value!=0;
-        }catch{Light=true;}
+        }catch{}
+        // First launch uses the navy theme. Explicit user choices always win.
+        Light=false;
     }
     internal static void Set(bool light){
         if(Light==light)return;
