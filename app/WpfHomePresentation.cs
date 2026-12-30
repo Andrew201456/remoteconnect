@@ -40,6 +40,7 @@ internal sealed class WpfHomePresentation : IDisposable
     W.IInputElement? focusBeforeUpdate;
     F.Button? connectSource;
     F.Control? connectingState;
+    Action? updateState,copyState,maskPassword;
     internal void RefreshUpdateIndicator()=>updateState?.Invoke();
     internal void RefreshCopyIndicator()=>copyState?.Invoke();
     internal void SetPeerPresence(bool? online){
